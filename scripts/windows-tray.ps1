@@ -381,6 +381,7 @@ try {
   Remove-Item Env:\MA_BROWSER_HEADLESS -ErrorAction SilentlyContinue
   $env:MA_BROWSER_DEFAULT_MODE = 'headless'
   $env:MA_BROWSER_RESTORE_SESSION = '1'
+  $env:MA_BROWSER_TRAY_MANAGED = '1'
 
   $paths = @{ Node = (Get-Command node.exe).Source; Cli = (Join-Path $root 'dist\cli.js'); DaemonFile = (Join-Path $browserHome 'daemon.json'); LogDir = $logDir }
   $workerPath = Join-Path $PSScriptRoot 'windows-tray-worker.ps1'
