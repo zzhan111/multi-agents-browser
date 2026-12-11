@@ -49,6 +49,11 @@ import type { StateStore } from "./state-store.js";
 /** Attached browsers, re-attached on the next daemon start (e.g. after a tray mode switch). */
 const ATTACHED_FILE = "attached-browsers.json";
 
+/** Backoff before re-attaching an offline saved browser: 1s, 2s, 4s ... capped at 30s. */
+function defaultRetryDelay(attempt: number): number {
+  return Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5));
+}
+
 type AttachmentResult = { id: string; already: boolean };
 interface Attaching {
   controller: AbortController;
@@ -70,6 +75,8 @@ export interface BrowserPoolOptions {
   strictCdp?: boolean;
   /** Force `main` to be treated as managed (tests). */
   forceManaged?: boolean;
+  /** Delay before the Nth re-attach attempt of an offline saved browser (tests shorten it). */
+  retryDelay?: (attempt: number) => number;
 }
 
 export class BrowserPool {
@@ -84,6 +91,8 @@ export class BrowserPool {
   private readonly platform: NodeJS.Platform;
   private readonly strictCdp: boolean;
   private readonly forceManaged: boolean;
+  private readonly retryDelay: (attempt: number) => number;
+  /** Browsers the user wants attached, persisted across runs; offline ones are retried until detached. */
   private readonly desired = new Map<string, CdpAddress>();
   private readonly attaching = new Map<string, Attaching>();
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
@@ -110,6 +119,7 @@ export class BrowserPool {
     this.platform = options.platform ?? process.platform;
     this.strictCdp = options.strictCdp ?? false;
     this.forceManaged = options.forceManaged ?? false;
+    this.retryDelay = options.retryDelay ?? defaultRetryDelay;
     const saved = this.strictCdp ? [] : store?.read<CdpAddress[]>(ATTACHED_FILE);
     if (Array.isArray(saved)) {
       for (const addr of saved) {
@@ -124,8 +134,41 @@ export class BrowserPool {
   async restoreAttachments(): Promise<void> {
     if (this.strictCdp || this.stopped) return;
     await Promise.all([...this.desired].map(async ([id, addr]) => {
-      try { await this.attach(addr); } catch { this.scheduleRetry(id, 0); }
+      try {
+        await this.attach(addr);
+      } catch (err) {
+        console.error(
+          `[Daemon] Saved browser ${id} is offline (${err instanceof Error ? err.message : String(err)}); ` +
+          `retrying in the background until it returns or is detached`,
+        );
+        this.scheduleRetry(id, 0);
+      }
     }));
+  }
+
+  /** Re-attach a desired-but-offline browser after a backoff; reschedules itself until it succeeds or is detached. */
+  private scheduleRetry(id: string, attempt: number): void {
+    if (this.stopped || !this.desired.has(id) || this.extra.has(id)) return;
+    this.clearRetry(id);
+    const timer = setTimeout(() => {
+      this.retries.delete(id);
+      const addr = this.desired.get(id);
+      if (this.stopped || !addr) return;
+      this.attach(addr).catch(() => this.scheduleRetry(id, attempt + 1));
+    }, this.retryDelay(attempt));
+    timer.unref?.();
+    this.retries.set(id, timer);
+  }
+
+  private clearRetry(id: string): void {
+    const timer = this.retries.get(id);
+    if (timer) clearTimeout(timer);
+    this.retries.delete(id);
+  }
+
+  /** Whether `id` has a pending background re-attach (tests). */
+  hasPendingRetry(id: string): boolean {
+    return this.retries.has(id);
   }
 
   private saveAttachments(): void {
@@ -175,6 +218,11 @@ export class BrowserPool {
 
   /** Disconnect all browsers in the pool (for daemon shutdown). */
   disconnectAll(): void {
+    this.stopped = true;
+    for (const timer of this.retries.values()) clearTimeout(timer);
+    this.retries.clear();
+    for (const pending of this.attaching.values()) pending.controller.abort();
+    this.attaching.clear();
     if (this.stealthSweepTimer) {
       clearTimeout(this.stealthSweepTimer);
       this.stealthSweepTimer = null;
@@ -440,38 +488,70 @@ export class BrowserPool {
     const id = browserIdFor(addr.host, addr.port);
     const existing = this.find(id);
     if (existing && (existing !== this.main || this.main.connected)) return { id, already: true };
+    // A restore retry and an explicit attach can race for the same browser: share one attempt.
+    const inFlight = this.attaching.get(id);
+    if (inFlight) return inFlight.result;
 
+    const pending = { controller: new AbortController() } as Attaching;
+    pending.result = this.connectExtra(id, addr, pending).finally(() => {
+      if (this.attaching.get(id) === pending) this.attaching.delete(id);
+    });
+    this.attaching.set(id, pending);
+    return pending.result;
+  }
+
+  private async connectExtra(id: string, addr: CdpAddress, pending: Attaching): Promise<AttachmentResult> {
+    const { signal } = pending.controller;
     const ep = await inspectCdp(addr.host, addr.port);
     if (!ep) throw new Error(await explainCdpFailure(addr.host, addr.port));
+    if (signal.aborted) throw new Error(`Attach to ${id} was cancelled`);
 
     const conn = new CdpConnection(ep.host, ep.port, this.tabManager);
+    pending.conn = conn;
     this.extra.set(id, conn);
     try {
       await conn.connect();
+      if (signal.aborted) throw new Error("cancelled by detach or shutdown");
     } catch (err) {
-      this.extra.delete(id);
+      if (this.extra.get(id) === conn) this.extra.delete(id);
       conn.disconnect();
       throw new Error(`Attach to ${id} was interrupted: ${err instanceof Error ? err.message : String(err)}`);
     }
     conn.onUnexpectedClose = () => void this.reconnect(id, conn);
+    this.desired.set(id, { host: addr.host, port: addr.port });
+    this.clearRetry(id);
     this.saveAttachments();
     console.error(`[Daemon] Attached browser ${id} (${conn.tabManager.allTabs().filter((t) => t.browserId === id).length} tab(s))`);
     return { id, already: false };
   }
 
-  /** Detach an attached browser. Never closes the browser itself. */
+  /**
+   * Detach an attached browser, or forget a saved one that is still offline.
+   * Never closes the browser itself.
+   */
   detach(ref: string): string {
     const conn = this.find(ref);
-    if (!conn) throw new Error(`Browser not attached: ${ref}`);
     if (conn === this.main) {
       throw new Error(`Browser ${conn.browserId} is the daemon's default browser and can't be detached; stop the daemon instead`);
     }
-    const id = conn.browserId;
+    const id = conn?.browserId ?? this.offlineIdFor(ref);
+    if (!id) throw new Error(`Browser not attached: ${ref}`);
+    this.desired.delete(id);
+    this.clearRetry(id);
+    const pending = this.attaching.get(id);
+    if (pending) {
+      pending.controller.abort();
+      this.attaching.delete(id);
+    }
+    this.saveAttachments();
+    if (!conn) {
+      console.error(`[Daemon] Forgot offline browser ${id}`);
+      return id;
+    }
     this.armStealthPopupGuardFor(conn, 0, false);
     this.virtualStealthStates.delete(id);
     this.browserProcessCache.delete(id);
     this.extra.delete(id);
-    this.saveAttachments();
     conn.disconnect();
     for (const tab of this.tabManager.allTabs()) {
       if (tab.browserId === id) this.tabManager.removeTab(tab.targetId);
@@ -483,7 +563,7 @@ export class BrowserPool {
   /** Restore a stealth-hidden external browser before detaching so it never becomes a lost ghost window. */
   async detachAndRestore(ref: string): Promise<string> {
     const conn = this.find(ref);
-    if (!conn) throw new Error(`Browser not attached: ${ref}`);
+    if (!conn) return this.detach(ref); // offline saved browser: nothing to restore
     if (conn === this.main) {
       throw new Error(`Browser ${conn.browserId} is the daemon's default browser and can't be detached; stop the daemon instead`);
     }
@@ -516,6 +596,13 @@ export class BrowserPool {
       await this.windowDriver.show(proc.pid, false).catch(() => {});
       this.virtualStealthStates.set(conn.browserId, false);
     }
+  }
+
+  /** ID of a saved browser that is offline or still attaching, matched by ID, port or address. */
+  private offlineIdFor(ref: string): string | undefined {
+    const addr = parseCdpAddress(ref);
+    const id = addr ? browserIdFor(addr.host, addr.port) : ref;
+    return this.desired.has(id) || this.attaching.has(id) ? id : undefined;
   }
 
   /** Reconnect a dropped attached browser with capped backoff until it returns or is detached. */

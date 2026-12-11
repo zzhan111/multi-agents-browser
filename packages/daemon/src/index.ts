@@ -262,7 +262,10 @@ async function discoverCdpPort(
  */
 async function autoAttach(pool: BrowserPool, options: DaemonOptions): Promise<void> {
   if (options.strictCdp) return;
-  void pool.restoreAttachments();
+  // Never let a restore failure become an unhandled rejection: that kills the daemon (#51).
+  pool.restoreAttachments().catch((err) => {
+    console.error(`[Daemon] Restoring saved browsers failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+  });
   const targets = explicitEndpoints(options);
   if (cdpDiscoveryMode() === "all") targets.push(...(await discoverCdpEndpoints()));
   for (const addr of targets) {
@@ -282,6 +285,14 @@ async function main(): Promise<void> {
   // Persist all daemon logs to ~/.bb-browser/logs/daemon.log so startup
   // failures are diagnosable (the tray's "打开日志文件夹" opens this dir).
   installLogInterceptor(path.join(DAEMON_DIR, "logs", "daemon.log"));
+  // Node's default crash report goes to stderr only, which a detached daemon discards.
+  // Record it in daemon.log first so a crash is diagnosable, then exit as Node would.
+  const fatal = (kind: string) => (err: unknown) => {
+    console.error(`[Daemon] Fatal ${kind}: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+    process.exit(1);
+  };
+  process.on("uncaughtException", fatal("uncaught exception"));
+  process.on("unhandledRejection", fatal("unhandled rejection"));
 
   const options = parseOptions();
 
