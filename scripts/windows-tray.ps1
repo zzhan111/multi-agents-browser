@@ -541,10 +541,7 @@ try {
 
   $sepMgmt = New-Object System.Windows.Forms.ToolStripSeparator
   $menu.Items.Add($sepMgmt) | Out-Null
-  $menu.Add_Opening({
-    $autostartItem.Checked = Test-TrayAutostart
-    if (-not $pending.ContainsKey('Switch') -and -not $pending.ContainsKey('ToggleAll')) { Request-TrayWork 'ModeStatus' }
-  })
+  $menu.Add_Opening({ $autostartItem.Checked = Test-TrayAutostart; if (-not $pending.ContainsKey('Switch') -and -not $pending.ContainsKey('ToggleAll')) { Request-TrayWork 'ModeStatus' } })
 
   $cdpMenu = New-Object System.Windows.Forms.ToolStripMenuItem('管理与接管 Chrome')
   $cdpMenu.DropDownItems.Add('正在扫描…').Enabled = $false
