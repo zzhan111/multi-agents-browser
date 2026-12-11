@@ -5,6 +5,29 @@
 > `bb-browser` wording and upstream links (github.com/epiral/bb-browser) for
 > historical accuracy. New entries use the new names.
 
+## [0.14.1](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.0...v0.14.1) (2026-12-11)
+
+
+### Features
+
+* **cli:** wire news generator into `site generate` / `site heal` ([#23](https://github.com/zzhan111/multi-agents-browser/issues/23)) ([c256dcb](https://github.com/zzhan111/multi-agents-browser/commit/c256dcb66b0162dc30c6ce441f565f67cc3d63f4))
+* **daemon:** auto-heal generated news packages on site_run failure ([#26](https://github.com/zzhan111/multi-agents-browser/issues/26)) ([2f89718](https://github.com/zzhan111/multi-agents-browser/commit/2f89718b0c38b0dd2762f2729daa4ff612dbb28f))
+* discover and attach existing Chrome CDP endpoints, drive several in parallel ([#42](https://github.com/zzhan111/multi-agents-browser/issues/42)) ([#43](https://github.com/zzhan111/multi-agents-browser/issues/43)) ([c0ea16b](https://github.com/zzhan111/multi-agents-browser/commit/c0ea16b2e74a347bc810ef37e0ef91574bb284f0))
+* integrate [#30](https://github.com/zzhan111/multi-agents-browser/issues/30)/[#31](https://github.com/zzhan111/multi-agents-browser/issues/31)/[#32](https://github.com/zzhan111/multi-agents-browser/issues/32) (timeouts + tray left-click + upload) ([#40](https://github.com/zzhan111/multi-agents-browser/issues/40)) ([eb9c3d8](https://github.com/zzhan111/multi-agents-browser/commit/eb9c3d8e27c3000df768d1085ae2ce28493200e1))
+* **news:** browser login state for generate/heal and daemon auto-heal ([#28](https://github.com/zzhan111/multi-agents-browser/issues/28)) ([6b74fef](https://github.com/zzhan111/multi-agents-browser/commit/6b74fef5071ba8426c0bdca41bf1d717a87c66bf))
+* **shared:** zero-token news-site package generator (generate → run → heal on domain move) ([#20](https://github.com/zzhan111/multi-agents-browser/issues/20)) ([8a7b2c0](https://github.com/zzhan111/multi-agents-browser/commit/8a7b2c0d7feabaaf90d1f7c8d39b482ca129978d))
+* **tray:** add hidden tray mode, Ctrl+Alt+Shift+M restore hotkey, and autostart toggle ([#50](https://github.com/zzhan111/multi-agents-browser/issues/50)) ([600e8de](https://github.com/zzhan111/multi-agents-browser/commit/600e8dee2ec973bbd9107fa881713a752db3bd21))
+* **tray:** support multi-browser window control and per-instance mode ([#48](https://github.com/zzhan111/multi-agents-browser/issues/48)) ([5db5376](https://github.com/zzhan111/multi-agents-browser/commit/5db5376f5bc1a26aa2e523c92b803339bed27917))
+* **tray:** switch headless mode without restarting Chrome or daemon ([#47](https://github.com/zzhan111/multi-agents-browser/issues/47)) ([c0b1472](https://github.com/zzhan111/multi-agents-browser/commit/c0b1472d4086f40b1dd128d6b94b5a2635996a2e))
+* **windows:** add tray and agent browser mode controls ([#25](https://github.com/zzhan111/multi-agents-browser/issues/25)) ([4fa2f1a](https://github.com/zzhan111/multi-agents-browser/commit/4fa2f1a1d20aa8f28c34f3b6eed609b6b964fafe))
+
+
+### Bug Fixes
+
+* **daemon:** log startup failures and stop daemon tests flaking on ports ([#46](https://github.com/zzhan111/multi-agents-browser/issues/46)) ([000aa09](https://github.com/zzhan111/multi-agents-browser/commit/000aa09af9fca2158e4b2336ffcf62f3b538ccf0))
+* **site:** report adapter install status instead of a silent [] ([#45](https://github.com/zzhan111/multi-agents-browser/issues/45)) ([b3a8826](https://github.com/zzhan111/multi-agents-browser/commit/b3a8826463c94d2c0bc5f9530a3255b9f6b8ccfb)), closes [#44](https://github.com/zzhan111/multi-agents-browser/issues/44)
+* **tray:** keep the managed browser as the default ([#49](https://github.com/zzhan111/multi-agents-browser/issues/49)) ([d39bf63](https://github.com/zzhan111/multi-agents-browser/commit/d39bf631bb843b711fd1c64f9afbfc8400692bfe))
+
 ## [Unreleased]
 
 ### ⚠ Breaking
