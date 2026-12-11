@@ -214,3 +214,38 @@ Set-TrayHealth @{ success = $true; data = @{ running = $true; cdpConnected = $fa
 if ($script:healthFailures -ne 0 -or $statusItem.Text -notmatch '2') { throw 'health recovery or connected count' }
 `);
 });
+
+/** Text of a top-level tray function, from its header to its closing brace. */
+function fnBody(name: string): string {
+  const m = tray.match(new RegExp(`\\nfunction ${name}(?:\\([^)]*\\))? \\{[\\s\\S]*?\\n\\}`));
+  assert.ok(m, `function ${name} not found`);
+  return m[0];
+}
+
+test("hidden tray mode registers global Ctrl+Alt+Shift+M hotkey and single-instance restore signal", () => {
+  assert.ok(tray.includes("'隐藏托盘图标（Ctrl+Alt+Shift+M 恢复）'"));
+  assert.ok(tray.includes("RegisterHotKey"));
+  assert.ok(tray.includes("UnregisterHotKey"));
+  assert.ok(tray.includes("WM_HOTKEY = 0x0312"));
+  assert.ok(tray.includes("Local\\ma-browser-tray-restore"));
+
+  const enterFn = fnBody("Enter-HiddenMode");
+  assert.ok(enterFn.includes("Ensure-RestoreHotkey"), "must verify hotkey registration before hiding");
+  assert.ok(enterFn.includes("$tray.Visible = $false"), "must hide the tray icon");
+  assert.ok(enterFn.includes("Show-Balloon '无法进入隐藏模式'"), "must warn and abort if hotkey fails");
+
+  const restoreFn = fnBody("Restore-TrayIcon");
+  assert.ok(restoreFn.includes("$tray.Visible = $true"), "must restore the tray icon");
+  assert.ok(restoreFn.includes("ma-browser 已恢复常驻"), "must notify when restored from hidden mode");
+
+  assert.match(tray, /finally\s*\{[\s\S]*?\$script:hotkeyWindow\.Dispose\(\)/);
+});
+
+test("tray menu supports toggling Windows sign-in autostart", () => {
+  assert.ok(tray.includes("'开机自启'"));
+  assert.ok(tray.includes("HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"));
+  assert.ok(fnBody("Test-TrayAutostart").includes("windows-tray\\.ps1"));
+  assert.ok(fnBody("Set-TrayAutostart").includes("Set-ItemProperty"));
+  assert.ok(fnBody("Set-TrayAutostart").includes("Remove-ItemProperty"));
+  assert.ok(fnBody("Toggle-TrayAutostart").includes("Set-TrayAutostart"));
+});
