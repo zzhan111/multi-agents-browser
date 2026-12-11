@@ -5,25 +5,37 @@
 > `bb-browser` wording and upstream links (github.com/epiral/bb-browser) for
 > historical accuracy. New entries use the new names.
 
-## [Unreleased]
+## [0.14.1](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.0...v0.14.1) (2026-12-11)
 
-### ⚠ Breaking
+Tray, multi-browser and news-generator line on top of the v0.14.0 slim core.
 
-- **site:** `site list --json` / `site search --json`, the MCP `site_list` / `site_search` tools and the daemon `site_list` / `site_search` commands now return an object instead of a bare array: `{adapters, total, cacheAge, status, sources, diagnostics, truncated, hint, action}`. Migrate `jq '.[]'` to `jq '.adapters[]'`. `GET /api/sites` keeps its fields and only adds the new ones. ([#44](https://github.com/zzhan111/multi-agents-browser/issues/44))
+### ⚠ BREAKING CHANGES
 
-### Added
+* **site:** `site list --json` / `site search --json`, the MCP `site_list` / `site_search` tools and the daemon `site_list` / `site_search` commands now return an object instead of a bare array: `{adapters, total, cacheAge, status, sources, diagnostics, truncated, hint, action}`. Migrate `jq '.[]'` to `jq '.adapters[]'`. `GET /api/sites` keeps its fields and only adds the new ones. ([#44](https://github.com/zzhan111/multi-agents-browser/issues/44), [#45](https://github.com/zzhan111/multi-agents-browser/issues/45))
 
-- **cdp:** discover and attach existing Chrome CDP endpoints (`cdp list` / `cdp attach` / `cdp detach`, MCP `browser_cdp_*`), and drive multiple browsers in parallel via `BrowserPool` and `--browser` (#42)
-- `upload <ref|selector> <file...>` CLI command and `browser_upload` MCP tool: set local files on `<input type=file>` via CDP `DOM.setFileInputFiles`, with input/change events, accept/multiple/path validation, and `[file ...]` markers in snapshots (#32)
-- **daemon:** per-action command timeout budgets (`command-timeouts.ts`), timeout stage classification (`cdp_connect` / `queue` / `cdp` / `dispatch`), and half-dead health reporting in `/status` (#30)
-- **windows:** tray left-click confirmation dialog to bring the managed browser to foreground or switch headless → headed (#31)
+### Features
+
+* **cdp:** discover and attach existing Chrome CDP endpoints (`cdp list` / `cdp attach` / `cdp detach`, MCP `browser_cdp_*`), and drive several browsers in parallel via `BrowserPool` and `--browser` ([#42](https://github.com/zzhan111/multi-agents-browser/issues/42)) ([#43](https://github.com/zzhan111/multi-agents-browser/issues/43)) ([c0ea16b](https://github.com/zzhan111/multi-agents-browser/commit/c0ea16b2e74a347bc810ef37e0ef91574bb284f0))
+* **cli:** `upload <ref|selector> <file...>` and MCP `browser_upload`: set local files on `<input type=file>` via CDP `DOM.setFileInputFiles`, with input/change events, accept/multiple/path validation, and `[file ...]` markers in snapshots ([#32](https://github.com/zzhan111/multi-agents-browser/issues/32), [#40](https://github.com/zzhan111/multi-agents-browser/issues/40)) ([eb9c3d8](https://github.com/zzhan111/multi-agents-browser/commit/eb9c3d8e27c3000df768d1085ae2ce28493200e1))
+* **cli:** wire news generator into `site generate` / `site heal` ([#23](https://github.com/zzhan111/multi-agents-browser/issues/23)) ([c256dcb](https://github.com/zzhan111/multi-agents-browser/commit/c256dcb66b0162dc30c6ce441f565f67cc3d63f4))
+* **daemon:** per-action command timeout budgets, timeout stage classification (`cdp_connect` / `queue` / `cdp` / `dispatch`), and half-dead health reporting in `/status` ([#30](https://github.com/zzhan111/multi-agents-browser/issues/30), [#40](https://github.com/zzhan111/multi-agents-browser/issues/40)) ([eb9c3d8](https://github.com/zzhan111/multi-agents-browser/commit/eb9c3d8e27c3000df768d1085ae2ce28493200e1))
+* **daemon:** auto-heal generated news packages on site_run failure ([#26](https://github.com/zzhan111/multi-agents-browser/issues/26)) ([2f89718](https://github.com/zzhan111/multi-agents-browser/commit/2f89718b0c38b0dd2762f2729daa4ff612dbb28f))
+* **news:** browser login state for generate/heal and daemon auto-heal ([#28](https://github.com/zzhan111/multi-agents-browser/issues/28)) ([6b74fef](https://github.com/zzhan111/multi-agents-browser/commit/6b74fef5071ba8426c0bdca41bf1d717a87c66bf))
+* **shared:** zero-token news-site package generator (generate → run → heal on domain move) ([#20](https://github.com/zzhan111/multi-agents-browser/issues/20)) ([8a7b2c0](https://github.com/zzhan111/multi-agents-browser/commit/8a7b2c0d7feabaaf90d1f7c8d39b482ca129978d))
+* **tray:** add hidden tray mode, Ctrl+Alt+Shift+M restore hotkey, and autostart toggle ([#50](https://github.com/zzhan111/multi-agents-browser/issues/50)) ([600e8de](https://github.com/zzhan111/multi-agents-browser/commit/600e8dee2ec973bbd9107fa881713a752db3bd21))
+* **tray:** support multi-browser window control and per-instance mode ([#48](https://github.com/zzhan111/multi-agents-browser/issues/48)) ([5db5376](https://github.com/zzhan111/multi-agents-browser/commit/5db5376f5bc1a26aa2e523c92b803339bed27917))
+* **tray:** switch headless mode without restarting Chrome or daemon ([#47](https://github.com/zzhan111/multi-agents-browser/issues/47)) ([c0b1472](https://github.com/zzhan111/multi-agents-browser/commit/c0b1472d4086f40b1dd128d6b94b5a2635996a2e))
+* **windows:** tray left-click confirmation to bring the managed browser to the foreground or switch headless → headed ([#31](https://github.com/zzhan111/multi-agents-browser/issues/31), [#40](https://github.com/zzhan111/multi-agents-browser/issues/40)) ([eb9c3d8](https://github.com/zzhan111/multi-agents-browser/commit/eb9c3d8e27c3000df768d1085ae2ce28493200e1))
+* **windows:** add tray and agent browser mode controls ([#25](https://github.com/zzhan111/multi-agents-browser/issues/25)) ([4fa2f1a](https://github.com/zzhan111/multi-agents-browser/commit/4fa2f1a1d20aa8f28c34f3b6eed609b6b964fafe))
+
 
 ### Bug Fixes
 
-- **site:** discovery reports why it is empty — `not_installed` (no adapter library), `empty`, `degraded` (unreadable files, with errno diagnostics), or `no_match` — instead of a silent `[]`; `site info` / `site run` misses point to `ma-browser site update` when nothing is installed ([#44](https://github.com/zzhan111/multi-agents-browser/issues/44))
-- **site:** explicit discovery and name misses rescan, so a library installed from another terminal shows up immediately
-- **mcp:** errors keep `hint` / `action`; the no-daemon fallback honours `domain` and never reads local directories for a remote or connect-only daemon; a pre-#44 daemon is reported as a version mismatch, not as "not installed"
-- **mcp:** instructions no longer list community platforms as "Available"; they say to `site_search` by domain first and install with `site_update`
+* **daemon:** an offline browser saved in `attached-browsers.json` no longer crashes the daemon at startup; it is retried in the background until it returns or is detached, `cdp detach` can forget it while offline, and fatal errors are written to `daemon.log` ([#51](https://github.com/zzhan111/multi-agents-browser/issues/51), [#52](https://github.com/zzhan111/multi-agents-browser/issues/52)) ([5db5376](https://github.com/zzhan111/multi-agents-browser/commit/5db5376f5bc1a26aa2e523c92b803339bed27917))
+* **daemon:** log startup failures and stop daemon tests flaking on ports ([#46](https://github.com/zzhan111/multi-agents-browser/issues/46)) ([000aa09](https://github.com/zzhan111/multi-agents-browser/commit/000aa09af9fca2158e4b2336ffcf62f3b538ccf0))
+* **mcp:** errors keep `hint` / `action`; the no-daemon fallback honours `domain` and never reads local directories for a remote or connect-only daemon; a pre-#44 daemon is reported as a version mismatch; instructions no longer list community platforms as "Available" ([#45](https://github.com/zzhan111/multi-agents-browser/issues/45))
+* **site:** discovery reports why it is empty — `not_installed`, `empty`, `degraded` (with errno diagnostics) or `no_match` — instead of a silent `[]`; `site info` / `site run` misses point to `ma-browser site update` when nothing is installed, and explicit discovery rescans so a library installed from another terminal shows up immediately ([#45](https://github.com/zzhan111/multi-agents-browser/issues/45)) ([b3a8826](https://github.com/zzhan111/multi-agents-browser/commit/b3a8826463c94d2c0bc5f9530a3255b9f6b8ccfb)), closes [#44](https://github.com/zzhan111/multi-agents-browser/issues/44)
+* **tray:** keep the managed browser as the default ([#49](https://github.com/zzhan111/multi-agents-browser/issues/49)) ([d39bf63](https://github.com/zzhan111/multi-agents-browser/commit/d39bf631bb843b711fd1c64f9afbfc8400692bfe))
 
 ## [0.14.0](https://github.com/zzhan111/multi-agents-browser/compare/v0.13.0...v0.14.0) (2026-10-27)
 
