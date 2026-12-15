@@ -25,7 +25,11 @@ after(() => {
 });
 
 /** A fake browser endpoint: answers /json/version and /json/list like Chrome. */
-async function fakeCdp(kind: "chrome" | "node-inspector" | "plain-http" = "chrome", pages = 2): Promise<number> {
+async function fakeCdp(
+  kind: "chrome" | "node-inspector" | "plain-http" = "chrome",
+  pages = 2,
+  bindHost = "127.0.0.1",
+): Promise<number> {
   const server = createServer((req, res) => {
     const port = (server.address() as { port: number }).port;
     res.setHeader("content-type", "application/json");
@@ -42,7 +46,10 @@ async function fakeCdp(kind: "chrome" | "node-inspector" | "plain-http" = "chrom
     res.end();
   });
   servers.push(server);
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, bindHost, resolve);
+  });
   return (server.address() as { port: number }).port;
 }
 
@@ -168,6 +175,35 @@ test("resolve skips unreachable explicit endpoints and excluded browsers", async
   });
   assert.deepEqual([r?.port, r?.source], [Math.max(user, other), "discovered"]);
   assert.equal(await resolveCdpEndpoint({ exclude: new Set([String(user), String(other)]), discover, launch: false }), null);
+});
+
+// A browser can end up on [::1] only, when 127.0.0.1:<port> was taken as it
+// started. With launching disabled the cold start must still find it, since no
+// managed launch would come along to probe both loopback forms.
+test("MA_BROWSER_NO_LAUNCH=1 still finds a browser bound only to [::1]", async (t) => {
+  let port: number;
+  try {
+    port = await fakeCdp("chrome", 1, "::1");
+  } catch {
+    t.skip("no IPv6 loopback on this machine");
+    return;
+  }
+  const previous = process.env.MA_BROWSER_NO_LAUNCH;
+  process.env.MA_BROWSER_NO_LAUNCH = "1";
+  try {
+    assert.deepEqual(
+      await resolveCdpEndpoint({ discover: isolated([port]) }),
+      { host: "[::1]", port, source: "discovered" },
+    );
+    assert.deepEqual(
+      await resolveCdpEndpoint({ explicit: [{ host: "127.0.0.1", port }], discover: isolated([]) }),
+      { host: "[::1]", port, source: "explicit" },
+      "an explicit 127.0.0.1 address reaches the [::1]-only browser",
+    );
+  } finally {
+    if (previous === undefined) delete process.env.MA_BROWSER_NO_LAUNCH;
+    else process.env.MA_BROWSER_NO_LAUNCH = previous;
+  }
 });
 
 test("BB_CDP_DISCOVERY=0 disables scanning", async () => {
