@@ -48,12 +48,8 @@ export async function openCommand(
       // 使用当前活动 tab
       request.tabId = "current";
     } else {
-      // 使用指定 tabId
-      const tabId = parseInt(options.tab, 10);
-      if (isNaN(tabId)) {
-        throw new Error(`无效的 tabId: ${options.tab}`);
-      }
-      request.tabId = tabId;
+      // Short IDs are hex (e.g. 427f): pass them verbatim, never parseInt.
+      request.tabId = options.tab;
     }
   }
   // 不指定 --tab 时，tabId 为 undefined，扩展会创建新 tab

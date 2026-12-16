@@ -41,8 +41,8 @@ export async function evalCommand(
   } else {
     if (response.success) {
       const result = response.data?.result;
-      const text = result === undefined
-        ? "undefined"
+      const text = response.data?.noReturnValue || result === undefined
+        ? "(脚本已执行，没有返回值。需要结果时用 return 或写成表达式 / ran, no return value)"
         : typeof result === "object" && result !== null ? JSON.stringify(result, null, 2) : String(result);
       console.log(wrapUntrusted(text));
     } else {

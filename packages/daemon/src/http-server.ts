@@ -19,7 +19,9 @@ import type { Request } from "@ma-browser/shared";
 import {
   DAEMON_PORT,
   actionTimeoutEnvName,
+  browserDownRecovery,
   commandTimeoutMs,
+  withErrorInfo,
   type CommandTimeoutInfo,
   type CommandTimeoutKind,
 } from "@ma-browser/shared";
@@ -335,7 +337,7 @@ export class HttpServer {
         } catch (err) {
           const cdpTarget = `${this.cdp.host}:${this.cdp.port}`;
           const reason = this.cdp.lastError || "unknown";
-          const error = `Chrome not connected (CDP at ${cdpTarget})`;
+          const error = `Chrome not connected (CDP at ${cdpTarget}): ${reason}`;
           const timeout = timedOut ? timeoutInfo("cdp_connect") : undefined;
           if (timeout) this.health.timedOut(token, timeout, error, false);
           else this.health.finish(token, false, err instanceof Error ? err.message : error);
@@ -345,7 +347,8 @@ export class HttpServer {
             error,
             reason,
             ...(timeout ? { timeout } : {}),
-            hint: "Make sure Chrome is running. Try: ma-browser daemon shutdown && ma-browser tab list",
+            code: "cdp_disconnected",
+            ...browserDownRecovery(),
           });
           return;
         } finally {
@@ -365,7 +368,7 @@ export class HttpServer {
         const error = this.timeoutMessage(timeout, `waiting for a command slot; ${err.stats.globalInFlight} in flight, ${err.stats.queueDepth} queued`);
         this.health.timedOut(token, timeout, error, false);
         this.history?.record(action, request, session.id)?.(false);
-        this.sendJson(res, 504, { id: request.id, success: false, error, timeout });
+        this.sendJson(res, 504, { id: request.id, success: false, error, timeout, code: "timeout", hint: recoveryHint("degraded", "queue"), action: "ma-browser status --json" });
         return;
       }
 
@@ -392,6 +395,14 @@ export class HttpServer {
       try {
         const response = await Promise.race([dispatch, timeout]);
         if (response === "timeout") {
+          // A browser that went away mid-command is a disconnect, not a wedged tab.
+          if (!this.cdp.connected) {
+            const error = `Command "${action}" could not finish: Chrome disconnected (CDP at ${this.cdp.host}:${this.cdp.port}: ${this.cdp.lastError ?? "connection lost"})`;
+            this.health.timedOut(token, timeoutInfo("cdp_connect"), error, true);
+            finish?.(false);
+            this.sendJson(res, 503, { id: request.id, success: false, error, code: "cdp_disconnected", ...browserDownRecovery() });
+            return;
+          }
           const pending = this.cdp.pendingStats(Date.now(), token);
           const info = pending.count > 0
             ? timeoutInfo("cdp", { cdpMethod: pending.oldestMethod, cdpPendingMs: pending.oldestAgeMs })
@@ -405,7 +416,7 @@ export class HttpServer {
           const error = this.timeoutMessage(info, detail);
           this.health.timedOut(token, info, error, true);
           finish?.(false);
-          this.sendJson(res, 504, { id: request.id, success: false, error, timeout: info });
+          this.sendJson(res, 504, { id: request.id, success: false, error, timeout: info, code: "timeout", hint: recoveryHint("degraded", info.kind), action: "ma-browser status --json" });
           return;
         }
         finish?.(response.success !== false, response.data?.tab);
@@ -675,6 +686,10 @@ export class HttpServer {
   }
 
   private sendJson(res: ServerResponse, status: number, data: unknown): void {
+    // Every failure leaves the daemon with error, hint and action (see shared/errors.ts).
+    if (data && typeof data === "object" && (data as { success?: unknown }).success === false) {
+      data = withErrorInfo(data as { success: false; error?: string });
+    }
     const body = JSON.stringify(data);
     res.writeHead(status, {
       "Content-Type": "application/json",

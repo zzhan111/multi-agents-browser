@@ -1,0 +1,40 @@
+tools: 46 browser_open browser_back browser_forward browser_refresh browser_close browser_snapshot browser_screenshot browser_get browser_click browser_hover browser_fill browser_type browser_check browser_uncheck browser_select browser_upload browser_press browser_scroll browser_eval browser_wait b
+history tool present: false
+network subcommands: ["requests","clear"]
+click args: ref,selector,tab
+fill args: ref,selector,text,value,tab
+wikipedia default snapshot: 30448 bytes; truncated note: true; untrusted wrapper: true
+wikipedia full tree on request: 878811 bytes
+fill by selector with value: {"err":false,"text":"{\n  \"value\": \"hi\",\n  \"tab\": \"0953\",\n  \"seq\": 32\n}"}
+click by selector: {"err":false,"text":"{\n  \"tab\": \"0953\",\n  \"seq\": 33\n}"}
+click missing selector: {
+  "error": "No element matches selector \"#nope\"",
+  "hint": "选择器在当前页面上没有匹配的元素（或写法不对）。先 snapshot 看看页面上有什么，再换 ref 或选择器。",
+  "action": "ma-browser snapshot -i",
+  "code": "not_found"
+}
+network route (raw daemon call via schema-free arg): MCP error -32602: Input validation error: Invalid arguments for tool browser_network: [
+  {
+    "received": "route",
+    "code": "invalid_enum_value",
+    "options": [
+      "requests",
+      "clear"
+    ],
+    "path": [
+      "networkCommand"
+    ],
+    "message": "Invalid enum value. Expected 'req
+eval default scope: {
+  "error": "Action 'eval' requires eval permission (session scope: no-eval). 该会话不能执行页面 JavaScript（eval、site run、trace start），MCP 会话默认如此。需要时请用户在 MCP server 的环境变量里设置 BB_SESSION_SCOPE=full，然后重启 MCP ser
+bad tab error: {
+  "error": "Tab not found: zzzz",
+  "hint": "找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。",
+  "action": "ma-browser tab list",
+  "code": "tab_not_found"
+}
+CLI snapshot sizes, English Wikipedia Python article (bytes):
+  snapshot : 878928
+  snapshot -i: 75662
+  snapshot -c: 783684
+  snapshot -i -c: 63400

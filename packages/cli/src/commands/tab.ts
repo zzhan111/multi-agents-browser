@@ -174,7 +174,7 @@ export async function tabCommand(
         case "tab_select": {
           const title = response.data?.title ?? "(无标题)";
           const url = response.data?.url ?? "";
-          console.log(`已切换到标签页 #${parsed.index}: ${title}`);
+          console.log(`已切换到标签页 ${response.data?.tab ?? parsed.tabId ?? `#${parsed.index}`}: ${title}`);
           console.log(`  URL: ${url}`);
           break;
         }

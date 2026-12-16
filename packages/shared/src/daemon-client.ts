@@ -5,6 +5,7 @@
  * to communicate with the ma-browser daemon process.
  */
 
+import { browserDownRecovery } from "./errors.js";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { homedir, release } from "node:os";
@@ -243,6 +244,7 @@ export function httpJson<T>(
 // ---------------------------------------------------------------------------
 
 interface StatusProbe {
+  cdpConnected?: boolean;
   health?: { state?: string; hint?: string; reasons?: string[] };
 }
 
@@ -262,6 +264,11 @@ export async function describeDaemonTimeout(
   try {
     const status = await probe<StatusProbe>("GET", "/status", info, undefined, 2000);
     const health = status.health;
+    // Check the browser connection before blaming a tab: a closed browser is not a wedged tab.
+    if (status.cdpConnected === false) {
+      const recovery = browserDownRecovery();
+      return `${head}: Chrome is disconnected from the daemon (CDP connection lost). ${recovery.hint} Run: ${recovery.action}`;
+    }
     const state = health?.state ? ` Daemon health: ${health.state}${health.reasons?.length ? ` (${health.reasons.join("; ")})` : ""}.` : "";
     return (
       `${head}, but /status still answers — the command is stuck in the daemon (wedged tab or browser).${state} ` +
@@ -270,7 +277,9 @@ export async function describeDaemonTimeout(
   } catch {
     return (
       `${head}, and /status does not answer either — the daemon is unresponsive (event loop blocked) or restarting. ` +
-      "Wait a few seconds and retry; if it persists, restart it (`ma-browser daemon shutdown`, or restart the Windows tray)."
+      (process.platform === "win32"
+        ? "Wait a few seconds and retry; if it persists, restart it (`ma-browser daemon shutdown`, or restart the tray)."
+        : "Wait a few seconds and retry; if it persists, restart it with `ma-browser daemon shutdown`.")
     );
   }
 }

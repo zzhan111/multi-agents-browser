@@ -9,6 +9,8 @@ import {
   commandTimeoutMs,
   describeDaemonTimeout,
   wrapUntrusted,
+  explainError,
+  browserDownRecovery,
 } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, CommandDef, Request, Response, DaemonInfo } from "@ma-browser/shared";
 import { execFile, spawn } from "node:child_process";
@@ -20,14 +22,10 @@ import { discoverSiteCatalog } from "./site-discovery.js";
 
 declare const __BB_BROWSER_VERSION__: string;
 
-const CHROME_NOT_CONNECTED_HINT = [
-  "Chrome is not connected to the daemon.",
-  "",
-  "Make sure Chrome is running and the daemon can connect to it via CDP.",
-  "Run: ma-browser daemon --help for details.",
-].join("\n");
-
 const sessionOpenedTabs = new Set<string>();
+
+/** Default character cap for browser_snapshot text (keeps a Wikipedia article under 40KB). */
+const MCP_SNAPSHOT_MAX_CHARS = 30_000;
 
 // Stable per-process session ID so this MCP instance's tab cursor doesn't
 // interfere with other concurrent agents sharing the same daemon.
@@ -176,7 +174,11 @@ async function sendCommand(request: Request): Promise<Response> {
       });
       clearTimeout(timeoutId);
       if (response.status === 503) {
-        return { id: request.id, success: false, error: CHROME_NOT_CONNECTED_HINT };
+        // The daemon's 503 body says why (disconnected, shutting down) and how to recover.
+        const body = await response.json().catch(() => null) as Response | null;
+        return body && body.success === false
+          ? body
+          : { id: request.id, success: false, error: "Chrome not connected to the daemon", code: "cdp_disconnected", ...browserDownRecovery() };
       }
       return (await response.json()) as Response;
     } catch (err) {
@@ -201,9 +203,9 @@ async function sendCommand(request: Request): Promise<Response> {
       return {
         id: request.id,
         success: false,
-        error:
-          `Cannot reach the daemon at ${daemonBaseUrl(info)}. It may be down or restarting. ` +
-          `The tray owns the daemon (connect-only mode) — check the tray and retry; do not spawn one here.`,
+        error: MA_BROWSER_CONNECT_ONLY
+          ? `Cannot reach the daemon at ${daemonBaseUrl(info)}. It may be down or restarting. The tray owns the daemon (connect-only mode) — check the tray and retry; do not spawn one here.`
+          : `Cannot reach the daemon at ${daemonBaseUrl(info)}. It may be down or restarting; retry in a few seconds.`,
       };
     }
   }
@@ -217,19 +219,16 @@ async function sendCommand(request: Request): Promise<Response> {
 
 function errorResult(message: string) {
   return {
-    content: [{ type: "text" as const, text: `Error: ${message}` }],
+    content: [{ type: "text" as const, text: JSON.stringify(explainError(message), null, 2) }],
     isError: true,
   };
 }
 
 function responseError(resp: Response) {
-  if (!resp.hint && !resp.action) return errorResult(resp.error || "Unknown error");
-  // Keep recovery guidance machine-readable instead of folding it into one string.
+  // Every failure carries error, hint and action (shared/errors.ts), machine-readable.
+  const info = explainError(resp.error || "Unknown error", resp);
   return {
-    content: [{
-      type: "text" as const,
-      text: JSON.stringify({ error: resp.error || "Unknown error", hint: resp.hint ?? "", action: resp.action ?? "" }, null, 2),
-    }],
+    content: [{ type: "text" as const, text: JSON.stringify(info, null, 2) }],
     isError: true,
   };
 }
@@ -382,8 +381,8 @@ Page JavaScript (browser_eval, site_run, trace start) is disabled by default (sc
 
 Key capabilities:
 - browser_mode: Inspect or switch the managed browser between headed (visible window for login/verification) and headless (hidden background mode) without losing tabs or tab IDs
-- browser_snapshot: Read page content via accessibility tree (use ref numbers to interact)
-- browser_click/fill/type: Interact with elements by ref from snapshot
+- browser_snapshot: Read the page's interactive elements (refs written @12; use them to interact). Defaults to interactive + compact, capped at 30000 chars; pass interactive: false for the full tree, selector to narrow, maxChars to change the cap
+- browser_click/fill/type: Interact with elements by ref from snapshot, or by CSS selector
 - browser_eval: Run JavaScript in page context (needs BB_SESSION_SCOPE=full; disabled by default)
 - browser_network: Capture network requests/responses (API reverse engineering). Supports incremental queries with since: "last_action"
 - browser_console: Read console messages. Supports since/filter/limit
@@ -436,9 +435,22 @@ type ToolHandler = (args: Record<string, unknown>) => Promise<{
   isError?: boolean;
 }>;
 
+/** fill/type: accept `value` as well as `text`; the daemon reads `text`. */
+const textInput = (cmd: CommandDef): ToolHandler => async (args) => {
+  const { value, ...rest } = args;
+  const resp = await runCommand(buildRequest(cmd, { ...rest, text: rest.text ?? value }));
+  if (!resp.success) return responseError(resp);
+  return textResult(resp.data || "Done");
+};
+
 const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
+  fill: textInput,
+  type: textInput,
+
   snapshot: (cmd) => async (args) => {
-    const resp = await runCommand(buildRequest(cmd, args));
+    // A full page tree runs to hundreds of KB (Wikipedia: ~400KB); default to the
+    // interactive, compact view under a character cap. Callers can opt out per field.
+    const resp = await runCommand(buildRequest(cmd, { interactive: true, compact: true, maxChars: MCP_SNAPSHOT_MAX_CHARS, ...args }));
     if (!resp.success) return responseError(resp);
     return textResult(wrapUntrusted(resp.data?.snapshotData?.snapshot || "(empty)"));
   },
@@ -462,6 +474,7 @@ const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
   eval: (cmd) => async (args) => {
     const resp = await runCommand(buildRequest(cmd, args));
     if (!resp.success) return responseError(resp);
+    if (resp.data?.noReturnValue) return textResult("Script ran; it returned no value (undefined). Use `return x` or an expression to get a result.");
     const result = resp.data?.result ?? null;
     return textResult(wrapUntrusted(typeof result === "string" ? result : JSON.stringify(result, null, 2)));
   },

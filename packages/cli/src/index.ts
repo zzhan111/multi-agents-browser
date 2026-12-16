@@ -33,8 +33,8 @@ import { siteCommand } from "./commands/site.js";
 import { historyCommand } from "./commands/history.js";
 import { shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
 import { getDaemonPath } from "./daemon-manager.js";
-import { setJqExpression } from "./client.js";
-import { browserModeDetail, type BrowserModeAction } from "@ma-browser/shared";
+import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
+import { browserModeDetail, explainError, type BrowserModeAction } from "@ma-browser/shared";
 
 declare const __BB_BROWSER_VERSION__: string;
 
@@ -113,7 +113,7 @@ ma-browser - AI Agent 浏览器自动化工具
   --jq <expr>          对 JSON 输出应用 jq 过滤（直接作用于数据，跳过 id/success 信封）
   -i, --interactive    只输出可交互元素（snapshot 命令）
   --highlight          在页面上画出 ref 编号框，供人对照反馈（snapshot 命令）
-  -c, --compact        移除空结构节点（snapshot 命令）
+  -c, --compact        精简输出：去掉空结构节点，ref 写成 @12（snapshot 命令）
   -d, --depth <n>      限制树深度（snapshot 命令）
   -s, --selector <sel> 限定 CSS 选择器范围（snapshot 命令）
   --tab <tabId>        指定操作的标签页 ID
@@ -140,6 +140,8 @@ interface ParsedArgs {
     jq?: string;
     port?: number;
     since?: string;
+    /** `--browser` value; "" when given without one (site generate/heal switch). */
+    browser?: string;
   };
 }
 
@@ -217,8 +219,14 @@ function parseArgs(argv: string[]): ParsedArgs {
       // --tab 参数及其值，无论出现在命令前后都跳过
       skipNext = true;
     } else if (arg === "--browser") {
-      // --browser 及其值由 client.sendCommand 通过 process.argv 解析
-      skipNext = true;
+      // Global `--browser <id>` takes the next token only when it is a value, never
+      // another option; `site generate/heal --browser` is a bare switch.
+      const next = args[args.indexOf(arg) + 1];
+      result.flags.browser = "";
+      if (result.command !== "site" && next !== undefined && !next.startsWith("-")) {
+        result.flags.browser = next;
+        skipNext = true;
+      }
     } else if (arg === "--intent") {
       // tab claim --intent <text>，由子命令通过 process.argv 解析
       skipNext = true;
@@ -249,6 +257,8 @@ function parseArgs(argv: string[]): ParsedArgs {
 async function main(): Promise<void> {
   const parsed = parseArgs(process.argv);
   setJqExpression(parsed.flags.jq);
+  setGlobalBrowser(parsed.flags.browser || undefined);
+  setJsonOutput(parsed.flags.json);
 
   // 解析全局 --tab 参数
   const tabArgIdx = process.argv.indexOf('--tab');
@@ -296,8 +306,7 @@ async function main(): Promise<void> {
         }
         const focus = process.argv.includes("--focus");
         const nativeHeadless = process.argv.includes("--native");
-        const browserIdx = process.argv.indexOf("--browser");
-        const browser = browserIdx >= 0 ? process.argv[browserIdx + 1] : undefined;
+        const browser = parsed.flags.browser || undefined;
         const detailResult = await browserModeDetail(action as BrowserModeAction, undefined, {
           ...(focus ? { focus: true } : {}),
           ...(nativeHeadless ? { nativeHeadless: true } : {}),
@@ -759,7 +768,7 @@ async function main(): Promise<void> {
           jq: parsed.flags.jq,
           days: parsed.flags.days,
           tabId: globalTabId,
-          browser: process.argv.includes("--browser"),
+          browser: parsed.flags.browser !== undefined,
         });
         break;
       }
@@ -855,16 +864,14 @@ Full guide:        https://github.com/epiral/bb-sites/blob/main/SKILL.md`);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const info = explainError(message);
 
     if (parsed.flags.json) {
-      console.log(
-        JSON.stringify({
-          success: false,
-          error: message,
-        })
-      );
+      console.log(JSON.stringify({ success: false, ...info }));
     } else {
       console.error(`错误：${message}`);
+      console.error(`提示：${info.hint}`);
+      if (info.action) console.error(`下一步：${info.action}`);
     }
 
     process.exitCode = 1;

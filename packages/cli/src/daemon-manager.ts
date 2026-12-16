@@ -15,6 +15,7 @@ import {
   type DaemonInfo,
   readDaemonJson,
   httpJson,
+  withErrorInfo,
 } from "@ma-browser/shared";
 import { preferredCdpEndpoint } from "./cdp-discovery.js";
 
@@ -137,7 +138,8 @@ export async function daemonCommand(request: Request): Promise<Response> {
   const body: Request = { ...request, timeoutMs: request.timeoutMs ?? commandTimeoutMs(request) };
   const clientTimeout = clientCommandTimeoutMs(body);
   try {
-    return await httpJson<Response>("POST", "/command", cachedInfo, body, clientTimeout, { resolveStatuses: [504] });
+    // Failures carry a structured body (error, hint, action, code); pass it through instead of "Daemon HTTP 503: {...}".
+    return withErrorInfo(await httpJson<Response>("POST", "/command", cachedInfo, body, clientTimeout, { resolveStatuses: [400, 503, 504] }));
   } catch (error) {
     if (error instanceof DaemonTimeoutError) {
       throw new Error(await describeDaemonTimeout(cachedInfo, request.action, clientTimeout));

@@ -92,18 +92,6 @@ ma-browser fetch https://api.example.com/export.csv --output data.csv
 # 查看网络请求
 ma-browser network requests [filter] [--with-body] [--json]
 
-# 拦截请求（阻止）
-ma-browser network route <url> --abort
-
-# 拦截请求（mock 响应）
-ma-browser network route <url> --body '{"mock":"data"}'
-
-# 移除指定拦截规则
-ma-browser network unroute <url>
-
-# 移除所有拦截规则
-ma-browser network unroute
-
 # 清空请求记录
 ma-browser network clear
 ```
@@ -135,35 +123,9 @@ GET https://api.example.com/data
 
 <!-- 证据来源：network.ts:46-77 requests 输出逻辑 -->
 
-### network route 详解
+### 请求拦截
 
-拦截匹配 URL 的请求：
-
-```bash
-# 阻止广告/追踪请求
-ma-browser network route "*analytics*" --abort
-
-# Mock API 响应（用于测试）
-ma-browser network route "*/api/user" --body '{"name":"test","role":"admin"}'
-
-# 添加多条规则
-ma-browser network route "*tracker*" --abort
-ma-browser network route "*/api/config" --body '{"feature_flag":true}'
-```
-
-<!-- 证据来源：network.ts:79-92 route 输出逻辑 -->
-
-### network unroute
-
-```bash
-# 移除指定规则
-ma-browser network unroute "*analytics*"
-
-# 移除所有规则
-ma-browser network unroute
-```
-
-<!-- 证据来源：network.ts:94-101 unroute 输出逻辑 -->
+`network route` 和 `network unroute` 还没有实现，调用会报 `unsupported`。需要阻止或 mock 请求时，ma-browser 目前做不到。
 
 ### network clear
 
@@ -201,6 +163,5 @@ ma-browser fetch /api/discovered-endpoint --json
 
 ```bash
 ma-browser network requests --tab 123
-ma-browser network route "*api*" --abort --tab 456
 ma-browser network clear --tab 123
 ```

@@ -201,25 +201,29 @@ export class CommandHealth {
   }
 }
 
-/** Human-readable recovery path for a non-ok state. */
+/** Human-readable recovery path for a non-ok state; names the Windows tray only on Windows. */
 export function recoveryHint(
   state: HealthState,
   lastKind: CommandTimeoutKind | undefined,
   eventLoopLagMs = 0,
+  platform: NodeJS.Platform = process.platform,
 ): string {
+  const restartBrowser = platform === "win32"
+    ? "restart the managed browser (`ma-browser mode headed` from the tray)"
+    : "restart the browser (or `ma-browser daemon shutdown` so the next command reconnects)";
   if (state === "disconnected") {
-    return "Browser/CDP is not connected. Windows tray: `ma-browser mode headed` restarts the managed browser; otherwise restart the browser, then `ma-browser tab list`.";
+    return `Browser/CDP is not connected (the browser closed or crashed). ${restartBrowser[0].toUpperCase()}${restartBrowser.slice(1)}, then \`ma-browser tab list\`.`;
   }
   if (eventLoopLagMs >= LAG_STALLED_MS) {
     return "The daemon event loop is blocked. Restart it: `ma-browser daemon shutdown` (the tray or the next CLI call starts a fresh one).";
   }
   switch (lastKind) {
     case "cdp":
-      return "The browser stopped answering CDP calls. Dismiss any open dialog (`ma-browser dialog accept`) or close the wedged tab (`ma-browser tab close --id <tab>`); if it persists, restart the browser (`ma-browser mode headed` on the Windows tray).";
+      return `The browser stopped answering CDP calls. Dismiss any open dialog (\`ma-browser dialog accept\`) or close the wedged tab (\`ma-browser tab close --id <tab>\`); if it persists, ${restartBrowser}.`;
     case "queue":
       return "Commands are queued behind slow or stuck ones. Check `ma-browser status --json` → health.inflight; close the tab they target or restart the browser.";
     case "cdp_connect":
-      return "The browser connection did not become ready. Restart the browser (`ma-browser mode headed` on the Windows tray) and retry.";
+      return `The browser connection did not become ready. ${restartBrowser[0].toUpperCase()}${restartBrowser.slice(1)} and retry.`;
     default:
       return "Commands are timing out inside the daemon. Close the target tab and retry; if it persists, `ma-browser daemon shutdown` to restart the daemon.";
   }

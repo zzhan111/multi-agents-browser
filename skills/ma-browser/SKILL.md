@@ -142,7 +142,7 @@ ma-browser close                     # 关闭当前 tab
 ```bash
 ma-browser snapshot             # 完整页面结构
 ma-browser snapshot -i          # 只显示可交互元素（推荐）
-ma-browser snapshot -c          # 移除空结构节点
+ma-browser snapshot -c          # 精简：去掉空结构节点，ref 写成 @12，名字截短
 ma-browser snapshot -d 3        # 限制树深度为 3 层
 ma-browser snapshot -s ".main"  # 限定 CSS 选择器范围
 ma-browser snapshot --json      # JSON 格式输出
@@ -245,9 +245,6 @@ ma-browser dialog accept "text" # 确认并输入（prompt）
 ```bash
 ma-browser network requests                        # 查看网络请求
 ma-browser network requests "api" --with-body       # 过滤 + 完整请求/响应体
-ma-browser network route "*analytics*" --abort      # 拦截并阻止请求
-ma-browser network route "*/api/user" --body '{}'   # 拦截并 mock 响应
-ma-browser network unroute                          # 移除所有拦截规则
 ma-browser network clear                            # 清空请求记录
 ma-browser console                                  # 查看控制台消息
 ma-browser console --clear                          # 清空控制台

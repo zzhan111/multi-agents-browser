@@ -1,0 +1,82 @@
+// Batch 2 item 13: every error carries error, hint and action; a lost CDP
+// connection is reported as disconnected (not a wedged tab) and Linux is never
+// sent to the Windows tray.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cliText, mcpClient } from "./lib/helpers.mjs";
+
+const hasShape = (r) => typeof r.error === "string" && r.error && typeof r.hint === "string" && r.hint && typeof r.action === "string";
+
+export default async function (ctx) {
+  const { check, cli, sleep, freePort } = ctx;
+
+  await check("item 13: common errors carry error, hint and action (CLI and MCP)", async () => {
+    const tab = (await cli("item13", ["open", ctx.origin + "/form"])).data.tab;
+    await ctx.sleep(300);
+    const failures = {
+      badTab: await cli("item13", ["eval", "1", "--tab", "zzzz"], { allowFailure: true }),
+      unknownRef: await cli("item13", ["click", "999", "--tab", tab], { allowFailure: true }),
+      route: await cli("item13", ["network", "route", "*x*", "--tab", tab], { allowFailure: true }),
+      evalThrows: await cli("item13", ["eval", "throw new Error('boom')", "--tab", tab], { allowFailure: true }),
+    };
+    for (const [name, r] of Object.entries(failures)) {
+      assert.equal(r.success, false, name);
+      assert.ok(hasShape(r), `${name} has error/hint/action: ${JSON.stringify(r)}`);
+    }
+    assert.equal(failures.badTab.code, "tab_not_found");
+    assert.equal(failures.unknownRef.code, "stale");
+    const text = await cliText(ctx, "item13", ["eval", "1", "--tab", "zzzz"]);
+    assert.match(text.stderr, /提示：/);
+    assert.match(text.stderr, /下一步：ma-browser tab list/);
+    const mcp = await mcpClient(ctx, "item13-mcp");
+    try {
+      const r = await mcp.call("browser_snapshot", { tab: "zzzz" });
+      assert.equal(r.isError, true);
+      assert.ok(hasShape(JSON.parse(r.text)), r.text);
+    } finally {
+      await mcp.close();
+    }
+    await cli("item13", ["tab", "close", "--id", tab]);
+  });
+
+  await check("item 13: CDP disconnect is reported as disconnected, with no Windows tray advice on Linux", async () => {
+    // Own browser + daemon, so killing the browser leaves the shared e2e setup alone.
+    const home = mkdtempSync(join(tmpdir(), "ma-e2e-13-"));
+    const cdpPort = await freePort();
+    const httpPort = await freePort();
+    const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${join(home, "profile")}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
+    const daemon = spawn(process.execPath, [join(ctx.dist, "daemon.js"), "--port", String(httpPort), "--cdp-port", String(cdpPort), "--strict-cdp"], { env: { ...process.env, BB_BROWSER_HOME: home, MA_BROWSER_NO_LAUNCH: "1" }, stdio: "ignore" });
+    const run = (args) => cli("item13-cdp", args, { allowFailure: true, homeDir: home });
+    try {
+      for (let i = 0; i < 100; i++) {
+        try {
+          const { token } = JSON.parse(readFileSync(join(home, "daemon.json"), "utf8"));
+          if ((await (await fetch(`http://127.0.0.1:${httpPort}/status`, { headers: { authorization: `Bearer ${token}` } })).json()).cdpConnected) break;
+        } catch { /* not up yet */ }
+        await sleep(200);
+      }
+      const env = (args) => cliText({ ...ctx, home, CDP_PORT: cdpPort }, "item13-cdp", args);
+      assert.equal((await run(["eval", "1"])).success, true, "connected before the kill");
+      chrome.kill("SIGKILL");
+      await sleep(500);
+      const r = await run(["eval", "1"]);
+      assert.equal(r.success, false);
+      assert.ok(hasShape(r), JSON.stringify(r));
+      assert.equal(r.code, "cdp_disconnected");
+      const all = JSON.stringify(r) + (await env(["eval", "1"])).stderr;
+      assert.match(all, /not connected|disconnected|断开/i);
+      assert.doesNotMatch(all, /wedged|Do NOT restart|标签卡住/i, "not blamed on a stuck tab");
+      if (process.platform !== "win32") assert.doesNotMatch(all, /Windows|托盘|tray/i, "no tray advice off Windows");
+      const status = await run(["status"]);
+      if (process.platform !== "win32") assert.doesNotMatch(JSON.stringify(status.health ?? {}), /Windows|tray/i);
+    } finally {
+      chrome.kill("SIGKILL");
+      daemon.kill();
+      await sleep(300);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+}

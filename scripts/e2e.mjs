@@ -6,10 +6,11 @@
 //   second (user) Chrome to drive both in parallel.
 // Usage: node scripts/e2e.mjs [path/to/dist]   (E2E_ONLY=<regex>, E2E_EVIDENCE_DIR=<dir> for screenshots)
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
 const dist = resolve(process.argv[2] ?? "dist");
@@ -493,6 +494,12 @@ try {
       decoy.close();
     }
   });
+  // Per-item checks live in scripts/e2e.d/*.mjs (one file per batch item); each
+  // default-exports async (ctx) => void and registers checks through ctx.check.
+  const extraDir = join(dirname(fileURLToPath(import.meta.url)), "e2e.d");
+  for (const file of existsSync(extraDir) ? readdirSync(extraDir).filter((f) => f.endsWith(".mjs")).sort() : []) {
+    await (await import(join(extraDir, file))).default({ check, cli, ref, sleep, freePort, origin, home, dist, HTTP_PORT, CDP_PORT });
+  }
   console.log(results.join("\n"));
 } catch (error) {
   console.log(results.join("\n"));

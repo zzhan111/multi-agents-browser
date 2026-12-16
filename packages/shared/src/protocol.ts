@@ -75,6 +75,8 @@ export interface Request {
   compact?: boolean;
   /** 限制树深度（snapshot 命令使用） */
   maxDepth?: number;
+  /** 快照文本的字符上限，超出时按行截断并注明（snapshot 命令使用） */
+  maxChars?: number;
   /** 在页面上画出可见的 ref 编号框（snapshot 命令使用，供人对照反馈；默认关闭） */
   highlight?: boolean;
   /** JavaScript 代码（eval 命令使用） */
@@ -268,6 +270,8 @@ export interface SnapshotData {
   snapshot: string;
   /** 元素引用映射，key 为 ref ID */
   refs: Record<string, RefInfo>;
+  /** 文本超过 maxChars 被截断时为 true */
+  truncated?: boolean;
 }
 
 /** 网络请求信息 */
@@ -412,6 +416,8 @@ export interface ResponseData {
   dataUrl?: string;
   /** eval 执行结果 */
   result?: unknown;
+  /** eval 没有返回值时为 true（脚本执行了，但结果是 undefined） */
+  noReturnValue?: boolean;
   /** 标签页列表（tab_list 命令返回） */
   tabs?: TabInfo[];
   /** 当前活动标签页索引（tab_list 命令返回） */
@@ -483,8 +489,10 @@ export interface Response {
   timeout?: CommandTimeoutInfo;
   /** 失败时的恢复说明（如 site adapter 未安装） */
   hint?: string;
-  /** 失败时可直接执行的修复命令（如 "ma-browser site update"） */
+  /** 失败时可直接执行的修复命令（如 "ma-browser site update"），没有时为 "" */
   action?: string;
+  /** 失败的机器可读类别（如 cdp_disconnected、stale、timeout），见 errors.ts */
+  code?: string;
 }
 
 /** Daemon 状态 */

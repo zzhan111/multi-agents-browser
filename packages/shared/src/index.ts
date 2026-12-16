@@ -45,6 +45,14 @@ export {
 } from "./command-timeouts.js";
 
 export {
+  type ErrorInfo,
+  browserDownRecovery,
+  errorResponse,
+  explainError,
+  withErrorInfo,
+} from "./errors.js";
+
+export {
   type CommandDef,
   COMMANDS,
   findCommand,

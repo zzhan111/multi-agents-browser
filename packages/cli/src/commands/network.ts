@@ -93,29 +93,6 @@ export async function networkCommand(
       break;
     }
 
-    case "route": {
-      console.log(`已添加拦截规则: ${urlOrFilter}`);
-      if (options.abort) {
-        console.log("  行为: 阻止请求");
-      } else if (options.body) {
-        console.log("  行为: 返回 mock 数据");
-      } else {
-        console.log("  行为: 继续请求");
-      }
-      console.log(`当前规则数: ${data?.routeCount || 0}`);
-      break;
-    }
-
-    case "unroute": {
-      if (urlOrFilter) {
-        console.log(`已移除拦截规则: ${urlOrFilter}`);
-      } else {
-        console.log("已移除所有拦截规则");
-      }
-      console.log(`剩余规则数: ${data?.routeCount || 0}`);
-      break;
-    }
-
     case "clear": {
       console.log("已清空网络请求记录");
       break;

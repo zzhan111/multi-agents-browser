@@ -9,6 +9,7 @@
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { Script } from "node:vm";
 import { fileURLToPath } from "node:url";
 import type {
   Request,
@@ -39,6 +40,7 @@ import {
   matchTabBase,
   matchTabOrigin,
   UNTRUSTED_NOTICE,
+  errorResponse,
   type SiteAdapter,
 } from "@ma-browser/shared";
 
@@ -240,11 +242,15 @@ function convertBuildDomTreeResult(
       const role = getRole(node);
       const name = getName(node);
       if (!matchesSelector(node, role, name)) continue;
-      let line = `${role} [ref=${refId}]`;
-      if (name) line += ` ${JSON.stringify(truncateText(name))}`;
+      refs[refId] = { xpath: node.xpath || "", role, name, tagName: node.tagName.toLowerCase() } as RefInfo;
+      // Compact: hide nameless elements without a semantic role (bare <span>, <div>);
+      // their refs stay valid. Names are cut shorter.
+      if (compact && !name && role === node.tagName.toLowerCase()) continue;
+      // Compact writes the ref the way commands take it (`click @12`): `@12 link "Docs"`.
+      let line = compact ? `@${refId} ${role}` : `${role} [ref=${refId}]`;
+      if (name) line += ` ${JSON.stringify(truncateText(name, compact ? 40 : 50))}`;
       line += fileInputTag(node);
       lines.push(line);
-      refs[refId] = { xpath: node.xpath || "", role, name, tagName: node.tagName.toLowerCase() } as RefInfo;
     }
     return { snapshot: lines.join("\n"), refs };
   }
@@ -271,8 +277,8 @@ function convertBuildDomTreeResult(
 
     const indent = "  ".repeat(depth);
     const refId = el.highlightIndex !== undefined && el.highlightIndex !== null ? String(el.highlightIndex) : null;
-    let line = `${indent}- ${role}`;
-    if (refId) line += ` [ref=${refId}]`;
+    let line = compact && refId ? `${indent}- @${refId} ${role}` : `${indent}- ${role}`;
+    if (refId && !compact) line += ` [ref=${refId}]`;
     if (name) line += ` ${JSON.stringify(truncateText(name, compact ? 50 : 80))}`;
     line += fileInputTag(el);
     if (!compact) line += ` <${el.tagName.toLowerCase()}>`;
@@ -330,7 +336,18 @@ async function buildSnapshot(
     selector: request.selector,
   });
   tab.refs = snapshot.refs || {};
-  return snapshot;
+  return limitSnapshot(snapshot, request.maxChars);
+}
+
+/** Cut the snapshot text at a line boundary to at most `maxChars`, saying how much was left out. */
+function limitSnapshot(snapshot: SnapshotData, maxChars?: number): SnapshotData {
+  if (!maxChars || maxChars <= 0 || snapshot.snapshot.length <= maxChars) return snapshot;
+  const lines = snapshot.snapshot.split("\n");
+  let used = 0;
+  let kept = 0;
+  while (kept < lines.length && used + lines[kept].length + 1 <= maxChars) used += lines[kept++].length + 1;
+  const note = `… 已截断：显示 ${kept}/${lines.length} 行（上限 ${maxChars} 字符）。用 selector 缩小范围，或调大 maxChars。 (truncated: showing ${kept} of ${lines.length} lines; narrow with selector or raise maxChars)`;
+  return { ...snapshot, snapshot: [...lines.slice(0, kept), note].join("\n"), truncated: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -425,6 +442,14 @@ const FINISH_FILE_INPUT_FN = `function() {
   const files = Array.from(this.files || []).map((f) => ({ name: f.name, size: f.size, type: f.type }));
   return { files, events: fired };
 }`;
+
+/** The element a command targets: a snapshot ref, or else a CSS selector (first match). */
+async function resolveTargetNode(cdp: BrowserPool, targetId: string, tab: TabState, request: Request): Promise<number> {
+  if (request.ref) return parseRef(cdp, targetId, tab, request.ref);
+  const { objectId } = await resolveUploadTarget(cdp, targetId, tab, request);
+  const described = await cdp.sessionCommand<{ node: { backendNodeId: number } }>(targetId, "DOM.describeNode", { objectId });
+  return described.node.backendNodeId;
+}
 
 async function resolveUploadTarget(
   cdp: BrowserPool,
@@ -862,6 +887,30 @@ async function runSiteAdapter(
   });
 }
 
+const compiles = (code: string): boolean => {
+  try {
+    new Script(code); // compile only, never run
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Let eval take statements as well as expressions. An expression is sent as is;
+ * `await x` runs in an async arrow; statements (const, if, return, several lines)
+ * run as the body of an async IIFE, so `return` works and declarations stay local
+ * instead of clashing on the next eval. Code that compiles no way is sent as is,
+ * so the page reports the real syntax error.
+ */
+export function wrapEvalScript(script: string): string {
+  const expr = script.trim().replace(/;+$/, "");
+  if (compiles(`(${expr}\n)`)) return script;
+  if (compiles(`(async () => (${expr}\n))`)) return `(async () => (${expr}\n))()`;
+  if (compiles(`(async () => {\n${script}\n})`)) return `(async () => {\n${script}\n})()`;
+  return script;
+}
+
 export async function dispatchRequest(
   cdp: BrowserPool,
   request: Request,
@@ -1082,9 +1131,9 @@ export async function dispatchRequest(
     // -----------------------------------------------------------------------
     case "click":
     case "hover": {
-      if (!request.ref) return fail(request.id, "Missing ref parameter");
+      if (!request.ref && !request.selector) return fail(request.id, "Missing ref or selector parameter");
       const seq = tab.recordAction();
-      const backendNodeId = await parseRef(cdp, target.id, tab, request.ref);
+      const backendNodeId = await resolveTargetNode(cdp, target.id, tab, request);
       const point = await getInteractablePoint(cdp, target.id, backendNodeId);
       if (request.action === "hover") {
         await cdp.sessionCommand(target.id, "Input.dispatchMouseEvent", {
@@ -1105,18 +1154,18 @@ export async function dispatchRequest(
       } else {
         await mouseClick(cdp, target.id, point.x, point.y);
       }
-      const ref = tab.refs[request.ref];
+      const ref = request.ref ? tab.refs[request.ref] : undefined;
       return ok(request.id, { tab: shortId, seq, role: ref?.role, name: ref?.name });
     }
 
     case "fill":
     case "type": {
-      if (!request.ref) return fail(request.id, "Missing ref parameter");
+      if (!request.ref && !request.selector) return fail(request.id, "Missing ref or selector parameter");
       if (request.text == null) return fail(request.id, "Missing text parameter");
       const seq = tab.recordAction();
-      const backendNodeId = await parseRef(cdp, target.id, tab, request.ref);
+      const backendNodeId = await resolveTargetNode(cdp, target.id, tab, request);
       await insertTextIntoNode(cdp, target.id, backendNodeId, request.text, request.action === "fill");
-      const ref = tab.refs[request.ref];
+      const ref = request.ref ? tab.refs[request.ref] : undefined;
       return ok(request.id, {
         value: request.text,
         tab: shortId,
@@ -1263,10 +1312,25 @@ export async function dispatchRequest(
     case "eval": {
       if (!request.script) return fail(request.id, "Missing script parameter");
       const seq = tab.recordAction();
-      const result = await cdp.evaluate<unknown>(target.id, request.script, true);
+      const evaluated = await cdp.sessionCommand<{
+        result: { type?: string; value?: unknown; description?: string };
+        exceptionDetails?: { text?: string; exception?: { description?: string } };
+      }>(target.id, "Runtime.evaluate", { expression: wrapEvalScript(request.script), awaitPromise: true, returnByValue: true });
+      if (evaluated.exceptionDetails) {
+        const message = evaluated.exceptionDetails.exception?.description || evaluated.exceptionDetails.text || "Runtime.evaluate failed";
+        return errorResponse(
+          request.id,
+          "eval_error",
+          message.split("\n")[0],
+          "脚本在页面里抛出了异常（或有语法错误）。多行代码可以直接写语句，用 return 返回结果。",
+          "",
+        );
+      }
+      const noReturnValue = evaluated.result.type === "undefined";
       return ok(request.id, {
         untrusted: UNTRUSTED_NOTICE,
-        result,
+        result: noReturnValue ? undefined : evaluated.result.value ?? evaluated.result.description ?? null,
+        ...(noReturnValue ? { noReturnValue: true } : {}),
         tab: shortId,
         seq,
       });
@@ -1290,6 +1354,8 @@ export async function dispatchRequest(
       if (!selected) return fail(request.id, "Tab not found");
       if (session) session.currentTargetId = selected.id;
       await cdp.attachAndEnable(selected.id);
+      // Bring the tab (and its window) to the front, as a user switching tabs would see it.
+      await (await cdp.connFor(selected.id)).browserCommand("Target.activateTarget", { targetId: selected.id });
       const selTab = cdp.tabManager.getTab(selected.id);
       return ok(request.id, {
         tabId: selected.id,
@@ -1499,9 +1565,15 @@ export async function dispatchRequest(
           });
         }
         case "route":
-          return ok(request.id, { routeCount: 0, tab: shortId });
         case "unroute":
-          return ok(request.id, { routeCount: 0, tab: shortId });
+          // Never implemented: say so instead of reporting a rule that does nothing.
+          return errorResponse(
+            request.id,
+            "unsupported",
+            `network ${subCommand} is not supported: request interception is not implemented`,
+            "ma-browser 还不能拦截或 mock 请求，这个命令不会生效。只读查看请求可用 network requests。",
+            "ma-browser network requests",
+          );
         case "clear":
           tab.clearNetwork();
           return ok(request.id, { tab: shortId });
