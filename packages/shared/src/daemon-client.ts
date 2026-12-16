@@ -149,10 +149,38 @@ export function isProcessAlive(pid: number): boolean {
 // HTTP client
 // ---------------------------------------------------------------------------
 
-/** Caller identity headers from BB_SESSION_ID / BB_SESSION_LABEL / BB_SESSION_SCOPE. */
+/**
+ * Per-session IDs that agent hosts export to the shell commands they run.
+ * Nested agents set their own on top of an outer host's, so Amp (whose
+ * variables cover a whole orb or terminal) comes last.
+ */
+const HOST_SESSION_VARS: ReadonlyArray<readonly [host: string, name: string]> = [
+  ["claude-code", "CLAUDE_CODE_SESSION_ID"],
+  ["codex", "CODEX_THREAD_ID"],
+  ["pi", "PI_SESSION_ID"],
+  ["amp", "AMP_CURRENT_THREAD_ID"],
+  ["amp", "AMP_THREAD_ID"],
+];
+
+/**
+ * The caller's session ID: BB_SESSION_ID, else the agent host's session ID
+ * (e.g. "claude-code:<id>"), else undefined, which the daemon treats as the
+ * shared "default" session.
+ */
+export function defaultSessionId(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.BB_SESSION_ID) return env.BB_SESSION_ID;
+  for (const [host, name] of HOST_SESSION_VARS) {
+    const id = env[name]?.trim().replace(/[^\w.:-]/g, "_").slice(0, 128);
+    if (id) return `${host}:${id}`;
+  }
+  return undefined;
+}
+
+/** Caller identity headers from BB_SESSION_ID (or the host's session ID) / BB_SESSION_LABEL / BB_SESSION_SCOPE. */
 export function sessionHeaders(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const sessionId = defaultSessionId(env);
   return {
-    ...(env.BB_SESSION_ID ? { "X-BB-Session": env.BB_SESSION_ID } : {}),
+    ...(sessionId ? { "X-BB-Session": sessionId } : {}),
     ...(env.BB_SESSION_LABEL ? { "X-BB-Session-Label": env.BB_SESSION_LABEL } : {}),
     ...(env.BB_SESSION_SCOPE ? { "X-BB-Session-Scope": env.BB_SESSION_SCOPE } : {}),
   };

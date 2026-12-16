@@ -69,6 +69,7 @@ export {
   DaemonTimeoutError,
   describeDaemonTimeout,
   sessionHeaders,
+  defaultSessionId,
   isWsl,
   parseDefaultGatewayHex,
   parseNameserver,

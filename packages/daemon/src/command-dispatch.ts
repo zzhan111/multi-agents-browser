@@ -123,6 +123,9 @@ function redactHeaders(headers: Record<string, string> | undefined): Record<stri
   );
 }
 
+/** Actions that still make sense on a crashed tab. */
+const CRASH_SAFE_ACTIONS = new Set<string>(["open", "refresh", "tab_close", "tab_select", "tab_claim", "tab_release", "close"]);
+
 function failWithHint(id: string, error: string, hint: string, action: string): Response {
   const message = [`${error}.`, hint, action ? `Run: ${action}` : ""].filter(Boolean).join(" ");
   return { id, success: false, error: message, hint, action };
@@ -1108,6 +1111,17 @@ export async function dispatchRequest(
     return fail(request.id, `Tab ${tab.shortId} is exclusively held by another session`);
   }
 
+  // A crashed tab answers nothing; fail at once. Navigating or reloading it
+  // brings it back, and closing, claiming or releasing it still works.
+  if (tab.crashed && !CRASH_SAFE_ACTIONS.has(request.action)) {
+    return failWithHint(
+      request.id,
+      `Tab ${tab.shortId} crashed (tab_crashed)`,
+      "这个标签页的渲染进程崩溃了，页面已不可用；刷新或重新打开网址可恢复，不需要时直接关闭",
+      `ma-browser tab close --id ${tab.shortId}`,
+    );
+  }
+
   const shortId = tab.shortId;
 
   switch (request.action) {
@@ -1546,7 +1560,15 @@ export async function dispatchRequest(
 
     case "tab_release": {
       if (tab.leaseOwner && tab.leaseOwner !== session?.id) {
-        return fail(request.id, `Tab ${shortId} is not claimed by this session`);
+        if (!request.force) {
+          return failWithHint(
+            request.id,
+            `Tab ${shortId} is claimed by session ${tab.leaseOwner}, not this session`,
+            "如果那个会话已经不在了（例如 agent 重启换了会话 ID），可以强制释放；它闲置 30 分钟后也会自动释放",
+            `ma-browser tab release --id ${shortId} --force`,
+          );
+        }
+        console.error(`[Daemon] Session ${session?.id ?? "default"} force-released tab ${shortId} from ${tab.leaseOwner}`);
       }
       tab.leaseOwner = undefined;
       tab.leaseMode = "shared";
@@ -1626,7 +1648,7 @@ export async function dispatchRequest(
 
           // Work on copies: fetched bodies must never land in the shared tab
           // buffer, where a later query by another session could read them.
-          const items = queryResult.items.map((item) => {
+          const items: typeof queryResult.items = queryResult.items.map((item) => {
             const {
               requestBody, requestBodyTruncated, responseBody, responseBodyBase64, responseBodyTruncated, bodyError,
               ...meta

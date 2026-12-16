@@ -78,6 +78,9 @@ export class TabState {
   /** Trace recording flag. */
   traceRecording = false;
 
+  /** The renderer crashed (Inspector.targetCrashed); cleared once the tab reloads or navigates. */
+  crashed = false;
+
   /** Session ID that opened this tab through ma-browser (undefined = opened elsewhere). */
   openedBy?: string;
 
@@ -351,11 +354,15 @@ export class TabState {
 // TabStateManager — manages all tabs + global seq
 // ---------------------------------------------------------------------------
 
+const MAX_PARKED_TABS = 500;
+
 export class TabStateManager {
   private seq = 0;
   private tabs = new Map<string, TabState>(); // targetId -> TabState
   private shortToTarget = new Map<string, string>(); // shortId -> targetId
   private targetToShort = new Map<string, string>(); // targetId -> shortId
+  /** Tabs of a detached browser (targetId -> state), restored if it is attached again. */
+  private parked = new Map<string, TabState>();
   /** Generate a globally unique short ID for a target. */
   private generateShortId(targetId: string): string {
     for (let len = 4; len <= targetId.length; len++) {
@@ -383,6 +390,16 @@ export class TabStateManager {
     const existing = this.tabs.get(targetId);
     if (existing) return existing;
 
+    const parked = this.parked.get(targetId);
+    if (parked) {
+      this.parked.delete(targetId);
+      if (this.shortToTarget.has(parked.shortId)) parked.shortId = this.generateShortId(targetId);
+      this.tabs.set(targetId, parked);
+      this.shortToTarget.set(parked.shortId, targetId);
+      this.targetToShort.set(targetId, parked.shortId);
+      return parked;
+    }
+
     const shortId = this.generateShortId(targetId);
     const tab = new TabState(targetId, shortId, () => this.nextSeq());
     this.tabs.set(targetId, tab);
@@ -398,6 +415,20 @@ export class TabStateManager {
     this.shortToTarget.delete(tab.shortId);
     this.targetToShort.delete(targetId);
     this.tabs.delete(targetId);
+  }
+
+  /**
+   * Take a tab out of service without forgetting it (its browser was
+   * detached): it leaves the tab list and its short ID stops resolving, but
+   * attaching the browser again restores its lease, refs and event buffers.
+   */
+  parkTab(targetId: string): void {
+    const tab = this.tabs.get(targetId);
+    if (!tab) return;
+    this.removeTab(targetId);
+    this.parked.set(targetId, tab);
+    // Tabs closed while their browser was detached never report it; cap the memory.
+    if (this.parked.size > MAX_PARKED_TABS) this.parked.delete(this.parked.keys().next().value!);
   }
 
   /**

@@ -1,7 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { parseDefaultGatewayHex, parseNameserver } from "../daemon-client.js";
+import { defaultSessionId, parseDefaultGatewayHex, parseNameserver, sessionHeaders } from "../daemon-client.js";
+
+test("defaultSessionId: BB_SESSION_ID, else the innermost agent host's session, else none", () => {
+  assert.equal(defaultSessionId({ BB_SESSION_ID: "mine", CLAUDE_CODE_SESSION_ID: "c" }), "mine");
+  // Claude Code running inside an Amp orb: the nested host's own session wins.
+  assert.equal(defaultSessionId({ AMP_THREAD_ID: "T-1", CLAUDE_CODE_SESSION_ID: "c1" }), "claude-code:c1");
+  assert.equal(defaultSessionId({ CODEX_THREAD_ID: "x" }), "codex:x");
+  assert.equal(defaultSessionId({ PI_SESSION_ID: "p" }), "pi:p");
+  assert.equal(defaultSessionId({ AMP_CURRENT_THREAD_ID: "T-2", AMP_THREAD_ID: "T-1" }), "amp:T-2");
+  assert.equal(defaultSessionId({ PI_SESSION_ID: " a b/c\r\nX " }), "pi:a_b_c__X", "header-safe");
+  assert.equal(defaultSessionId({ CLAUDE_CODE_SESSION_ID: "  " }), undefined);
+  assert.equal(defaultSessionId({}), undefined);
+  assert.deepEqual(sessionHeaders({}), {}, "no header: the daemon falls back to the default session");
+  assert.equal(sessionHeaders({ CODEX_THREAD_ID: "x" })["X-BB-Session"], "codex:x");
+});
 
 // /proc/net/route uses little-endian hex for the gateway. The default route
 // is the row whose Destination is 00000000. Gateway 0100A8C0 → 192.168.0.1.
@@ -65,6 +79,7 @@ test("httpJson sends the caller's session identity from the environment", async 
     delete process.env.BB_SESSION_ID;
     delete process.env.BB_SESSION_LABEL;
     delete process.env.BB_SESSION_SCOPE;
+    for (const name of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "PI_SESSION_ID", "AMP_CURRENT_THREAD_ID", "AMP_THREAD_ID"]) delete process.env[name];
     await httpJson("GET", "/status", { host: "127.0.0.1", port, token: "t" });
     assert.equal(seen["x-bb-session"], undefined);
   } finally {

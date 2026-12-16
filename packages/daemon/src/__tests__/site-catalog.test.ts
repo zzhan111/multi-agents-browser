@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CdpConnection } from "../cdp-connection.js";
+import type { BrowserPool } from "../browser-pool.js";
 
 test("site_list/site_info/site_run report install status and pick up external installs", async () => {
   const home = mkdtempSync(join(tmpdir(), "ma-daemon-catalog-"));
@@ -18,7 +18,7 @@ test("site_list/site_info/site_run report install status and pick up external in
     const { dispatchRequest } = await import("../command-dispatch.js");
     const { getCatalog, invalidateCatalog } = await import("../site-catalog.js");
     invalidateCatalog();
-    const cdp = {} as CdpConnection; // no browser: anything that needs a page fails
+    const cdp = {} as BrowserPool; // no browser: anything that needs a page fails
 
     const list = await dispatchRequest(cdp, { id: "1", action: "site_list" });
     assert.equal((list.data as any).status, "not_installed");

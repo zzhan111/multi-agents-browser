@@ -586,7 +586,7 @@ export class BrowserPool {
     this.extra.delete(id);
     conn.disconnect();
     for (const tab of this.tabManager.allTabs()) {
-      if (tab.browserId === id) this.tabManager.removeTab(tab.targetId);
+      if (tab.browserId === id) this.tabManager.parkTab(tab.targetId);
     }
     console.error(`[Daemon] Detached browser ${id}`);
     return id;
@@ -720,10 +720,33 @@ export class BrowserPool {
     if (pid !== null) return true;
     try {
       const eps = await discoverCdpEndpoints({ ports: [this.main.port], processes: true, thorough: true });
-      return eps.some((e) => isLoopbackHost(e.host) && e.port === this.main.port && e.managed);
+      // --strict-cdp pins the daemon to one browser it never launches itself;
+      // when that browser runs on the daemon's own managed profile it is the
+      // daemon's browser, whoever started it.
+      const ownProfile = path.resolve(currentManagedBrowserDir(), "profile");
+      return eps.some((e) => isLoopbackHost(e.host) && e.port === this.main.port &&
+        (e.managed || (this.strictCdp && !!e.userDataDir && path.resolve(e.userDataDir) === ownProfile)));
     } catch {
       return false;
     }
+  }
+
+  private readonly managedCache = new Map<CdpConnection, { debuggerUrl: string | null; managed: boolean }>();
+
+  /** info() plus whether each connected browser is ma-browser's own (cached per browser instance). */
+  async infoWithManaged(): Promise<BrowserInfo[]> {
+    const rows = this.info();
+    await Promise.all(this.all().map(async (conn) => {
+      const row = rows.find((r) => r.id === conn.browserId);
+      if (!row || !conn.connected) return;
+      let cached = this.managedCache.get(conn);
+      if (!cached || cached.debuggerUrl !== conn.debuggerUrl) {
+        cached = { debuggerUrl: conn.debuggerUrl, managed: await this.isConnectionManaged(conn).catch(() => false) };
+        this.managedCache.set(conn, cached);
+      }
+      row.managed = cached.managed;
+    }));
+    return rows;
   }
 
   private isNativeHeadless(conn: CdpConnection): boolean {
@@ -1520,7 +1543,7 @@ function allowRemote(request: Request): boolean {
 }
 
 async function listBrowsers(pool: BrowserPool): Promise<BrowserInfo[]> {
-  const live = pool.info();
+  const live = await pool.infoWithManaged();
   const found = await discoverCdpEndpoints({ thorough: true });
   const rows: BrowserInfo[] = found.map((ep) => {
     const held = live.find((b) => b.id === ep.id);
@@ -1529,7 +1552,7 @@ async function listBrowsers(pool: BrowserPool): Promise<BrowserInfo[]> {
       host: ep.host,
       port: ep.port,
       browser: ep.browser,
-      managed: ep.managed,
+      managed: held?.managed ?? ep.managed,
       userDataDir: ep.userDataDir,
       pid: ep.pid,
       tabs: ep.tabs,

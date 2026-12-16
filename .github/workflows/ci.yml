@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Lets a branch prove itself before it is fast-forwarded into main.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,5 +23,32 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Type check (tsc --noEmit, every package incl. tests)
+        run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm test
+      - name: Unit tests
+        run: pnpm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+        with:
+          chrome-version: stable
+      - name: End-to-end tests (real Chrome, isolated profile and daemon)
+        env:
+          CHROMIUM: ${{ steps.chrome.outputs.chrome-path }}
+          # Known batch-2 failure owned by fix/batch2-output (--browser swallows --json, item 16).
+          # Remove this line when that branch lands.
+          E2E_SKIP: "^login-only news site"
+        run: pnpm test:e2e

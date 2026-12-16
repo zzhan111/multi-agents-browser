@@ -114,7 +114,8 @@ Options:
   -p, --port <port>          HTTP server port (default: ${DAEMON_PORT})
       --cdp-host <host>      Chrome CDP host (default: 127.0.0.1)
       --cdp-port <port>      Chrome CDP port (default: discover, else launch on ${DEFAULT_CDP_PORT})
-      --strict-cdp           Only use --cdp-port: never scan other ports or launch a browser
+      --strict-cdp           Only use --cdp-port: never scan other ports, launch a browser,
+                             or re-attach browsers from a previous run
       --token <token>        Bearer auth token (auto-generated if empty)
   -h, --help                 Show this help message
 

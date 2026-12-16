@@ -30,7 +30,7 @@ import { CdpConnection, cancelOwner, cdpCallContext, forgetOwner, isOwnerCancell
 import { CommandHealth, recoveryHint } from "./command-health.js";
 import type { CommandHistory } from "./command-history.js";
 import { CommandScheduler, SchedulerTimeoutError } from "./command-scheduler.js";
-import { SessionManager, expireIdleSessions, type SessionScope } from "./session-state.js";
+import { SessionManager, expireIdleSessions, expireStaleLeases, type SessionScope } from "./session-state.js";
 import { invalidateCatalog, queryCatalog } from "./site-catalog.js";
 import type { AgentRegistry } from "./agent-registry.js";
 import type { BindingStore } from "./binding-store.js";
@@ -41,6 +41,17 @@ import { dispatchRequest, type DispatchContext } from "./command-dispatch.js";
 /** Parse a positive integer env var, falling back to `fallback` if unset/invalid. */
 /** Largest accepted request body. */
 export const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
+/** Positive number from env (fractions allowed), else fallback. */
+function envNumber(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/** An exclusive lease lapses after its holder sent nothing for this long (BB_LEASE_TTL_MINUTES, default 30). */
+export const leaseTtlMs = () => envNumber("BB_LEASE_TTL_MINUTES", 30) * 60_000;
+/** A session expires after this much silence and its own tabs close (BB_SESSION_IDLE_HOURS, default 24). */
+export const sessionIdleMs = () => envNumber("BB_SESSION_IDLE_HOURS", 24) * 3_600_000;
 
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -125,12 +136,38 @@ export class HttpServer {
 
       this.server.listen(this.port, this.host, () => {
         this.startTime = Date.now();
-        const idleMs = envInt("BB_SESSION_IDLE_HOURS", 24) * 3_600_000;
-        this.sessionGc = setInterval(() => expireIdleSessions(this.sessions, this.cdp.tabManager.allTabs(), idleMs), 600_000).unref();
+        const every = Math.min(60_000, Math.max(1_000, Math.min(leaseTtlMs(), sessionIdleMs()) / 4));
+        this.sessionGc = setInterval(() => void this.sweepSessions(), every).unref();
         this.health.startLagMonitor();
         resolve();
       });
     });
+  }
+
+  /**
+   * Lapse leases whose holder went quiet past the lease TTL, expire idle
+   * sessions, and close the tabs an expired session opened itself. Tabs it
+   * merely used, and a browser's last tab (closing it may quit the browser),
+   * stay open.
+   */
+  async sweepSessions(now = Date.now()): Promise<void> {
+    const tabs = this.cdp.tabManager.allTabs();
+    for (const tab of expireStaleLeases(this.sessions, tabs, leaseTtlMs(), now)) {
+      console.error(`[Daemon] Lease on tab ${tab.shortId} lapsed (holder idle > ${Math.round(leaseTtlMs() / 60_000)} min)`);
+    }
+    const expired = new Set(expireIdleSessions(this.sessions, tabs, sessionIdleMs(), now));
+    for (const tab of tabs) {
+      if (!tab.openedBy || !expired.has(tab.openedBy)) continue;
+      if (tab.leaseMode === "exclusive" && tab.leaseOwner && !expired.has(tab.leaseOwner)) continue;
+      try {
+        const pages = (await this.cdp.getTargets(tab.browserId)).filter((t) => t.type === "page");
+        if (pages.length <= 1 || !pages.some((t) => t.id === tab.targetId)) continue;
+        await this.cdp.closeTarget(tab.targetId);
+        console.error(`[Daemon] Closed tab ${tab.shortId}: opened by expired session ${tab.openedBy}`);
+      } catch (err) {
+        console.error(`[Daemon] Could not close tab ${tab.shortId} of expired session: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 
   async stop(graceMs = 5_000): Promise<void> {
@@ -200,7 +237,7 @@ export class HttpServer {
     } else if (req.method === "POST" && url === "/command") {
       this.handleCommand(req, res);
     } else if (req.method === "GET" && url === "/status") {
-      this.handleStatus(req, res);
+      this.handleStatus(req, res).catch((err) => this.sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) }));
     } else if (req.method === "POST" && url === "/shutdown") {
       this.handleShutdown(req, res);
     } else if (req.method === "GET" && url.startsWith("/api/overview")) {
@@ -469,7 +506,7 @@ export class HttpServer {
   // GET /status
   // ---------------------------------------------------------------------------
 
-  private handleStatus(_req: IncomingMessage, res: ServerResponse): void {
+  private async handleStatus(_req: IncomingMessage, res: ServerResponse): Promise<void> {
     const tabs = this.cdp.tabManager.allTabs().map((tab) => ({
       shortId: tab.shortId,
       targetId: tab.targetId,
@@ -487,7 +524,7 @@ export class HttpServer {
       running: true,
       cdpConnected: this.cdp.connected,
       cdpPort: this.cdp.port,
-      browsers: this.cdp.info(),
+      browsers: await this.cdp.infoWithManaged(),
       needsBrowserConsent: this.runtimeStatus.needsBrowserConsent,
       uptime: this.uptime,
       currentSeq: this.cdp.tabManager.currentSeq(),

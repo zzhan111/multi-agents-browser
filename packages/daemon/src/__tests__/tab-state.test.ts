@@ -508,3 +508,30 @@ describe("TabState", () => {
     });
   });
 });
+
+describe("parkTab (browser detached)", () => {
+  it("keeps lease, refs and events for a re-attach, and frees the short ID meanwhile", () => {
+    const mgr = makeManager();
+    const tab = makeTab(mgr, "AAAA_00000000427f");
+    Object.assign(tab, { leaseOwner: "agent", leaseMode: "exclusive", refs: { "1": { xpath: "//button" } } });
+    tab.addConsoleMessage({ type: "log", text: "hi", timestamp: 1 });
+
+    mgr.parkTab(tab.targetId);
+    assert.equal(mgr.resolveShortId("427f"), undefined);
+    assert.equal(mgr.allTabs().length, 0);
+
+    const back = mgr.addTab(tab.targetId);
+    assert.equal(back, tab);
+    assert.equal(mgr.resolveShortId("427f"), tab.targetId);
+    assert.deepEqual([back.leaseOwner, back.leaseMode, Object.keys(back.refs)], ["agent", "exclusive", ["1"]]);
+    assert.equal(back.consoleMessages.size, 1);
+  });
+
+  it("removeTab forgets a tab for good", () => {
+    const mgr = makeManager();
+    const tab = makeTab(mgr, "AAAA_00000000beef");
+    tab.leaseOwner = "agent";
+    mgr.removeTab(tab.targetId);
+    assert.equal(mgr.addTab(tab.targetId).leaseOwner, undefined);
+  });
+});

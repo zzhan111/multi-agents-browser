@@ -4,7 +4,7 @@
 //   browser control, per-agent sessions and tab leases, site adapters,
 //   login cookies surviving a daemon and a browser restart, and attaching a
 //   second (user) Chrome to drive both in parallel.
-// Usage: node scripts/e2e.mjs [path/to/dist]   (E2E_ONLY=<regex>, E2E_EVIDENCE_DIR=<dir> for screenshots)
+// Usage: node scripts/e2e.mjs [path/to/dist]   (E2E_ONLY=<regex>, E2E_SKIP=<regex>, E2E_EVIDENCE_DIR=<dir> for screenshots)
 import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -128,6 +128,7 @@ const results = [];
 // E2E_ONLY=<regex> runs just the matching checks (each generated-package check is self-contained).
 async function check(name, fn) {
   if (process.env.E2E_ONLY && !new RegExp(process.env.E2E_ONLY).test(name)) return results.push(`SKIP ${name}`);
+  if (process.env.E2E_SKIP && new RegExp(process.env.E2E_SKIP).test(name)) return results.push(`SKIP ${name} (E2E_SKIP)`);
   const t = performance.now();
   await fn();
   await assertIsolated();
@@ -381,12 +382,16 @@ try {
     const status = await cli("agent-a", ["status"]);
     assert.deepEqual(status.browsers.map((b) => [b.id, b.connected]).sort(), [[U, true], [M, true]].sort());
 
-    // A daemon restart (e.g. the tray's mode switch) re-attaches the browser.
+    // --strict-cdp keeps the daemon on its own browser: after a restart it does
+    // not take the other browser back by itself (deliberate), but the daemon's
+    // own browser is still reported as managed, and attaching again works.
     await stopped(daemon);
     await startDaemon();
-    const reattached = async () => (await cli("agent-a", ["status"])).browsers.find((b) => b.id === U)?.connected;
-    for (let i = 0; i < 40 && !(await reattached()); i++) await sleep(250);
-    assert.equal(await reattached(), true, "attachment survives a daemon restart");
+    await sleep(1500);
+    const afterRestart = (await cli("agent-a", ["status"])).browsers;
+    assert.equal(afterRestart.find((b) => b.id === U), undefined, "strict mode does not restore attachments after a restart");
+    assert.equal(afterRestart.find((b) => b.id === M)?.managed, true, "status reports the daemon's own browser as managed");
+    assert.deepEqual((await cli("agent-a", ["cdp", "attach", U])).data.attached, [U]);
 
     const errorOf = async (args) => (await cli("agent-a", args, { allowFailure: true })).error ?? "";
     assert.match(await errorOf(["cdp", "attach", String(await freePort())]), /Nothing is listening/);

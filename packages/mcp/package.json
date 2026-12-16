@@ -7,7 +7,8 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "test": "tsx --test src/__tests__/*.test.ts",
-    "lint": "eslint src tsup.config.ts"
+    "lint": "eslint src tsup.config.ts",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@ma-browser/shared": "workspace:*",

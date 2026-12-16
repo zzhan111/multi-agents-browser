@@ -1,0 +1,11 @@
+# The new item e2e files run against an unchanged origin/main (99c3f98) build: each fails on the bug it covers.
+== e2e-18-leases.mjs (MCP restart / --force)
+FAIL The input did not match the regular expression /--force/.
+== e2e-18-leases.mjs E2E_ONLY="TTL|expiry"
+FAIL tab claim --id : Daemon HTTP 400: {"success":false,"error":"Tab not found: undefined"}
+== e2e-19-host-sessions.mjs
+FAIL each session sees the tab it opened last
+== e2e-20-detach-crash.mjs (detach)
+FAIL lease kept
+== e2e-20-detach-crash.mjs E2E_ONLY=crash
+FAIL eval new Promise((r) => setTimeout(() => r('late'), 30000)) --tab 5099: Command failed

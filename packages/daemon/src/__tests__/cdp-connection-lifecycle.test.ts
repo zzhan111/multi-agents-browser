@@ -19,6 +19,7 @@ async function fake() {
     ws.on("message", raw => {
       const msg = JSON.parse(raw.toString()) as { id: number; method: string; params: { targetId?: string } };
       if (mode === "init-hang" && msg.method === "Target.getTargets") return;
+      if (msg.method === "Test.hang") return; // a page call the renderer never answers
       const result = msg.method === "Target.getTargets"
         ? { targetInfos: pages.map(targetId => ({ targetId, type: "page", title: "", url: "" })) }
         : msg.method === "Target.attachToTarget" ? { sessionId: `session-${msg.params.targetId}` } : {};
@@ -142,4 +143,33 @@ test("reconnect removes only this connection's missing tabs and preserves swap s
     assert.ok(tabs.getTab("new"));
     assert.ok(tabs.getTab("other"));
   } finally { first.disconnect(); second.disconnect(); await a.close(); await b.close(); }
+});
+
+test("a detached session keeps its TabState; a renderer crash fails its in-flight calls at once", async () => {
+  const server = await fake();
+  const tabs = new TabStateManager();
+  const cdp = new CdpConnection("127.0.0.1", server.port, tabs, 1000);
+  const emit = (msg: object) => { for (const ws of server.wss.clients) ws.send(JSON.stringify(msg)); };
+  try {
+    await cdp.connect();
+    const tab = tabs.getTab("one")!;
+    tab.leaseOwner = "agent";
+    emit({ method: "Target.detachedFromTarget", params: { sessionId: "session-one" } });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(cdp.hasSession("one"), false);
+    assert.equal(tabs.getTab("one"), tab, "detach is not close: lease and buffers stay");
+    assert.equal(tab.leaseOwner, "agent");
+
+    await cdp.attachAndEnable("one");
+    const started = Date.now();
+    const call = cdp.sessionCommand("one", "Test.hang");
+    await new Promise((r) => setTimeout(r, 50));
+    emit({ method: "Inspector.targetCrashed", params: {}, sessionId: "session-one" });
+    await assert.rejects(call, /tab_crashed/);
+    assert.equal(tab.crashed, true);
+    assert.ok(Date.now() - started < 500);
+    emit({ method: "Target.targetDestroyed", params: { targetId: "one" } });
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(tabs.getTab("one"), undefined, "closing the tab drops its state");
+  } finally { cdp.disconnect(); await server.close(); }
 });

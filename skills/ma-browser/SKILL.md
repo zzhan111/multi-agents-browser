@@ -301,10 +301,14 @@ snapshot 返回的 `@ref` 是元素的临时标识：
 ## 多 Agent 共用浏览器
 
 多个 agent 共用同一个 daemon 和 Chrome（同一份登录态）。每个 agent 设置自己的会话 ID，
-daemon 就会分别记住各自的"当前 tab"、权限和独占，互不干扰：
+daemon 就会分别记住各自的"当前 tab"、权限和独占，互不干扰。
+
+CLI 不设 `BB_SESSION_ID` 时，自动用宿主 agent 给每个会话的 ID：Claude Code 的
+`CLAUDE_CODE_SESSION_ID`、Codex 的 `CODEX_THREAD_ID`、pi 的 `PI_SESSION_ID`、Amp 的
+`AMP_CURRENT_THREAD_ID`/`AMP_THREAD_ID`（会话名如 `claude-code:<id>`）。都没有时才落到共享的 `default` 会话。
 
 ```bash
-export BB_SESSION_ID=agent-research      # 每个 agent 一个固定值；不设则共用 default 会话
+export BB_SESSION_ID=agent-research      # 可选：固定会话 ID，优先于宿主的会话 ID
 export BB_SESSION_LABEL=research         # 可选：显示名，同名 label 跨重启映射到同一 agentId
 export BB_SESSION_SCOPE=no-eval          # 可选：read-only / no-eval，只能收紧不能放宽
 
@@ -316,7 +320,8 @@ ma-browser tab close --id <tab>
 ```
 
 - 独占的 tab 被其他会话操作时返回 `exclusively held by another session`，换一个 tab 即可，不要重试抢占。
-- 会话闲置 24 小时（`BB_SESSION_IDLE_HOURS`）后自动失效，并释放它的独占。
+- 独占有 TTL：持有者闲置 30 分钟（`BB_LEASE_TTL_MINUTES`）后自动释放。持有者已经不在时（例如 MCP 重启换了会话 ID）可以 `ma-browser tab release --id <tab> --force` 立即释放。
+- 会话闲置 24 小时（`BB_SESSION_IDLE_HOURS`）后失效：释放它的独占，并关掉它自己 open 的 tab（别人开的 tab、浏览器的最后一个 tab 不关）。
 - 不同会话仍共享 Cookie：账号隔离需要另一个 profile/daemon。
 
 ## 并发操作

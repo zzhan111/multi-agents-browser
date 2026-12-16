@@ -360,10 +360,11 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "tab_release",
     action: "tab_release",
-    description: "Release a previously claimed tab, making it available to other sessions",
+    description: "Release a previously claimed tab, making it available to other sessions. An exclusive claim also lapses by itself once its holder has been idle for 30 minutes (BB_LEASE_TTL_MINUTES).",
     category: "tab",
     args: z.object({
       tab: z.string().optional().describe("Tab short ID (defaults to current tab)"),
+      force: z.boolean().optional().describe("Release a claim held by another session (e.g. one left by a restarted agent)"),
     }),
   },
   {

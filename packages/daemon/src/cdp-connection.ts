@@ -30,6 +30,8 @@ interface PendingCommand {
   timer: ReturnType<typeof setTimeout>;
   /** cdpCallContext token of the dispatch that sent it, if any. */
   owner?: number;
+  /** Target session it was sent on (undefined for browser-level calls). */
+  sessionId?: string;
 }
 
 /**
@@ -412,6 +414,9 @@ export class CdpConnection {
         return;
       }
 
+      // Losing the CDP session is not losing the tab: keep its TabState
+      // (lease, refs, event buffers) and re-attach on the next command.
+      // Target.targetDestroyed is what drops it, when the tab really closes.
       if (message.method === "Target.detachedFromTarget") {
         const params = message.params as JsonObject;
         const sessionId = params.sessionId;
@@ -420,10 +425,6 @@ export class CdpConnection {
           if (targetId) {
             this.sessions.delete(targetId);
             this.attachedTargets.delete(sessionId);
-            if (!this.preservingTabsForSwap) {
-              this.tabManager.removeTab(targetId);
-              this.ownedTargets.delete(targetId);
-            }
           }
         }
         return;
@@ -491,6 +492,25 @@ export class CdpConnection {
     const tab = this.tabManager.getTab(targetId);
     if (!tab) return;
 
+    // A crashed renderer never answers: fail its in-flight calls now instead
+    // of letting them (and the tab's queue behind them) wait out the timeout.
+    if (method === "Inspector.targetCrashed") {
+      tab.crashed = true;
+      const sessionId = this.sessions.get(targetId);
+      for (const [id, p] of this.pending) {
+        if (!sessionId || p.sessionId !== sessionId) continue;
+        this.pending.delete(id);
+        clearTimeout(p.timer);
+        p.reject(new Error(`Tab ${tab.shortId} crashed (tab_crashed)`));
+      }
+      console.error(`[Daemon] Tab ${tab.shortId} crashed`);
+      return;
+    }
+    if (method === "Inspector.targetReloadedAfterCrash") {
+      tab.crashed = false;
+      return;
+    }
+
     // Dialog handling. An open JavaScript dialog blocks the page's renderer
     // thread, so every subsequent CDP command to this target hangs until the
     // dialog is resolved. Always resolve it: use the tab's explicit handler if
@@ -509,6 +529,7 @@ export class CdpConnection {
 
     // Trace: re-inject event listeners after navigation + record main-frame nav
     if (method === "Page.frameNavigated") {
+      if (!(params.frame as JsonObject | undefined)?.parentId) tab.crashed = false;
       if (tab.traceRecording) {
         const frame = params.frame as JsonObject | undefined;
         const isMainFrame = !!frame && !frame.parentId;
@@ -708,7 +729,7 @@ export class CdpConnection {
 
     // Enable domains
     const domains: Array<[string, JsonObject?]> = [
-      ["Page.enable"], ["Runtime.enable"],
+      ["Page.enable"], ["Runtime.enable"], ["Inspector.enable"],
       ["Network.enable", { maxTotalBufferSize: 10_000_000, maxResourceBufferSize: 5_000_000 }],
       ["DOM.enable"], ["Emulation.setFocusEmulationEnabled", { enabled: true }],
     ];
@@ -802,6 +823,7 @@ export class CdpConnection {
         startedAt: Date.now(),
         timer,
         owner: cdpCallContext.getStore(),
+        sessionId,
       });
       try {
         socket.send(payload, (err) => {

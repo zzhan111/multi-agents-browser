@@ -184,7 +184,9 @@ test("MA_BROWSER_NO_LAUNCH=1 still finds a browser bound only to [::1]", async (
   let port: number;
   try {
     port = await fakeCdp("chrome", 1, "::1");
-  } catch {
+  } catch (err) {
+    // CI runners have ::1; only a dev machine without IPv6 may skip this (#43/#55 regression).
+    if (process.env.CI) throw err;
     t.skip("no IPv6 loopback on this machine");
     return;
   }

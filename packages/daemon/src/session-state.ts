@@ -99,3 +99,27 @@ export function expireIdleSessions(
   }
   return [...removed];
 }
+
+/**
+ * Release exclusive leases whose holder sent nothing for leaseTtlMs (or is no
+ * longer a known session, e.g. an MCP server that restarted under a new
+ * session ID). Returns the released tabs.
+ */
+export function expireStaleLeases<T extends { leaseOwner?: string; leaseMode: "shared" | "exclusive" }>(
+  sessions: SessionManager,
+  tabs: T[],
+  leaseTtlMs: number,
+  now = Date.now(),
+): T[] {
+  const lastSeen = new Map(sessions.all().map((s) => [s.id, s.lastSeen]));
+  const released: T[] = [];
+  for (const tab of tabs) {
+    if (tab.leaseMode !== "exclusive" || !tab.leaseOwner) continue;
+    const seen = lastSeen.get(tab.leaseOwner);
+    if (seen !== undefined && seen >= now - leaseTtlMs) continue;
+    tab.leaseOwner = undefined;
+    tab.leaseMode = "shared";
+    released.push(tab);
+  }
+  return released;
+}

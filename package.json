@@ -23,6 +23,8 @@
     "dev": "turbo run dev",
     "test": "turbo run test",
     "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test:e2e": "node scripts/e2e-all.mjs dist",
     "clean": "turbo run clean && rm -rf node_modules dist",
     "prepare": "husky",
     "prepublishOnly": "pnpm build:release"

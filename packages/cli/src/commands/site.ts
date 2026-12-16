@@ -23,6 +23,7 @@ import {
   browserFetcher,
   buildAdapterScript,
   createTabProbe,
+  defaultSessionId,
   generateId,
   generateNewsPackage,
   healNewsPackage,
@@ -232,7 +233,7 @@ async function withProbeFetcher<T>(options: SiteOptions, fn: (fetcher?: Fetcher)
   const probe = createTabProbe({
     list: async () => ((await command({ action: "tab_list" })).data?.tabs as Array<TabInfo & { lease?: string; owner?: string }> | undefined ?? [])
       // Tabs another agent holds exclusively are not ours to probe from.
-      .filter((t) => t.lease !== "exclusive" || t.owner === process.env.BB_SESSION_ID)
+      .filter((t) => t.lease !== "exclusive" || t.owner === defaultSessionId())
       .map((t) => ({ id: String(t.tabId), url: t.url })),
     open: async (url) => {
       const tabId = (await command({ action: "tab_new", url })).data?.tabId;

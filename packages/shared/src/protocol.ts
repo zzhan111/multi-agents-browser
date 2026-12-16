@@ -146,7 +146,7 @@ export interface Request {
   includeBase64?: boolean;
   /** 本地文件绝对路径（upload 命令使用） */
   files?: string[];
-  /** 跳过 accept 校验（upload 命令使用） */
+  /** upload：跳过 accept 校验；tab_release：释放别的会话持有的独占 */
   force?: boolean;
   /** 站点 adapter 名称（site_info / site_run 使用） */
   name?: string;

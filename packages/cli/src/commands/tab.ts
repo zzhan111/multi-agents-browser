@@ -8,7 +8,7 @@
  *   ma-browser tab select --id <id>   切换到指定 tabId 的标签页
  *   ma-browser tab close --id <id>    关闭指定 tabId 的标签页
  *   ma-browser tab claim [--id <id>] [--shared] [--intent <text>]  占用标签页（默认独占）
- *   ma-browser tab release [--id <id>]                             释放占用
+ *   ma-browser tab release [--id <id>] [--force]                   释放占用（--force 释放别的会话的独占）
  */
 
 import { generateId, type Request, type Response, type TabInfo } from "@ma-browser/shared";
@@ -33,6 +33,7 @@ function parseTabSubcommand(args: string[], rawArgv?: string[]): {
   tabId?: string;
   leaseMode?: "shared" | "exclusive";
   intent?: string;
+  force?: boolean;
 } {
   // --id takes a tab short ID (hex) verbatim; never parseInt it.
   let tabId: string | undefined;
@@ -92,7 +93,7 @@ function parseTabSubcommand(args: string[], rawArgv?: string[]): {
 
   // tab release [--id <tabId>]
   if (first === "release") {
-    return { action: "tab_release", tabId };
+    return { action: "tab_release", tabId, force: rawArgv?.includes("--force") || undefined };
   }
 
   // tab <n|tabId> - 切换到第 n 个或指定 ID 的标签页
@@ -142,6 +143,7 @@ export async function tabCommand(
     tabId: parsed.tabId,
     leaseMode: parsed.leaseMode,
     intent: parsed.intent,
+    force: parsed.force,
   };
 
   // 发送请求
