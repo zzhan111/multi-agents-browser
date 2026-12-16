@@ -373,7 +373,11 @@ try {
 
     const tabU = (await cli("agent-u", ["tab", "new", `${origin}/whoami`, "--browser", U])).data.tab;
     const tabM = (await cli("agent-m", ["open", `${origin}/whoami`])).data.tab;
-    await sleep(500);
+    // Wait for both pages to commit: before that the document is the initial
+    // about:blank, where reading document.cookie throws (seen on a loaded CI runner).
+    for (const [session, tab] of [["agent-u", tabU], ["agent-m", tabM]]) {
+      for (let i = 0; i < 50 && (await cli(session, ["eval", "location.href", "--tab", tab])).data.result !== `${origin}/whoami`; i++) await sleep(100);
+    }
     const [u, m] = await Promise.all([
       cli("agent-u", ["eval", "document.cookie", "--tab", tabU]),
       cli("agent-m", ["eval", "document.cookie", "--tab", tabM]),

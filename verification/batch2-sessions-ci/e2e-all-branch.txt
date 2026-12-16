@@ -1,45 +1,45 @@
 === e2e.mjs
-PASS browser control: open, snapshot, fill, click, eval (1152ms)
-PASS snapshot: no overlay by default, visible numbered boxes with --highlight (572ms)
-PASS speed: click on a background tab returns within 5s (was ~10s) (314ms)
-PASS click: a covered element is still clicked exactly once (377ms)
-PASS sessions: each agent keeps its own current tab (872ms)
-PASS leases: an exclusive claim blocks other agents until released (538ms)
-PASS tab refs: a stale short ID errors instead of hitting another tab (212ms)
-PASS adapters: site run executes in the page with the login cookie (200ms)
-PASS adapter discovery: install status instead of a bare [] (#44) (355ms)
-PASS network: captured requests keep their response bodies (102ms)
-PASS network: --with-body is refused on another session's tab (184ms)
-PASS security: a web page cannot fetch the daemon (no token, no commands) (104ms)
-PASS screenshot: saved under BB_BROWSER_HOME (14831ms)
-PASS upload: ref/selector/label targets, events, custom widgets, readable errors (1995ms)
-PASS persistence: cookies survive a daemon restart and a browser restart (1646ms)
-PASS generated adapters run immediately after generation and auto-heal a domain move (1114ms)
-PASS browsers: discover, attach and drive a second Chrome in parallel; detach (5999ms)
+PASS browser control: open, snapshot, fill, click, eval (1055ms)
+PASS snapshot: no overlay by default, visible numbered boxes with --highlight (397ms)
+PASS speed: click on a background tab returns within 5s (was ~10s) (513ms)
+PASS click: a covered element is still clicked exactly once (300ms)
+PASS sessions: each agent keeps its own current tab (890ms)
+PASS leases: an exclusive claim blocks other agents until released (552ms)
+PASS tab refs: a stale short ID errors instead of hitting another tab (201ms)
+PASS adapters: site run executes in the page with the login cookie (190ms)
+PASS adapter discovery: install status instead of a bare [] (#44) (325ms)
+PASS network: captured requests keep their response bodies (95ms)
+PASS network: --with-body is refused on another session's tab (202ms)
+PASS security: a web page cannot fetch the daemon (no token, no commands) (134ms)
+PASS screenshot: saved under BB_BROWSER_HOME (14953ms)
+PASS upload: ref/selector/label targets, events, custom widgets, readable errors (1909ms)
+PASS persistence: cookies survive a daemon restart and a browser restart (1614ms)
+PASS generated adapters run immediately after generation and auto-heal a domain move (1092ms)
+PASS browsers: discover, attach and drive a second Chrome in parallel; detach (5599ms)
 SKIP login-only news site: --browser generation, origin-exact tabs, and auto-heal with the login state (E2E_SKIP)
 === e2e.mjs: ok in 31s
 === e2e-18-leases.mjs
-PASS MCP restart: the new session is blocked, then force-releases the old session's lease (438ms)
-PASS CLI: tab release --force frees another session's lease (372ms)
-PASS TTL: the lease of an MCP server that went away lapses after 6s idle; an active holder keeps it (10590ms)
-PASS session expiry closes only the tabs that session opened (15354ms)
+PASS MCP restart: the new session is blocked, then force-releases the old session's lease (482ms)
+PASS CLI: tab release --force frees another session's lease (399ms)
+PASS TTL: the lease of an MCP server that went away lapses after 6s idle; an active holder keeps it (10667ms)
+PASS session expiry closes only the tabs that session opened (15321ms)
 === e2e-18-leases.mjs: ok in 28s
 === e2e-19-host-sessions.mjs
-PASS CLAUDE_CODE_SESSION_ID: two claude-code sessions keep their own current tab (523ms)
-PASS CODEX_THREAD_ID: two codex sessions keep their own current tab (499ms)
-PASS PI_SESSION_ID: two pi sessions keep their own current tab (523ms)
-PASS AMP_CURRENT_THREAD_ID: two amp sessions keep their own current tab (487ms)
-PASS AMP_THREAD_ID: two amp sessions keep their own current tab (481ms)
-PASS BB_SESSION_ID still wins over the host's session ID (146ms)
-PASS control: with no host session ID both callers share the default session (old behaviour) (394ms)
+PASS CLAUDE_CODE_SESSION_ID: two claude-code sessions keep their own current tab (508ms)
+PASS CODEX_THREAD_ID: two codex sessions keep their own current tab (479ms)
+PASS PI_SESSION_ID: two pi sessions keep their own current tab (459ms)
+PASS AMP_CURRENT_THREAD_ID: two amp sessions keep their own current tab (489ms)
+PASS AMP_THREAD_ID: two amp sessions keep their own current tab (500ms)
+PASS BB_SESSION_ID still wins over the host's session ID (150ms)
+PASS control: with no host session ID both callers share the default session (old behaviour) (391ms)
 === e2e-19-host-sessions.mjs: ok in 4s
 === e2e-20-detach-crash.mjs
-  crashed via chrome://crash, reported 21ms after the first attempt
-PASS detach + attach: lease, refs and captured events survive; closing the tab drops them (2851ms)
-PASS crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close (3875ms)
-=== e2e-20-detach-crash.mjs: ok in 11s
+  crashed via chrome://crash, reported 16ms after the first attempt
+PASS detach + attach: lease, refs and captured events survive; closing the tab drops them (2826ms)
+PASS crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close (3445ms)
+=== e2e-20-detach-crash.mjs: ok in 10s
 === driveby-check.mjs
 PASS localhost: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
 PASS private (LAN/intranet): page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
 PASS public, LNA allowed: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
-=== driveby-check.mjs: ok in 6s
+=== driveby-check.mjs: ok in 7s
