@@ -13,35 +13,44 @@ const owner = { BB_SESSION_ID: "owner" };
 const other = { BB_SESSION_ID: "other" };
 const timed = async (fn) => { const t = performance.now(); const r = await fn(); return [r, performance.now() - t]; };
 
+/** One browser-level CDP call over a short-lived socket. */
+async function browserCall(port, method, params = {}) {
+  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const ws = new WebSocket(webSocketDebuggerUrl);
+  await new Promise((r, j) => { ws.addEventListener("open", r, { once: true }); ws.addEventListener("error", j, { once: true }); });
+  const reply = new Promise((r) => ws.addEventListener("message", (e) => { const m = JSON.parse(e.data); if (m.id === 1) r(m.result); }));
+  ws.send(JSON.stringify({ id: 1, method, params }));
+  try { return await reply; } finally { ws.close(); }
+}
+const rendererPids = async (port) => new Set((await browserCall(port, "SystemInfo.getProcessInfo")).processInfo.filter((p) => p.type === "renderer").map((p) => p.id));
+
 /**
- * Crash a tab's renderer over its own page socket: load chrome://crash the way
- * a user would, confirmed by Inspector.targetCrashed. If that navigation does
- * not crash it within 5 s (seen on a CI runner), fall back to CDP Page.crash.
- * Returns which method crashed it and when the crash was reported.
+ * Crash a tab's renderer the way a user would, by loading chrome://crash over
+ * the tab's own page socket, confirmed by Inspector.targetCrashed. On a CI
+ * runner that navigation (and Page.crash) left the renderer dying without
+ * Chrome ever reporting it, so after 5 s fall back to killing the tab's
+ * renderer process, which Chrome always reports as a crash. Returns when the
+ * crash was reported.
  */
-async function crash(port, targetId) {
+async function crash(port, targetId, rendererPid) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${targetId}`);
   await new Promise((r, j) => { ws.addEventListener("open", r, { once: true }); ws.addEventListener("error", j, { once: true }); });
   let crashed;
-  const replies = [];
   const done = new Promise((r) => { crashed = r; });
-  ws.addEventListener("message", (e) => {
-    const msg = JSON.parse(e.data);
-    if (msg.method === "Inspector.targetCrashed") crashed(performance.now());
-    if (msg.id) replies.push(msg);
-  });
+  ws.addEventListener("message", (e) => { if (JSON.parse(e.data).method === "Inspector.targetCrashed") crashed(performance.now()); });
   const within = (ms) => Promise.race([done, sleep(ms).then(() => null)]);
   ws.send(JSON.stringify({ id: 1, method: "Inspector.enable" }));
-  ws.send(JSON.stringify({ id: 2, method: "Page.navigate", params: { url: "chrome://crash" } }));
+  // E2E_CRASH_VIA=kill exercises the fallback alone.
+  const viaUrl = process.env.E2E_CRASH_VIA !== "kill";
+  if (viaUrl) ws.send(JSON.stringify({ id: 2, method: "Page.navigate", params: { url: "chrome://crash" } }));
   let method = "chrome://crash";
   const t0 = performance.now();
-  let at = await within(5000);
+  let at = viaUrl ? await within(5000) : null;
   if (!at) {
-    console.log(`  chrome://crash did not crash the tab (replies: ${JSON.stringify(replies)}); using Page.crash`);
-    method = "Page.crash";
-    ws.send(JSON.stringify({ id: 3, method: "Page.crash" }));
-    at = await within(20000);
-    if (!at) throw new Error(`the tab did not crash (replies: ${JSON.stringify(replies)})`);
+    method = `kill -9 renderer ${rendererPid}`;
+    process.kill(rendererPid, "SIGKILL");
+    at = await within(10000);
+    if (!at) throw new Error("the tab did not crash");
   }
   console.log(`  crashed via ${method}, reported ${Math.round(at - t0)}ms after the first attempt`);
   ws.close();
@@ -81,15 +90,21 @@ await h.run(async () => {
   });
 
   await check("crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close", async () => {
-    const opened = (await cli(owner, ["tab", "new", `${origin}/crashme`])).data;
-    const tab = opened.tab;
     const healthy = (await cli(other, ["tab", "new", `${origin}/healthy`])).data.tab;
     await sleep(500);
+    // Its own site (localhost, not 127.0.0.1), so site isolation gives it its own renderer process.
+    const before = await rendererPids(h.cdpPort);
+    const crashUrl = `${origin.replace("127.0.0.1", "localhost")}/crashme`;
+    const opened = (await cli(owner, ["tab", "new", crashUrl])).data;
+    const tab = opened.tab;
+    await sleep(500);
+    const fresh = [...(await rendererPids(h.cdpPort))].filter((pid) => !before.has(pid));
+    assert.equal(fresh.length, 1, `one new renderer for the crash tab: ${fresh}`);
     await cli(owner, ["tab", "claim", "--id", tab]);
     // A call stuck in the page (a 30 s promise) when the renderer dies.
     const stuck = timed(() => cli(owner, ["eval", "new Promise((r) => setTimeout(() => r('late'), 30000))", "--tab", tab], { allowFailure: true }));
     await sleep(800);
-    const crashedAt = await crash(h.cdpPort, opened.tabId);
+    const crashedAt = await crash(h.cdpPort, opened.tabId, fresh[0]);
     const [stuckResult] = await stuck;
     assert.equal(stuckResult.success, false);
     assert.match(stuckResult.error, /tab_crashed/);
@@ -107,7 +122,7 @@ await h.run(async () => {
 
     await cli(owner, ["refresh", "--tab", tab]);
     await sleep(800);
-    assert.equal((await cli(owner, ["get", "url", "--tab", tab])).data.value, `${origin}/crashme`, "a reload brings the tab back");
+    assert.equal((await cli(owner, ["get", "url", "--tab", tab])).data.value, crashUrl, "a reload brings the tab back");
     await cli(owner, ["tab", "close", "--id", tab]);
     await sleep(300);
     assert.ok(!(await h.status()).tabs.some((t) => t.shortId === tab));
