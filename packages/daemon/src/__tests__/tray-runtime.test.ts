@@ -86,7 +86,7 @@ test("tray polling is observational and shutdown persists an admitted command", 
   }, "daemon did not publish readiness");
   await until(async () => (await request("/status")).cdpConnected === true, "CDP did not connect");
   assert.equal((await fetch(`${base}/api/tray-status`)).status, 401);
-  const claim = await request("/command", { id: "claim", action: "tab_claim" });
+  const claim = await request("/command", { id: "claim", action: "tab_claim", tabId: "fixture-target" });
   assert.equal(claim.success, true);
   const before = await request("/status");
   for (let i = 0; i < 12; i++) {
@@ -98,7 +98,7 @@ test("tray polling is observational and shutdown persists an admitted command", 
   assert.equal(commands.commands[0].tool, "tab_claim");
 
   holdTargets = true;
-  const command = request("/command", { id: "work", action: "wait", ms: 1 });
+  const command = request("/command", { id: "work", action: "wait", ms: 1, tabId: "fixture-target" });
   await commandAdmitted;
   await request("/shutdown", {});
   await until(async () => output.includes("Shutting down..."), "drain did not start");

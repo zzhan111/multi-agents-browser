@@ -55,6 +55,8 @@ export default async function (ctx) {
         await mcp.close();
       }
       // CLI: route/unroute fail instead of printing a rule that does nothing.
+      // The session closed its tab above, and a session needs a current tab (item 10).
+      await cli("item14", ["open", ctx.origin + "/form"]);
       for (const sub of [["route", "*x*", "--abort"], ["unroute"]]) {
         const r = await cliText(ctx, "item14", ["network", ...sub]);
         assert.notEqual(r.code, 0, `network ${sub[0]} exits non-zero`);

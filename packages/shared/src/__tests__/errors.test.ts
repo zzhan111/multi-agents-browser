@@ -7,7 +7,7 @@ test("a bare daemon error gets hint, action and code; given fields win", () => {
   const disconnected = withErrorInfo({ id: "1", success: false, error: "Chrome not connected (CDP at 127.0.0.1:9222): CDP WebSocket closed unexpectedly" });
   assert.equal(disconnected.code, "cdp_disconnected");
   assert.ok(disconnected.hint && disconnected.action !== undefined);
-  assert.equal(withErrorInfo({ id: "2", success: false, error: "Unknown ref: 4. Run snapshot first." }).code, "stale");
+  assert.equal(withErrorInfo({ id: "2", success: false, error: "Unknown ref: 4. Run snapshot first." }).code, "unknown_ref");
   const kept = withErrorInfo({ id: "3", success: false, error: "Tab not found: x", hint: "mine", action: "", code: "custom" });
   assert.deepEqual([kept.hint, kept.action, kept.code], ["mine", "", "custom"]);
   const okResp = { id: "4", success: true };

@@ -48,6 +48,15 @@ const TRACE_CAPACITY = (() => {
 })();
 export { TRACE_CAPACITY };
 
+/** One session's refs from its latest snapshot of a tab. */
+export interface SnapshotRefs {
+  refs: Record<string, RefInfo>;
+  /** Remote JS array holding the snapshot's elements by ref number; it dies with the document. */
+  elementsObjectId?: string;
+  /** Main-frame loaderId when the snapshot was taken; a new document has a new one. */
+  loaderId?: string;
+}
+
 export class TabState {
   targetId: string;
   shortId: string;
@@ -66,8 +75,17 @@ export class TabState {
   /** seq of the last user-initiated action on this tab. */
   lastActionSeq = 0;
 
-  /** Element refs from the most recent snapshot. */
-  refs: Record<string, RefInfo> = {};
+  /**
+   * Each session's refs from its latest snapshot of this tab (session ID →
+   * refs), so two agents snapshotting the same tab never overwrite each other.
+   */
+  refs = new Map<string, SnapshotRefs>();
+
+  /** A JavaScript dialog is open on this tab and nobody has answered it yet. */
+  pendingDialog: { type: string; message: string } | null = null;
+
+  /** Agent commands currently running on this tab (see CommandDispatch). */
+  agentCommands = 0;
 
   /** Active frame ID for iframe navigation, null = main frame. */
   activeFrameId: string | null = null;
@@ -454,7 +472,7 @@ export class TabStateManager {
     this.targetToShort.delete(oldTargetId);
 
     tab.targetId = newTargetId;
-    tab.refs = {};
+    tab.refs.clear();
     tab.activeFrameId = null;
 
     this.tabs.set(newTargetId, tab);

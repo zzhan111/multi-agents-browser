@@ -10,6 +10,9 @@ window.buildDomTree = (
 ) => {
   const { showHighlightElements, focusHighlightIndex, viewportExpansion, startHighlightIndex, startId, debugMode } =
     args;
+  // Optional array that receives each highlighted element at its highlightIndex,
+  // so the caller can hold the exact elements a snapshot's refs point to.
+  const elementSink = Array.isArray(args.elementSink) ? args.elementSink : null;
   const doHighlightElements = showHighlightElements;
 
   let highlightIndex = startHighlightIndex; // Reset highlight index
@@ -1200,6 +1203,7 @@ window.buildDomTree = (
       // regardless of viewport status
       if (nodeData.isInViewport || viewportExpansion === -1) {
         nodeData.highlightIndex = highlightIndex++;
+        if (elementSink) elementSink[nodeData.highlightIndex] = node;
 
         if (doHighlightElements) {
           if (focusHighlightIndex >= 0) {

@@ -86,6 +86,13 @@ export interface BrowserPoolOptions {
   retryDelay?: (attempt: number) => number;
 }
 
+/** An error that knows its code and how the caller recovers; dispatch turns it into an errorResponse. */
+export class HintedError extends Error {
+  constructor(readonly code: string, message: string, readonly hint: string, readonly action: string) {
+    super(message);
+  }
+}
+
 export class BrowserPool {
   readonly main: CdpConnection;
   readonly tabManager: TabStateManager;
@@ -371,7 +378,7 @@ export class BrowserPool {
    *   - short ID string
    *   - full target ID string
    *   - numeric index
-   *   - undefined (use session.currentTargetId or first page)
+   *   - undefined (use session.currentTargetId; without one, throw no_current_tab)
    *
    * `browser` limits the search to one browser. When `session` is provided,
    * the resolved target is recorded back into session.currentTargetId so each
@@ -387,6 +394,7 @@ export class BrowserPool {
       target = this.findPageTarget(targets, tabRef);
     } else if (typeof tabRef === "number") {
       target = targets[tabRef];
+      if (!target) throw new HintedError("tab_not_found", `Tab not found: index ${tabRef}`, "没有这个索引的标签页，先用 tab list 查看现有标签", "ma-browser tab list");
     } else if (session?.currentTargetId) {
       target = targets.find((t) => t.id === session.currentTargetId);
     }
@@ -402,7 +410,18 @@ export class BrowserPool {
       throw new Error(`Tab not found: ${tabRef}${down.length ? ` (browser ${down.join(", ")} is disconnected; its tabs are gone)` : ""}`);
     }
 
-    target ??= targets[0];
+    if (!target) {
+      // Never guess: targets[0] is usually the user's own tab. A session with
+      // no current tab (new, or its tab was closed) must open or pick one.
+      throw new HintedError(
+        "no_current_tab",
+        session?.currentTargetId
+          ? "no_current_tab: your current tab was closed; nothing was done"
+          : "no_current_tab: this session has not opened or selected a tab yet; nothing was done",
+        "这个会话还没有自己的标签页。ma-browser 不会借用用户已打开的标签，请先 open 一个页面，或用 tab select 明确选择一个标签",
+        "ma-browser open <url>",
+      );
+    }
     if (session) session.currentTargetId = target.id;
     await this.attachAndEnable(target.id);
     return target;
@@ -430,13 +449,18 @@ export class BrowserPool {
     return owner ?? primary;
   }
 
-  /** Open a background tab and attach to it. Returns its targetId. */
+  /**
+   * Open a background tab and attach to it. Returns its targetId. The tab
+   * starts blank and is marked as the session's before it loads `url`, so a
+   * dialog the page opens while loading is handled as on any agent tab.
+   */
   async createTarget(url: string, browser?: string, session?: AgentSession): Promise<string> {
     const conn = this.browserForNewTab(browser, session);
-    const created = await conn.browserCommand<{ targetId: string }>("Target.createTarget", { url, background: true });
+    const created = await conn.browserCommand<{ targetId: string }>("Target.createTarget", { url: "about:blank", background: true });
     await conn.attachAndEnable(created.targetId);
     const tab = this.tabManager.getTab(created.targetId);
     if (tab && session) tab.openedBy = session.id;
+    if (url !== "about:blank") await conn.sessionCommand(created.targetId, "Page.navigate", { url });
     return created.targetId;
   }
 

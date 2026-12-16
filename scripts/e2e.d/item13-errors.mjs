@@ -27,7 +27,7 @@ export default async function (ctx) {
       assert.ok(hasShape(r), `${name} has error/hint/action: ${JSON.stringify(r)}`);
     }
     assert.equal(failures.badTab.code, "tab_not_found");
-    assert.equal(failures.unknownRef.code, "stale");
+    assert.equal(failures.unknownRef.code, "unknown_ref");
     const text = await cliText(ctx, "item13", ["eval", "1", "--tab", "zzzz"]);
     assert.match(text.stderr, /提示：/);
     assert.match(text.stderr, /下一步：ma-browser tab list/);
@@ -77,7 +77,11 @@ export default async function (ctx) {
         await sleep(200);
       }
       const env = (args) => cliText({ ...ctx, home, CDP_PORT: cdpPort }, "item13-cdp", args);
-      assert.equal((await run(["eval", "1"])).success, true, "connected before the kill");
+      // A fresh session has no current tab (item 10); give it one so later tab-less commands reach CDP.
+      const opened = await run(["open", ctx.origin + "/form"]);
+      assert.equal(opened.success, true, `connected before the kill (open): ${JSON.stringify(opened)}`);
+      const first = await run(["eval", "1"]);
+      assert.equal(first.success, true, `connected before the kill (eval): ${JSON.stringify(first)}`);
       chrome.kill("SIGKILL");
       await sleep(500);
       const r = await run(["eval", "1"]);

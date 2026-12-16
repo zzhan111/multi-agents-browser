@@ -126,7 +126,7 @@ describe("TabStateManager", () => {
 
       tab.leaseOwner = "agent-1";
       tab.leaseMode = "exclusive";
-      tab.refs = { "1": { role: "button", name: "Submit" } };
+      tab.refs.set("agent-1", { refs: { "1": { role: "button", name: "Submit" } } });
       tab.activeFrameId = "frame-9";
       addNetworkRequest(tab, { requestId: "r-before", url: "https://example.com/data" });
       const actionSeq = tab.recordAction();
@@ -143,7 +143,7 @@ describe("TabStateManager", () => {
       assert.equal(tab.leaseOwner, "agent-1");
       assert.equal(tab.leaseMode, "exclusive");
       assert.equal(tab.lastActionSeq, actionSeq);
-      assert.deepEqual(tab.refs, {});
+      assert.equal(tab.refs.size, 0);
       assert.equal(tab.activeFrameId, null);
       assert.equal(tab.getNetworkRequests().items.length, 1);
 

@@ -240,6 +240,8 @@ ma-browser dialog dismiss       # 取消对话框
 ma-browser dialog accept "text" # 确认并输入（prompt）
 ```
 
+只处理 agent 自己 open、claim 或正在操作的标签上的对话框（默认取消）。用户自己标签上的对话框不会被关掉，在那个标签上执行命令会报 `dialog_open`。
+
 ### 网络与调试
 
 ```bash
@@ -292,7 +294,10 @@ snapshot 返回的 `@ref` 是元素的临时标识：
 ```
 
 注意：
-- 页面导航后 ref 失效，需重新 snapshot
+- 页面导航后 ref 失效，需重新 snapshot；用旧 ref 会报 `stale_ref`，不会点到别的元素
+- ref 只属于做 snapshot 的那个会话，别的会话用不了（报 `unknown_ref`）
+- 目标被遮罩、弹窗或验证码挡住时报 `target_covered`，不会穿透点击；先处理遮挡物再重新 snapshot
+- 新会话没有当前标签时报 `no_current_tab`，先 `open` 一个页面，不会借用用户的标签
 - 动态内容加载后需重新 snapshot
 - ref 格式：`@1`, `@2`, `@3`...
 

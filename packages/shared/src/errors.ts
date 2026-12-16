@@ -6,9 +6,9 @@
  *   error  — technical cause, for the agent to decide whether it can fix it
  *   hint   — human-readable explanation, relayed verbatim when it cannot
  *   action — a runnable fix command, or "" when there is none
- *   code   — stable machine tag (e.g. "cdp_disconnected", "stale", "outcome_unknown")
+ *   code   — stable machine tag (e.g. "cdp_disconnected", "stale_ref", "outcome_unknown")
  *
- * New errors: `return errorResponse(request.id, "stale", "Ref @5 is stale", "页面已变化，先重新 snapshot", "ma-browser snapshot -i")`.
+ * New errors: `return errorResponse(request.id, "stale_ref", "Ref @5 is stale", "页面已变化，先重新 snapshot", "ma-browser snapshot -i")`.
  * Older errors without hint/action get one from {@link explainError} at the
  * daemon's HTTP boundary and in the clients, so no surface returns a bare string.
  */
@@ -56,9 +56,15 @@ const RULES: Array<{ test: RegExp; code: string; hint: string; action: string }>
     action: "ma-browser status",
   },
   {
-    test: /Unknown ref|ref xpath|Run snapshot first/i,
-    code: "stale",
-    hint: "这个 ref 不在当前页面的快照里（页面变了或还没 snapshot）。先重新 snapshot，用新的 ref。",
+    test: /stale_ref|Stale ref/i,
+    code: "stale_ref",
+    hint: "页面已跳转或重新渲染，旧 ref 已失效，没有执行任何操作。先重新 snapshot，用新的 ref。",
+    action: "ma-browser snapshot -i",
+  },
+  {
+    test: /unknown_ref|Unknown ref|Run snapshot first/i,
+    code: "unknown_ref",
+    hint: "这个 ref 不在你最近一次 snapshot 里（还没 snapshot，或用了别的会话的 ref）。先重新 snapshot，用新的 ref。",
     action: "ma-browser snapshot -i",
   },
   {

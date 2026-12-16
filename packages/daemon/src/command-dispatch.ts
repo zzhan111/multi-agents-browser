@@ -19,7 +19,7 @@ import type {
   SnapshotData,
   TraceStatus,
 } from "@ma-browser/shared";
-import type { BrowserPool, PoolTarget } from "./browser-pool.js";
+import { HintedError, type BrowserPool, type PoolTarget } from "./browser-pool.js";
 import type { TabState } from "./tab-state.js";
 import type { AgentSession } from "./session-state.js";
 import type { BindingStore } from "./binding-store.js";
@@ -109,6 +109,7 @@ function ok(id: string, data?: ExtResponseData): Response {
 }
 
 function fail(id: string, error: unknown): Response {
+  if (error instanceof HintedError) return errorResponse(id, error.code, error.message, error.hint, error.action);
   return { id, success: false, error: buildRequestError(error).message };
 }
 
@@ -386,6 +387,7 @@ async function buildSnapshot(
   cdp: BrowserPool,
   targetId: string,
   tab: TabState,
+  refKey: string,
   request: Request,
 ): Promise<SnapshotData> {
   const script = loadBuildDomTreeScript();
@@ -397,13 +399,30 @@ async function buildSnapshot(
     startId: 0,
     startHighlightIndex: 0,
   };
-  const expression = `(() => { ${script}; const fn = globalThis.buildDomTree ?? (typeof window !== 'undefined' ? window.buildDomTree : undefined); if (typeof fn !== 'function') { throw new Error('buildDomTree is not available after script injection'); } return fn(${JSON.stringify(buildArgs)}); })()`;
-  const value = await cdp.evaluate<BuildDomTreeResult | null>(targetId, expression, true);
+  // Returns [tree, elements]: the tree comes back by value, the elements stay in
+  // the page as a remote array, so a ref resolves to the exact element this
+  // snapshot saw. The array dies with the document, which makes refs go stale
+  // on navigation instead of matching whatever now sits at the same XPath.
+  const expression = `(() => { ${script}; const fn = globalThis.buildDomTree ?? (typeof window !== 'undefined' ? window.buildDomTree : undefined); if (typeof fn !== 'function') { throw new Error('buildDomTree is not available after script injection'); } const elementSink = []; return [fn(Object.assign(${JSON.stringify(buildArgs)}, { elementSink })), elementSink]; })()`;
+  const pair = await cdp.evaluate<{ objectId?: string }>(targetId, expression, false);
+  const pick = async <T>(index: number, returnByValue: boolean) => {
+    const call = await cdp.sessionCommand<{ result: { value?: T; objectId?: string } }>(targetId, "Runtime.callFunctionOn", {
+      objectId: pair.objectId,
+      functionDeclaration: `function() { return this[${index}]; }`,
+      returnByValue,
+    });
+    return call.result;
+  };
+  const value = (await pick<BuildDomTreeResult | null>(0, true)).value;
+  const elementsObjectId = (await pick<unknown>(1, false)).objectId;
+  await cdp.sessionCommand(targetId, "Runtime.releaseObject", { objectId: pair.objectId }).catch(() => {});
+  const previous = tab.refs.get(refKey)?.elementsObjectId;
+  if (previous) await cdp.sessionCommand(targetId, "Runtime.releaseObject", { objectId: previous }).catch(() => {});
 
   if (!value || !value.map || !value.rootId) {
     const title = await cdp.evaluate<string>(targetId, "document.title", true);
     const pageUrl = await cdp.evaluate<string>(targetId, "location.href", true);
-    tab.refs = {};
+    tab.refs.set(refKey, { refs: {} });
     return { snapshot: title || pageUrl, refs: {} };
   }
 
@@ -413,7 +432,7 @@ async function buildSnapshot(
     maxDepth: request.maxDepth,
     selector: request.selector,
   });
-  tab.refs = snapshot.refs || {};
+  tab.refs.set(refKey, { refs: snapshot.refs || {}, elementsObjectId, loaderId: await mainLoaderId(cdp, targetId) });
   return limitSnapshot(snapshot, request.maxChars);
 }
 
@@ -432,56 +451,88 @@ function limitSnapshot(snapshot: SnapshotData, maxChars?: number): SnapshotData 
 // Ref resolution
 // ---------------------------------------------------------------------------
 
-async function resolveBackendNodeIdByXPath(
-  cdp: BrowserPool,
-  targetId: string,
-  xpath: string,
-): Promise<number> {
-  await cdp.sessionCommand(targetId, "DOM.getDocument", { depth: 0 });
-  const search = await cdp.sessionCommand<{ searchId: string; resultCount: number }>(
-    targetId,
-    "DOM.performSearch",
-    { query: xpath, includeUserAgentShadowDOM: true },
-  );
+/** Errors CDP returns for a remote object it no longer has (document gone or CDP session replaced). */
+const GONE_OBJECT = /Could not find object|Cannot find context|context with specified id|Execution context was destroyed|Inspected target navigated|Invalid remote object|No object with given id/i;
 
-  try {
-    if (!search.resultCount) {
-      throw new Error(`Unknown ref xpath: ${xpath}`);
-    }
-    const { nodeIds } = await cdp.sessionCommand<{ nodeIds: number[] }>(
-      targetId,
-      "DOM.getSearchResults",
-      { searchId: search.searchId, fromIndex: 0, toIndex: search.resultCount },
-    );
-
-    for (const nodeId of nodeIds) {
-      const described = await cdp.sessionCommand<{
-        node: { backendNodeId?: number };
-      }>(targetId, "DOM.describeNode", { nodeId });
-      if (described.node.backendNodeId) {
-        return described.node.backendNodeId;
-      }
-    }
-    throw new Error(`XPath resolved but no backend node id found: ${xpath}`);
-  } finally {
-    await cdp.sessionCommand(targetId, "DOM.discardSearchResults", { searchId: search.searchId }).catch(() => {});
-  }
+/** The tab's current main-frame document (a new document gets a new loaderId). */
+async function mainLoaderId(cdp: BrowserPool, targetId: string): Promise<string | undefined> {
+  const tree = await cdp.sessionCommand<{ frameTree: { frame: { loaderId?: string } } }>(targetId, "Page.getFrameTree").catch(rethrowCancel(undefined));
+  return tree?.frameTree.frame.loaderId;
 }
 
-async function parseRef(cdp: BrowserPool, targetId: string, tab: TabState, ref: string): Promise<number> {
-  const found = tab.refs[ref];
-  if (!found) {
-    throw new Error(`Unknown ref: ${ref}. Run snapshot first.`);
+function staleRefError(ref: string, tab: TabState): HintedError {
+  return new HintedError(
+    "stale_ref",
+    `stale_ref: ref ${ref} no longer points to the element from your snapshot (the page navigated or re-rendered); nothing was done`,
+    "页面已跳转或重新渲染，旧 ref 已失效，没有执行任何操作。请先重新 snapshot，再用新的 ref",
+    `ma-browser snapshot -i --tab ${tab.shortId}`,
+  );
+}
+
+/**
+ * The calling session's ref as a remote element (caller releases it): the
+ * exact element its last snapshot saw, never another session's. The snapshot
+ * holds its elements as a remote array; when the CDP session that owns that
+ * array is gone (browser detached and attached again) but the document is the
+ * same, the element is found again by its XPath and must keep its tag. A new
+ * document, or (with requireConnected) a removed element, is stale_ref.
+ */
+async function refElement(cdp: BrowserPool, targetId: string, tab: TabState, refKey: string, ref: string, requireConnected: boolean): Promise<string> {
+  const snap = tab.refs.get(refKey);
+  const info = snap?.refs[ref];
+  if (!snap || !info) {
+    throw new HintedError(
+      "unknown_ref",
+      `unknown_ref: ref ${ref} is not in your latest snapshot of tab ${tab.shortId}; nothing was done`,
+      "ref 来自你自己最近一次对这个标签的 snapshot；其他会话的 ref 不能用。请先重新 snapshot，再用新的 ref",
+      `ma-browser snapshot -i --tab ${tab.shortId}`,
+    );
   }
-  if (found.backendDOMNodeId) {
-    return found.backendDOMNodeId;
+  let objectId: string | undefined;
+  let gone = !snap.elementsObjectId;
+  if (snap.elementsObjectId) {
+    try {
+      const call = await cdp.sessionCommand<{ result: { objectId?: string } }>(targetId, "Runtime.callFunctionOn", {
+        objectId: snap.elementsObjectId,
+        functionDeclaration: "function(i) { return this[i] || null; }",
+        arguments: [{ value: Number(ref) }],
+        returnByValue: false,
+      });
+      objectId = call.result.objectId;
+    } catch (error) {
+      if (!GONE_OBJECT.test(buildRequestError(error).message)) throw error;
+      gone = true;
+    }
   }
-  if (found.xpath) {
-    const backendDOMNodeId = await resolveBackendNodeIdByXPath(cdp, targetId, found.xpath);
-    found.backendDOMNodeId = backendDOMNodeId;
-    return backendDOMNodeId;
+  if (gone && info.xpath && snap.loaderId && snap.loaderId === await mainLoaderId(cdp, targetId)) {
+    const found = await cdp.sessionCommand<{ result: { objectId?: string } }>(targetId, "Runtime.evaluate", {
+      expression: `(() => { const el = document.evaluate(${JSON.stringify(info.xpath)}, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue; return el && el.tagName && el.tagName.toLowerCase() === ${JSON.stringify(info.tagName ?? "")} ? el : null; })()`,
+      returnByValue: false,
+    });
+    objectId = found.result.objectId;
   }
-  throw new Error(`Unknown ref: ${ref}. Run snapshot first.`);
+  if (!objectId) throw staleRefError(ref, tab);
+  if (requireConnected) {
+    const connected = await cdp.sessionCommand<{ result: { value?: boolean } }>(targetId, "Runtime.callFunctionOn", {
+      objectId, functionDeclaration: "function() { return this.isConnected; }", returnByValue: true,
+    });
+    if (connected.result.value !== true) {
+      await cdp.sessionCommand(targetId, "Runtime.releaseObject", { objectId }).catch(() => {});
+      throw staleRefError(ref, tab);
+    }
+  }
+  return objectId;
+}
+
+/** Resolve the calling session's ref to the backend node of the element its last snapshot saw. */
+async function parseRef(cdp: BrowserPool, targetId: string, tab: TabState, refKey: string, ref: string): Promise<number> {
+  const objectId = await refElement(cdp, targetId, tab, refKey, ref, true);
+  try {
+    const described = await cdp.sessionCommand<{ node: { backendNodeId: number } }>(targetId, "DOM.describeNode", { objectId });
+    return described.node.backendNodeId;
+  } finally {
+    await cdp.sessionCommand(targetId, "Runtime.releaseObject", { objectId }).catch(() => {});
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -522,9 +573,9 @@ const FINISH_FILE_INPUT_FN = `function() {
 }`;
 
 /** The element a command targets: a snapshot ref, or else a CSS selector (first match). */
-async function resolveTargetNode(cdp: BrowserPool, targetId: string, tab: TabState, request: Request): Promise<number> {
-  if (request.ref) return parseRef(cdp, targetId, tab, request.ref);
-  const { objectId } = await resolveUploadTarget(cdp, targetId, tab, request);
+async function resolveTargetNode(cdp: BrowserPool, targetId: string, tab: TabState, refKey: string, request: Request): Promise<number> {
+  if (request.ref) return parseRef(cdp, targetId, tab, refKey, request.ref);
+  const { objectId } = await resolveUploadTarget(cdp, targetId, tab, refKey, request);
   const described = await cdp.sessionCommand<{ node: { backendNodeId: number } }>(targetId, "DOM.describeNode", { objectId });
   return described.node.backendNodeId;
 }
@@ -533,10 +584,11 @@ async function resolveUploadTarget(
   cdp: BrowserPool,
   targetId: string,
   tab: TabState,
+  refKey: string,
   request: Request,
 ): Promise<{ objectId: string; label: string }> {
   if (request.ref) {
-    const backendNodeId = await parseRef(cdp, targetId, tab, request.ref);
+    const backendNodeId = await parseRef(cdp, targetId, tab, refKey, request.ref);
     const resolved = await cdp.sessionCommand<{ object: { objectId: string } }>(targetId, "DOM.resolveNode", { backendNodeId });
     return { objectId: resolved.object.objectId, label: `@${request.ref}` };
   }
@@ -561,6 +613,7 @@ async function uploadFiles(
   cdp: BrowserPool,
   targetId: string,
   tab: TabState,
+  refKey: string,
   request: Request,
 ): Promise<{ files: string[]; uploadedFiles: Array<{ name: string; size: number; type: string }>; uploadEvents: { input: boolean; change: boolean } }> {
   const callOn = async <T>(objectId: string, functionDeclaration: string, returnByValue: boolean) => {
@@ -574,7 +627,7 @@ async function uploadFiles(
     return call.result;
   };
 
-  const target = await resolveUploadTarget(cdp, targetId, tab, request);
+  const target = await resolveUploadTarget(cdp, targetId, tab, refKey, request);
   const found = await callOn<string>(target.objectId, FIND_FILE_INPUT_FN, false);
   if (found.type === "string" || !found.objectId) {
     throw new Error(
@@ -602,14 +655,14 @@ async function getInteractablePoint(
   cdp: BrowserPool,
   targetId: string,
   backendNodeId: number,
-): Promise<{ x: number; y: number; covered: boolean }> {
+): Promise<{ x: number; y: number; coveredBy?: string }> {
   const resolved = await cdp.sessionCommand<{ object: { objectId: string } }>(
     targetId,
     "DOM.resolveNode",
     { backendNodeId },
   );
   const call = await cdp.sessionCommand<{
-    result: { value?: { x?: number; y?: number; covered?: boolean } };
+    result: { value?: { x?: number; y?: number; coveredBy?: string } };
     exceptionDetails?: { text?: string };
   }>(targetId, "Runtime.callFunctionOn", {
     objectId: resolved.object.objectId,
@@ -625,7 +678,10 @@ async function getInteractablePoint(
       const x = rect.left + rect.width / 2;
       const y = rect.top + rect.height / 2;
       const hit = document.elementFromPoint(x, y);
-      return { x, y, covered: !(hit && (hit === this || this.contains(hit))) };
+      if (hit && (hit === this || this.contains(hit))) return { x, y };
+      const name = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
+        (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).join('.') : '');
+      return { x, y, coveredBy: hit ? name(hit) : 'nothing (outside the viewport)' };
     }`,
     returnByValue: true,
   });
@@ -644,7 +700,7 @@ async function getInteractablePoint(
   ) {
     throw new Error("Failed to resolve element point");
   }
-  return { x: point.x, y: point.y, covered: point.covered === true };
+  return { x: point.x, y: point.y, coveredBy: point.coveredBy };
 }
 
 async function mouseClick(cdp: BrowserPool, targetId: string, x: number, y: number): Promise<void> {
@@ -995,6 +1051,20 @@ export async function dispatchRequest(
   session?: AgentSession,
   ctx?: DispatchContext,
 ): Promise<Response> {
+  try {
+    return await dispatchUnchecked(cdp, request, session, ctx);
+  } catch (error) {
+    if (error instanceof HintedError) return fail(request.id, error);
+    throw error;
+  }
+}
+
+async function dispatchUnchecked(
+  cdp: BrowserPool,
+  request: Request,
+  session?: AgentSession,
+  ctx?: DispatchContext,
+): Promise<Response> {
   const bindingStore = ctx?.bindingStore;
   const scratchpadManager = ctx?.scratchpadManager;
   // Snapshots write refs as @12; accept them as written.
@@ -1031,7 +1101,7 @@ export async function dispatchRequest(
         index,
         url: t.url,
         title: t.title,
-        active: t.id === session?.currentTargetId || (!session?.currentTargetId && index === 0),
+        active: t.id === session?.currentTargetId,
         tabId: t.id,
         tab: tState?.shortId ?? t.id.slice(-4).toLowerCase(),
         browser: t.browserId,
@@ -1056,6 +1126,24 @@ export async function dispatchRequest(
       url,
       tab: newTab?.shortId ?? targetId.slice(-4).toLowerCase(),
       browser: newTab?.browserId,
+      seq: newTab?.recordAction(),
+    });
+  }
+
+  // open without --tab always makes a new background tab, so it needs no
+  // current tab (a new session's first command is usually open).
+  if (request.action === "open" && tabRef === undefined) {
+    if (!request.url) return fail(request.id, "Missing url parameter");
+    const created = await cdp.createTarget(request.url, request.browser, session);
+    const newTarget = await cdp.ensurePageTarget(created, session);
+    const newTab = cdp.tabManager.getTab(newTarget.id);
+    // createTarget starts at about:blank; waitForLoad only accepts the target page.
+    const page = await waitForLoad(cdp, newTarget.id, request.url);
+    return ok(request.id, {
+      ...openResult(page, request.url),
+      tabId: newTarget.id,
+      tab: newTab?.shortId ?? newTarget.id.slice(-4).toLowerCase(),
+      browser: newTarget.browserId,
       seq: newTab?.recordAction(),
     });
   }
@@ -1090,15 +1178,47 @@ export async function dispatchRequest(
     return ok(request.id, result as unknown as ExtResponseData);
   }
 
-  const target = await cdp.ensurePageTarget(
-    tabRef !== undefined ? String(tabRef) : undefined,
-    session,
-    tabRef === undefined ? request.browser : undefined,
-  );
+  // An explicit index for tab select/close is the caller's own choice, so it
+  // needs no current tab; it does not move the session's current tab either.
+  const byIndex = tabRef === undefined && request.index !== undefined &&
+    (request.action === "tab_select" || request.action === "tab_close");
+  const target = byIndex
+    ? await cdp.ensurePageTarget(request.index, undefined, request.browser)
+    : await cdp.ensurePageTarget(
+      tabRef !== undefined ? String(tabRef) : undefined,
+      session,
+      tabRef === undefined ? request.browser : undefined,
+    );
 
   const response = await cdp.runOnTab(target.id, async () => {
   const tab = cdp.tabManager.getTab(target.id);
   if (!tab) throw new Error("Internal error: tab state not found");
+  // A dialog the user left open on their own tab blocks the page; do not answer it for them.
+  if (tab.pendingDialog && request.action !== "tab_close" && request.action !== "close") {
+    return errorResponse(
+      request.id,
+      "dialog_open",
+      `dialog_open: tab ${tab.shortId} has an open ${tab.pendingDialog.type} (${JSON.stringify(tab.pendingDialog.message.slice(0, 80))}) that belongs to the user; nothing was done`,
+      "这个标签上有用户的对话框还没处理，ma-browser 不会替用户关掉。请让用户先处理它，或换到你自己 open 的标签上工作",
+      "ma-browser open <url>",
+    );
+  }
+  tab.agentCommands++;
+  try {
+    return await runOnTabState(tab);
+  } finally {
+    tab.agentCommands--;
+  }
+  });
+
+  // Record write actions against the actual tab that was operated on.
+  if (scratchpadManager) {
+    const tabState = cdp.tabManager.getTab(target.id);
+    if (tabState) scratchpadManager.record(tabState.bbTabId, request.action, session?.agentId);
+  }
+  return response;
+
+  async function runOnTabState(tab: TabState): Promise<Response> {
 
   // Exclusive lease enforcement: block non-owners from operating on claimed tabs.
   // tab_release is exempt so the owner can always release.
@@ -1124,6 +1244,9 @@ export async function dispatchRequest(
   }
 
   const shortId = tab.shortId;
+  // Refs belong to the session that took the snapshot.
+  const refKey = session?.id ?? "";
+  const refInfo = (ref: string) => tab.refs.get(refKey)?.refs[ref];
 
   switch (request.action) {
     // -----------------------------------------------------------------------
@@ -1132,24 +1255,9 @@ export async function dispatchRequest(
     case "open": {
       if (!request.url) return fail(request.id, "Missing url parameter");
       const seq = tab.recordAction();
-      if (tabRef === undefined) {
-        // No specific tab requested — open in new tab
-        const created = await cdp.createTarget(request.url, request.browser ?? target.browserId, session);
-        const newTarget = await cdp.ensurePageTarget(created, session);
-        const newTab = cdp.tabManager.getTab(newTarget.id);
-        const page = await waitForLoad(cdp, newTarget.id, request.url);
-        return ok(request.id, {
-          ...openResult(page, request.url),
-          tabId: newTarget.id,
-          tab: newTab?.shortId ?? shortId,
-          browser: newTarget.browserId,
-          seq,
-        });
-      }
       const marker = `__maOpen${Date.now()}`;
       await cdp.evaluate(target.id, `window[${JSON.stringify(marker)}] = true; undefined`, true).catch(rethrowCancel(undefined));
       const nav = await cdp.pageCommand<{ loaderId?: string; errorText?: string }>(target.id, "Page.navigate", { url: request.url });
-      tab.refs = {};
       if (nav.errorText) {
         return failWithHint(request.id, `Navigation to ${request.url} failed: ${nav.errorText}`, "页面没能打开，请检查网址和网络后重试。", "");
       }
@@ -1184,7 +1292,6 @@ export async function dispatchRequest(
     case "close": {
       const seq = tab.recordAction();
       await cdp.closeTarget(target.id);
-      tab.refs = {};
       return ok(request.id, { tab: shortId, seq });
     }
 
@@ -1192,7 +1299,7 @@ export async function dispatchRequest(
     // Snapshot / observation
     // -----------------------------------------------------------------------
     case "snapshot": {
-      const snapshotData = await buildSnapshot(cdp, target.id, tab, request);
+      const snapshotData = await buildSnapshot(cdp, target.id, tab, refKey, request);
       const recentActivity = scratchpadManager?.getRecent(tab.bbTabId) ?? undefined;
       return ok(request.id, {
         untrusted: UNTRUSTED_NOTICE,
@@ -1254,28 +1361,26 @@ export async function dispatchRequest(
     case "hover": {
       if (!request.ref && !request.selector) return fail(request.id, "Missing ref or selector parameter");
       const seq = tab.recordAction();
-      const backendNodeId = await resolveTargetNode(cdp, target.id, tab, request);
+      const backendNodeId = await resolveTargetNode(cdp, target.id, tab, refKey, request);
       const point = await getInteractablePoint(cdp, target.id, backendNodeId);
       if (request.action === "hover") {
         await cdp.sessionCommand(target.id, "Input.dispatchMouseEvent", {
           type: "mouseMoved", x: point.x, y: point.y, button: "none",
         });
-      } else if (point.covered) {
-        // Something sits on top of the element; a real mouse click would land
-        // on the overlay, so click the element itself (exactly once).
-        const resolved = await cdp.sessionCommand<{ object: { objectId: string } }>(
-          target.id,
-          "DOM.resolveNode",
-          { backendNodeId },
+      } else if (point.coveredBy) {
+        // A real click would land on the overlay (a modal, a cookie banner, a
+        // CAPTCHA). Clicking the element through it with JS would bypass what
+        // the page put in the way, so refuse and let the caller deal with it.
+        throw new HintedError(
+          "target_covered",
+          `target_covered: ref ${request.ref} is covered by <${point.coveredBy}>; nothing was clicked`,
+          "目标被遮罩、弹窗或验证码挡住了，ma-browser 不会穿透点击。请先关掉遮挡物（或请用户处理验证码），然后重新 snapshot 再点击",
+          `ma-browser snapshot -i --tab ${shortId}`,
         );
-        await cdp.sessionCommand(target.id, "Runtime.callFunctionOn", {
-          objectId: resolved.object.objectId,
-          functionDeclaration: "function() { this.click(); }",
-        });
       } else {
         await mouseClick(cdp, target.id, point.x, point.y);
       }
-      const ref = request.ref ? tab.refs[request.ref] : undefined;
+      const ref = request.ref ? refInfo(request.ref) : undefined;
       return ok(request.id, { tab: shortId, seq, role: ref?.role, name: ref?.name });
     }
 
@@ -1284,9 +1389,9 @@ export async function dispatchRequest(
       if (!request.ref && !request.selector) return fail(request.id, "Missing ref or selector parameter");
       if (request.text == null) return fail(request.id, "Missing text parameter");
       const seq = tab.recordAction();
-      const backendNodeId = await resolveTargetNode(cdp, target.id, tab, request);
+      const backendNodeId = await resolveTargetNode(cdp, target.id, tab, refKey, request);
       await insertTextIntoNode(cdp, target.id, backendNodeId, request.text, request.action === "fill");
-      const ref = request.ref ? tab.refs[request.ref] : undefined;
+      const ref = request.ref ? refInfo(request.ref) : undefined;
       return ok(request.id, {
         value: request.text,
         tab: shortId,
@@ -1301,7 +1406,7 @@ export async function dispatchRequest(
       if (!request.ref) return fail(request.id, "Missing ref parameter");
       const seq = tab.recordAction();
       const desired = request.action === "check";
-      const backendNodeId = await parseRef(cdp, target.id, tab, request.ref);
+      const backendNodeId = await parseRef(cdp, target.id, tab, refKey, request.ref);
       const resolved = await cdp.sessionCommand<{ object: { objectId: string } }>(
         target.id,
         "DOM.resolveNode",
@@ -1313,7 +1418,7 @@ export async function dispatchRequest(
         returnByValue: true,
       });
       const wasChecked = priorState?.result?.value ?? false;
-      const ref = tab.refs[request.ref];
+      const ref = refInfo(request.ref);
       return ok(request.id, {
         tab: shortId,
         seq,
@@ -1326,7 +1431,7 @@ export async function dispatchRequest(
     case "select": {
       if (!request.ref || request.value == null) return fail(request.id, "Missing ref or value parameter");
       const seq = tab.recordAction();
-      const backendNodeId = await parseRef(cdp, target.id, tab, request.ref);
+      const backendNodeId = await parseRef(cdp, target.id, tab, refKey, request.ref);
       const resolved = await cdp.sessionCommand<{ object: { objectId: string } }>(
         target.id,
         "DOM.resolveNode",
@@ -1337,7 +1442,7 @@ export async function dispatchRequest(
         functionDeclaration: `function() { this.value = ${JSON.stringify(request.value)}; this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); return this.options && this.selectedIndex >= 0 ? this.options[this.selectedIndex].text : null; }`,
         returnByValue: true,
       });
-      const ref = tab.refs[request.ref];
+      const ref = refInfo(request.ref);
       return ok(request.id, {
         value: request.value,
         tab: shortId,
@@ -1356,12 +1461,12 @@ export async function dispatchRequest(
       // No private timeout: the per-action budget in http-server classifies a
       // hung DOM.setFileInputFiles as kind=cdp and feeds /status health.
       try {
-        result = await uploadFiles(cdp, target.id, tab, request);
+        result = await uploadFiles(cdp, target.id, tab, refKey, request);
       } catch (error) {
         // Return a plain error response instead of an HTTP 400 wrapper.
         return fail(request.id, error);
       }
-      const ref = request.ref ? tab.refs[request.ref] : undefined;
+      const ref = request.ref ? refInfo(request.ref) : undefined;
       return ok(request.id, { tab: shortId, seq, role: ref?.role, name: ref?.name, ...result });
     }
 
@@ -1385,7 +1490,7 @@ export async function dispatchRequest(
       const value = await getAttributeValue(
         cdp,
         target.id,
-        await parseRef(cdp, target.id, tab, request.ref),
+        await parseRef(cdp, target.id, tab, refKey, request.ref),
         request.attribute,
       );
       return ok(request.id, { untrusted: UNTRUSTED_NOTICE, value, tab: shortId });
@@ -1432,20 +1537,32 @@ export async function dispatchRequest(
       }
       const waitRef = request.ref?.replace(/^@/, "");
       const label = waitRef ? `@${waitRef}` : JSON.stringify(request.selector);
-      let locate: string;
+      // A ref waits on the exact element this session's snapshot saw (unknown_ref /
+      // stale_ref as for click); while it is detached or hidden it is not shown,
+      // so a removed element times out. A selector is looked up on each poll.
+      let shown: () => Promise<boolean>;
       if (waitRef) {
-        const known = tab.refs[waitRef];
-        if (!known?.xpath) {
-          return errorResponse(request.id, "stale", `Unknown ref: ${waitRef}`, "这个 ref 不在本标签最近一次 snapshot 里，请先重新 snapshot 再等。", `ma-browser snapshot -i --tab ${shortId}`);
-        }
-        locate = `document.evaluate(${JSON.stringify(known.xpath)}, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue`;
+        const fn = `function() { return ${isShownScript("this")}; }`;
+        shown = async () => {
+          const objectId = await refElement(cdp, target.id, tab, refKey, waitRef, false);
+          try {
+            const call = await cdp.sessionCommand<{ result: { value?: boolean } }>(target.id, "Runtime.callFunctionOn", { objectId, functionDeclaration: fn, returnByValue: true });
+            return call.result.value === true;
+          } catch (error) {
+            if (error instanceof CommandCancelledError) throw error;
+            return false;
+          } finally {
+            await cdp.sessionCommand(target.id, "Runtime.releaseObject", { objectId }).catch(() => {});
+          }
+        };
       } else {
-        locate = `document.querySelector(${JSON.stringify(request.selector)})`;
+        const locate = `document.querySelector(${JSON.stringify(request.selector)})`;
+        shown = async () => await cdp.evaluate<boolean>(target.id, isShownScript(locate), true).catch(rethrowCancel(false)) === true;
       }
       const timeoutMs = request.ms ?? WAIT_ELEMENT_DEFAULT_MS;
       const started = Date.now();
       for (;;) {
-        if (await cdp.evaluate<boolean>(target.id, isShownScript(locate), true).catch(rethrowCancel(false)) === true) {
+        if (await shown()) {
           return ok(request.id, { tab: shortId, waitedMs: Date.now() - started });
         }
         if (Date.now() - started >= timeoutMs) {
@@ -1523,8 +1640,11 @@ export async function dispatchRequest(
 
       if (request.tabId !== undefined) {
         selected = cdp.findPageTarget(targets, String(request.tabId));
+      } else if (request.index !== undefined) {
+        selected = targets[request.index];
       } else {
-        selected = targets[request.index ?? 0];
+        // No tab named: close this session's current tab (resolved above), never targets[0].
+        selected = targets.find((t) => t.id === target.id);
       }
 
       if (!selected) return fail(request.id, `Tab not found: ${request.tabId ?? `#${request.index ?? 0}`}`);
@@ -1810,12 +1930,5 @@ export async function dispatchRequest(
     default:
       return fail(request.id, `Unknown action: ${request.action}`);
   }
-  }); // end runOnTab
-
-  // Record write actions against the actual tab that was operated on.
-  if (scratchpadManager) {
-    const tabState = cdp.tabManager.getTab(target.id);
-    if (tabState) scratchpadManager.record(tabState.bbTabId, request.action, session?.agentId);
-  }
-  return response;
+  } // end runOnTabState
 }

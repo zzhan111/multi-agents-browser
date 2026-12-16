@@ -39,7 +39,12 @@ export default async function (ctx) {
       const routed = await cli("item16", ["site", "run", "e2e/whoami", "x", "--browser", "99999"], { allowFailure: true });
       assert.equal(routed.success, false, "the id was routed, not dropped");
       assert.match(routed.error, /Browser not attached: 99999/);
-      await cli("item16", ["open", `${ctx.origin}/form`]); // the adapter runs in a tab of its origin
+      // The adapter runs in the first 127.0.0.1 tab; earlier checks leave 127.0.0.1 tabs
+      // whose test servers are gone, so close those first to make the pick deterministic.
+      for (const t of (await cli("item16", ["tab", "list"])).data.tabs) {
+        if (t.url.startsWith("http://127.0.0.1:") && !t.url.startsWith(ctx.origin)) await cli("item16", ["tab", "close", "--id", t.tab]);
+      }
+      await cli("item16", ["open", `${ctx.origin}/form`]);
       await ctx.sleep(300);
       assert.equal((await cli("item16", ["site", "run", "e2e/whoami", "x", "--browser", String(ctx.CDP_PORT)])).data.tag, "x");
     } finally {

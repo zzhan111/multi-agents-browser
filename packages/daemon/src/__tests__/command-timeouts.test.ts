@@ -122,7 +122,7 @@ describe("command timeouts + health (issue #30)", () => {
   });
 
   it("a healthy command succeeds and health is ok", async () => {
-    const { status, json } = await call("POST", "/command", { id: "1", action: "eval", script: "fast" });
+    const { status, json } = await call("POST", "/command", { id: "1", action: "eval", tabId: "T1", script: "fast" });
     assert.equal(status, 200);
     assert.equal(json.success, true);
     const st = await call("GET", "/status");
@@ -132,14 +132,14 @@ describe("command timeouts + health (issue #30)", () => {
   });
 
   it("a slow command within its budget is not killed", async () => {
-    const { status, json } = await call("POST", "/command", { id: "2", action: "eval", script: "slow", timeoutMs: 3000 });
+    const { status, json } = await call("POST", "/command", { id: "2", action: "eval", tabId: "T1", script: "slow", timeoutMs: 3000 });
     assert.equal(status, 200);
     assert.equal(json.success, true);
   });
 
   it("a CDP call the browser never answers times out as kind=cdp with the method", async () => {
     const t0 = Date.now();
-    const { status, json } = await call("POST", "/command", { id: "3", action: "eval", script: "hang", timeoutMs: 1000 });
+    const { status, json } = await call("POST", "/command", { id: "3", action: "eval", tabId: "T1", script: "hang", timeoutMs: 1000 });
     assert.equal(status, 504);
     assert.equal(json.success, false);
     const timeout = json.timeout as Json;
@@ -161,7 +161,7 @@ describe("command timeouts + health (issue #30)", () => {
   });
 
   it("daemon-side stalls time out as kind=dispatch", async () => {
-    const { status, json } = await call("POST", "/command", { id: "4", action: "wait", ms: 2500, timeoutMs: 1000 });
+    const { status, json } = await call("POST", "/command", { id: "4", action: "wait", tabId: "T1", ms: 2500, timeoutMs: 1000 });
     assert.equal(status, 504);
     assert.equal((json.timeout as Json).kind, "dispatch");
   });
@@ -169,7 +169,7 @@ describe("command timeouts + health (issue #30)", () => {
   it("repeated timeouts mark the daemon stalled; a success resets the streak", async () => {
     // The earlier hung eval was cancelled at its timeout, so it no longer
     // holds the tab's serial queue: this one reaches the browser itself.
-    const next = await call("POST", "/command", { id: "5", action: "eval", script: "hang", timeoutMs: 1000 });
+    const next = await call("POST", "/command", { id: "5", action: "eval", tabId: "T1", script: "hang", timeoutMs: 1000 });
     assert.equal((next.json.timeout as Json).kind, "cdp");
     assert.doesNotMatch(String(next.json.error), /queued behind/);
     assert.match(String(next.json.error), /will not run afterwards/);
@@ -221,7 +221,7 @@ describe("upload under the per-action budget (issues #30 + #32)", () => {
     const res = await fetch(`http://127.0.0.1:${port}/command`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: "u1", action: "upload", selector: "input[type=file]", files: [file], timeoutMs: 16_000 }),
+      body: JSON.stringify({ id: "u1", action: "upload", tabId: "T1", selector: "input[type=file]", files: [file], timeoutMs: 16_000 }),
     });
     const json = (await res.json()) as Json;
     assert.equal(res.status, 504);
@@ -266,9 +266,9 @@ describe("a timed-out command is cancelled, not run later", () => {
 
   it("drops the queued command from the tab queue at its timeout", async () => {
     // "slow" holds the tab for 1.2 s; the second command gives up after 1 s.
-    const blocker = send("a", { id: "b", action: "eval", script: "slow", timeoutMs: 5000 });
+    const blocker = send("a", { id: "b", action: "eval", tabId: "T1", script: "slow", timeoutMs: 5000 });
     await new Promise((r) => setTimeout(r, 50));
-    const queued = await send("b", { id: "q", action: "eval", script: "queued-marker", timeoutMs: 1000 });
+    const queued = await send("b", { id: "q", action: "eval", tabId: "T1", script: "queued-marker", timeoutMs: 1000 });
     assert.equal(queued.status, 504);
     assert.equal((await blocker).json.success, true);
     await new Promise((r) => setTimeout(r, 500));
@@ -280,7 +280,7 @@ describe("a timed-out command is cancelled, not run later", () => {
     assert.deepEqual(health.inflight, []);
     // The tab is free: the next command runs at once.
     const t0 = Date.now();
-    assert.equal((await send("b", { id: "n", action: "eval", script: "fast" })).json.success, true);
+    assert.equal((await send("b", { id: "n", action: "eval", tabId: "T1", script: "fast" })).json.success, true);
     assert.ok(Date.now() - t0 < 1000);
   });
 });

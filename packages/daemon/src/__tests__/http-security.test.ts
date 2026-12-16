@@ -148,7 +148,7 @@ describe("daemon HTTP refuses web pages", () => {
 
   it("snapshot-like page reads are marked untrusted", async () => {
     const res = await call("POST", "/command", { ...auth, "X-BB-Session": "reader" },
-      JSON.stringify({ id: "4", action: "eval", script: "document.title" }));
+      JSON.stringify({ id: "4", action: "eval", tabId: "T1", script: "document.title" }));
     const data = (JSON.parse(res.text) as Json).data as Json;
     assert.match(String(data.untrusted), /不可信页面内容/);
   });

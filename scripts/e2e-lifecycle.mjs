@@ -150,7 +150,8 @@ try {
 
   await check("item 2: MCP returns outcome_unknown instead of resending a click; snapshot still retries", async () => {
     const tab = (await cli("agent", ["open", `${origin}/click`])).data.tab;
-    const snap = await cli("agent", ["snapshot", "-i", "--tab", tab]);
+    // Refs belong to the session that took the snapshot (item 9): snapshot as the MCP's session.
+    const snap = await cli("mcp-agent", ["snapshot", "-i", "--tab", tab]);
     proxied.length = 0;
     dropOnce = new Set(["click", "snapshot"]);
     const click = await tool("browser_click", { ref: refNamed(snap, "Go"), tab });
@@ -200,6 +201,8 @@ try {
     const snap = await cli("agent", ["snapshot", "-i", "--tab", tab]);
     const flash = refNamed(snap, "Flash");
     const gone = refNamed(snap, "Gone");
+    // Refs belong to the session that took the snapshot (item 9): the MCP session takes its own.
+    const mcpGone = refNamed(await cli("mcp-agent", ["snapshot", "-i", "--tab", tab]), "Gone");
     await evalIn(tab, "flash.style.display = 'none'; setTimeout(() => { flash.style.display = ''; }, 2000); gone.remove(); 1");
     const shown = await cli("agent", ["wait", `@${flash}`, "--tab", tab]);
     assert.ok(shown.data.waitedMs >= 1500, `@${flash} returned after ${shown.data.waitedMs}ms, once it was shown`);
@@ -209,7 +212,7 @@ try {
     assert.equal(never.code, "wait_timeout");
     assert.ok(never.hint && never.action);
     assert.ok(never.ms >= 2900 && never.ms < 6000, `timed out after ${never.ms}ms`);
-    const mcpNever = await tool("browser_wait", { ref: gone, ms: 2000, tab });
+    const mcpNever = await tool("browser_wait", { ref: mcpGone, ms: 2000, tab });
     assert.equal(mcpNever.isError, true);
     assert.match(mcpNever.text, /wait_timeout/);
     return `selector waited ${late.data.waitedMs}ms; @ref waited ${shown.data.waitedMs}ms; missing @ref failed after ${never.ms}ms: ${never.error}`;

@@ -175,11 +175,12 @@ try {
     assert.ok(performance.now() - t < 5000, `click took ${Math.round(performance.now() - t)}ms`);
   });
 
-  await check("click: a covered element is still clicked exactly once", async () => {
+  await check("click: a covered element is refused, never clicked through", async () => {
     const snap = await cli("agent-a", ["snapshot", "-i", "--tab", tabA]);
     const under = Object.entries(snap.data.snapshotData.refs).find(([, r]) => r.name === "Under")?.[0];
-    await cli("agent-a", ["click", under, "--tab", tabA]);
-    assert.equal((await cli("agent-a", ["eval", "window.underClicks", "--tab", tabA])).data.result, 1);
+    const covered = await cli("agent-a", ["click", under, "--tab", tabA], { allowFailure: true });
+    assert.match(covered.error, /^target_covered/);
+    assert.equal((await cli("agent-a", ["eval", "window.underClicks ?? 0", "--tab", tabA])).data.result, 0);
   });
 
   await check("sessions: each agent keeps its own current tab", async () => {
