@@ -13,13 +13,36 @@ const owner = { BB_SESSION_ID: "owner" };
 const other = { BB_SESSION_ID: "other" };
 const timed = async (fn) => { const t = performance.now(); const r = await fn(); return [r, performance.now() - t]; };
 
-/** Crash a tab's renderer the way a user would, by loading chrome://crash, over its own page socket. */
+/**
+ * Crash a tab's renderer over its own page socket: load chrome://crash the way
+ * a user would, confirmed by Inspector.targetCrashed. If that navigation does
+ * not crash it within 3 s (seen on some CI runners), fall back to CDP
+ * Page.crash. Returns which method crashed it.
+ */
 async function crash(port, targetId) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/devtools/page/${targetId}`);
   await new Promise((r, j) => { ws.addEventListener("open", r, { once: true }); ws.addEventListener("error", j, { once: true }); });
-  ws.send(JSON.stringify({ id: 1, method: "Page.navigate", params: { url: "chrome://crash" } }));
-  await sleep(1500);
+  let crashed;
+  const replies = [];
+  const done = new Promise((r) => { crashed = r; });
+  ws.addEventListener("message", (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.method === "Inspector.targetCrashed") crashed();
+    if (msg.id) replies.push(msg);
+  });
+  const within = (ms) => Promise.race([done.then(() => true), sleep(ms).then(() => false)]);
+  ws.send(JSON.stringify({ id: 1, method: "Inspector.enable" }));
+  ws.send(JSON.stringify({ id: 2, method: "Page.navigate", params: { url: "chrome://crash" } }));
+  let method = "chrome://crash";
+  if (!(await within(3000))) {
+    console.log(`  chrome://crash did not crash the tab (replies: ${JSON.stringify(replies)}); using Page.crash`);
+    method = "Page.crash";
+    ws.send(JSON.stringify({ id: 3, method: "Page.crash" }));
+    if (!(await within(5000))) throw new Error("the tab did not crash");
+  }
   ws.close();
+  await sleep(300);
+  return method;
 }
 
 await h.run(async () => {
@@ -64,7 +87,8 @@ await h.run(async () => {
     const stuck = timed(() => cli(owner, ["eval", "new Promise((r) => setTimeout(() => r('late'), 30000))", "--tab", tab], { allowFailure: true }));
     await sleep(800);
     const crashedAt = performance.now();
-    await crash(h.cdpPort, opened.tabId);
+    const how = await crash(h.cdpPort, opened.tabId);
+    console.log(`  crashed via ${how}`);
     const [stuckResult] = await stuck;
     assert.equal(stuckResult.success, false);
     assert.match(stuckResult.error, /tab_crashed/);
