@@ -260,6 +260,10 @@ export interface TabInfo {
   tabId: number | string;
   /** 短标签页 ID（daemon 模式） */
   tab?: string;
+  /** open 返回时页面的 document.readyState（加载完为 "complete"） */
+  readyState?: string;
+  /** wait 等元素时实际等了多少毫秒 */
+  waitedMs?: number;
   /** 所属浏览器 ID */
   browser?: string;
 }
@@ -491,7 +495,7 @@ export interface Response {
   hint?: string;
   /** 失败时可直接执行的修复命令（如 "ma-browser site update"），没有时为 "" */
   action?: string;
-  /** 失败的机器可读类别（如 cdp_disconnected、stale、timeout），见 errors.ts */
+  /** 失败的机器可读类别（如 cdp_disconnected、stale、timeout、outcome_unknown、wait_timeout、screenshot_timeout），见 errors.ts */
   code?: string;
 }
 

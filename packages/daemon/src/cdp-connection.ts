@@ -40,6 +40,58 @@ interface PendingCommand {
 export const cdpCallContext = new AsyncLocalStorage<number>();
 
 /**
+ * A command the caller already got a timeout for. Its later CDP calls fail
+ * instead of reaching the browser, so a timed-out click never runs afterwards.
+ */
+export class CommandCancelledError extends Error {
+  constructor() {
+    super("Command cancelled after its timeout; it was not executed further");
+    this.name = "CommandCancelledError";
+  }
+}
+
+/** One CDP call got no answer within its timeout; it was dropped from `pending`. */
+export class CdpCallTimeoutError extends Error {
+  constructor(readonly method: string, readonly timeoutMs: number) {
+    super(`${method}: CDP command timed out after ${Math.round(timeoutMs / 1000)}s`);
+    this.name = "CdpCallTimeoutError";
+  }
+}
+
+const cancelledOwners = new Set<number>();
+const cancelHooks = new Map<number, Set<() => void>>();
+
+/** Cancel the dispatch running under `owner` (a cdpCallContext token). */
+export function cancelOwner(owner: number): void {
+  cancelledOwners.add(owner);
+  const hooks = cancelHooks.get(owner);
+  cancelHooks.delete(owner);
+  for (const hook of hooks ?? []) hook();
+}
+
+/** Drop bookkeeping once the dispatch under `owner` has settled. */
+export function forgetOwner(owner: number): void {
+  cancelledOwners.delete(owner);
+  cancelHooks.delete(owner);
+}
+
+export function isOwnerCancelled(owner: number | undefined): boolean {
+  return owner !== undefined && cancelledOwners.has(owner);
+}
+
+/** Run `hook` when `owner` is cancelled; returns an unsubscribe function. */
+export function onOwnerCancel(owner: number, hook: () => void): () => void {
+  if (cancelledOwners.has(owner)) {
+    hook();
+    return () => {};
+  }
+  let hooks = cancelHooks.get(owner);
+  if (!hooks) cancelHooks.set(owner, (hooks = new Set()));
+  hooks.add(hook);
+  return () => { hooks.delete(hook); };
+}
+
+/**
  * Hard ceiling for a single CDP call. Not a policy timeout (that is the
  * per-action budget in http-server) — it only guarantees a call the browser
  * never answers is eventually rejected and dropped from `pending`, instead of
@@ -708,11 +760,12 @@ export class CdpConnection {
     targetId: string,
     method: string,
     params: JsonObject = {},
+    timeoutMs?: number,
   ): Promise<T> {
     if (!this.socket) throw new Error("CDP not connected");
     const sessionId =
       this.sessions.get(targetId) ?? (await this.attachAndEnable(targetId));
-    return this.send<T>(method, params, sessionId);
+    return this.send<T>(method, params, sessionId, timeoutMs);
   }
 
   /**
@@ -721,16 +774,26 @@ export class CdpConnection {
    * an answer is rejected on socket close (or the hard timeout) instead of
    * leaving a per-call listener attached for the rest of the session.
    */
-  private send<T>(method: string, params: JsonObject, sessionId?: string): Promise<T> {
+  private send<T>(method: string, params: JsonObject, sessionId?: string, timeoutMs = CDP_COMMAND_HARD_TIMEOUT_MS): Promise<T> {
     const socket = this.socket;
     if (!socket) return Promise.reject(new Error("CDP not connected"));
+    const owner = cdpCallContext.getStore();
+    if (isOwnerCancelled(owner)) return Promise.reject(new CommandCancelledError());
     const id = this.nextId++;
     const payload = JSON.stringify(sessionId ? { id, method, params, sessionId } : { id, method, params });
-    return new Promise<T>((resolve, reject) => {
+    return new Promise<T>((resolveP, rejectP) => {
+      // A cancelled owner stops waiting for the browser: the late answer is dropped.
+      const off = owner === undefined ? () => {} : onOwnerCancel(owner, () => {
+        if (!this.pending.delete(id)) return;
+        clearTimeout(timer);
+        rejectP(new CommandCancelledError());
+      });
+      const resolve = (v: T) => { off(); resolveP(v); };
+      const reject = (e: unknown) => { off(); rejectP(e); };
       const timer = setTimeout(() => {
         if (!this.pending.delete(id)) return;
-        reject(new Error(`${method}: CDP command timed out after ${Math.round(CDP_COMMAND_HARD_TIMEOUT_MS / 1000)}s`));
-      }, CDP_COMMAND_HARD_TIMEOUT_MS);
+        reject(new CdpCallTimeoutError(method, timeoutMs));
+      }, timeoutMs);
       timer.unref?.();
       this.pending.set(id, {
         resolve: resolve as (v: unknown) => void,

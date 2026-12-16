@@ -31,6 +31,7 @@ import {
   updateAdapters,
 } from "./site-runner.js";
 import { invalidateCatalog } from "./site-catalog.js";
+import { CdpCallTimeoutError, CommandCancelledError, cdpCallContext, onOwnerCancel } from "./cdp-connection.js";
 import { createAutoHealer } from "./site-autoheal.js";
 import { validateUploadFiles, type FileInputInfo } from "./file-upload.js";
 import {
@@ -294,6 +295,80 @@ function convertBuildDomTreeResult(
   walk(rootId, 0);
   return { snapshot: lines.join("\n"), refs };
 }
+
+/** `wait @ref` / `wait <selector>`: default timeout and poll interval. */
+const WAIT_ELEMENT_DEFAULT_MS = 10_000;
+const WAIT_POLL_MS = 100;
+/** How long `open` waits for the page to finish loading. */
+const OPEN_LOAD_TIMEOUT_MS = 30_000;
+
+/** Page script: is the element found by `locate` attached, rendered and not hidden? */
+function isShownScript(locate: string): string {
+  return `(() => {
+    const el = ${locate};
+    if (!(el instanceof Element) || !el.isConnected) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    return el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true;
+  })()`;
+}
+
+/** Sleep that ends early (rejecting) when the command running it is cancelled, freeing its tab. */
+function sleep(ms: number): Promise<void> {
+  const owner = cdpCallContext.getStore();
+  return new Promise<void>((resolve, reject) => {
+    let off = () => {};
+    const timer = setTimeout(() => { off(); resolve(); }, ms);
+    if (owner !== undefined) {
+      off = onOwnerCancel(owner, () => { clearTimeout(timer); reject(new CommandCancelledError()); });
+    }
+  });
+}
+
+/** Polling helpers swallow page errors (mid-navigation), never a cancellation. */
+function rethrowCancel<T>(fallback: T): (err: unknown) => T {
+  return (err) => {
+    if (err instanceof CommandCancelledError) throw err;
+    return fallback;
+  };
+}
+
+/**
+ * Wait until the tab's document has finished loading (readyState "complete")
+ * and left the initial about:blank. With `oldDocumentMarker` (a window
+ * property set on the page before navigating), the old document's "complete"
+ * does not count. Returns the final state either way.
+ */
+async function waitForLoad(
+  cdp: BrowserPool,
+  targetId: string,
+  url: string,
+  oldDocumentMarker?: string,
+): Promise<{ readyState: string; url: string; title: string; loaded: boolean }> {
+  const started = Date.now();
+  const wantsBlank = url.startsWith("about:");
+  const stillOld = oldDocumentMarker ? `${JSON.stringify(oldDocumentMarker)} in window` : "false";
+  let last = { readyState: "", url: "", title: "", old: true };
+  for (;;) {
+    last = await cdp.evaluate<typeof last>(
+      targetId,
+      `({ readyState: document.readyState, url: location.href, title: document.title, old: ${stillOld} })`,
+      true,
+    ).catch(rethrowCancel({ ...last, old: true }));
+    const { old, ...state } = last;
+    if (!old && state.readyState === "complete" && (wantsBlank || state.url !== "about:blank")) return { ...state, loaded: true };
+    if (Date.now() - started >= OPEN_LOAD_TIMEOUT_MS) return { ...state, loaded: false };
+    await sleep(WAIT_POLL_MS);
+  }
+}
+
+/** `open` response fields: where the tab ended up and whether it finished loading. */
+function openResult(page: Awaited<ReturnType<typeof waitForLoad>>, requested: string): ExtResponseData {
+  return { url: page.url || requested, title: page.title, readyState: page.readyState };
+}
+
+/** How long a screenshot waits for the browser to produce a frame. */
+const SCREENSHOT_CAPTURE_TIMEOUT_MS = 8_000;
 
 const CLEANUP_HIGHLIGHTS_SCRIPT = `(() => {
   if (window._highlightCleanupFunctions && window._highlightCleanupFunctions.length) {
@@ -1047,19 +1122,26 @@ export async function dispatchRequest(
         const created = await cdp.createTarget(request.url, request.browser ?? target.browserId, session);
         const newTarget = await cdp.ensurePageTarget(created, session);
         const newTab = cdp.tabManager.getTab(newTarget.id);
+        const page = await waitForLoad(cdp, newTarget.id, request.url);
         return ok(request.id, {
-          url: request.url,
+          ...openResult(page, request.url),
           tabId: newTarget.id,
           tab: newTab?.shortId ?? shortId,
           browser: newTarget.browserId,
           seq,
         });
       }
-      await cdp.pageCommand(target.id, "Page.navigate", { url: request.url });
+      const marker = `__maOpen${Date.now()}`;
+      await cdp.evaluate(target.id, `window[${JSON.stringify(marker)}] = true; undefined`, true).catch(rethrowCancel(undefined));
+      const nav = await cdp.pageCommand<{ loaderId?: string; errorText?: string }>(target.id, "Page.navigate", { url: request.url });
       tab.refs = {};
+      if (nav.errorText) {
+        return failWithHint(request.id, `Navigation to ${request.url} failed: ${nav.errorText}`, "页面没能打开，请检查网址和网络后重试。", "");
+      }
+      // A same-document navigation (only the #hash changes) keeps the old window.
+      const page = await waitForLoad(cdp, target.id, request.url, nav.loaderId ? marker : undefined);
       return ok(request.id, {
-        url: request.url,
-        title: target.title,
+        ...openResult(page, request.url),
         tabId: target.id,
         tab: shortId,
         seq,
@@ -1109,11 +1191,33 @@ export async function dispatchRequest(
 
     case "screenshot": {
       await cdp.evaluate(target.id, CLEANUP_HIGHLIGHTS_SCRIPT, true).catch(() => {});
-      const result = await cdp.sessionCommand<{ data: string }>(
-        target.id,
-        "Page.captureScreenshot",
-        { format: "png", fromSurface: true },
-      );
+      // A page that is not on screen (background tab, minimised window, screen
+      // off) renders no frames, and Chrome then holds the capture for 15 s or
+      // forever. Focus emulation makes every page report "visible", so this
+      // cannot be detected up front. In a headless browser nobody sees which
+      // tab is in front, so bring it forward; anywhere else give up after a
+      // deadline instead of wedging the tab.
+      if (await cdp.isHeadlessTarget(target.id)) {
+        await cdp.activateTarget(target.id).catch(rethrowCancel(undefined));
+      }
+      let result: { data: string };
+      try {
+        result = await cdp.sessionCommand<{ data: string }>(
+          target.id,
+          "Page.captureScreenshot",
+          { format: "png", fromSurface: true },
+          SCREENSHOT_CAPTURE_TIMEOUT_MS,
+        );
+      } catch (err) {
+        if (!(err instanceof CdpCallTimeoutError)) throw err;
+        return errorResponse(
+          request.id,
+          "screenshot_timeout",
+          `screenshot_timeout: the browser produced no frame for tab ${shortId} within ${SCREENSHOT_CAPTURE_TIMEOUT_MS / 1000}s`,
+          "浏览器不给后台标签、最小化的窗口或熄灭的屏幕渲染画面，所以截不到图。请把这个标签切到前台、还原窗口或点亮屏幕后重试；要读页面内容可以先用 snapshot。同一标签上的其他命令照常执行。",
+          `ma-browser snapshot --tab ${shortId}`,
+        );
+      }
       const dataDir = path.join(process.env.BB_BROWSER_HOME || path.join(os.homedir(), ".bb-browser"), "screenshots");
       mkdirSync(dataDir, { recursive: true });
       const filename = `${Date.now()}.png`;
@@ -1307,8 +1411,39 @@ export async function dispatchRequest(
     }
 
     case "wait": {
-      await new Promise((resolve) => setTimeout(resolve, request.ms ?? 1000));
-      return ok(request.id, { tab: shortId });
+      if (!request.ref && !request.selector) {
+        await sleep(request.ms ?? 1000);
+        return ok(request.id, { tab: shortId });
+      }
+      const waitRef = request.ref?.replace(/^@/, "");
+      const label = waitRef ? `@${waitRef}` : JSON.stringify(request.selector);
+      let locate: string;
+      if (waitRef) {
+        const known = tab.refs[waitRef];
+        if (!known?.xpath) {
+          return errorResponse(request.id, "stale", `Unknown ref: ${waitRef}`, "这个 ref 不在本标签最近一次 snapshot 里，请先重新 snapshot 再等。", `ma-browser snapshot -i --tab ${shortId}`);
+        }
+        locate = `document.evaluate(${JSON.stringify(known.xpath)}, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue`;
+      } else {
+        locate = `document.querySelector(${JSON.stringify(request.selector)})`;
+      }
+      const timeoutMs = request.ms ?? WAIT_ELEMENT_DEFAULT_MS;
+      const started = Date.now();
+      for (;;) {
+        if (await cdp.evaluate<boolean>(target.id, isShownScript(locate), true).catch(rethrowCancel(false)) === true) {
+          return ok(request.id, { tab: shortId, waitedMs: Date.now() - started });
+        }
+        if (Date.now() - started >= timeoutMs) {
+          return errorResponse(
+            request.id,
+            "wait_timeout",
+            `wait_timeout: ${label} did not appear within ${Math.round(timeoutMs / 1000)}s`,
+            "等待的元素在超时前没有出现（不存在、被隐藏或大小为 0）。请重新 snapshot 看页面现状，或加长等待时间。",
+            `ma-browser snapshot -i --tab ${shortId}`,
+          );
+        }
+        await sleep(WAIT_POLL_MS);
+      }
     }
 
     case "eval": {

@@ -240,6 +240,10 @@ BB_COMMAND_TIMEOUT_MS=90000 ma-browser eval "..."                # floor for eve
 
 A timed-out command returns an error tagged with where it stalled: `[cdp]` (the browser never answered a CDP call, with the method), `[dispatch]` (daemon-side work, e.g. queued behind an earlier stuck command on the same tab), `[queue]` (no free command slot) or `[cdp_connect]` (the browser never connected). If the daemon sends no response at all, the client probes `/status` to tell a stuck command from an unresponsive daemon.
 
+A timed-out command is cancelled: if it was still queued it never runs, and if it was running its remaining browser calls are dropped, so a click that reported a timeout does not happen later. A screenshot gives up after 8 s with `screenshot_timeout` when the browser renders no frame (background tab in a visible browser, minimised window, screen off); headless browsers bring the tab forward first. When the MCP connection to the daemon drops after a command was sent, only read-only commands (snapshot, screenshot, get, …) are resent; others return `outcome_unknown` so the agent checks the page before retrying.
+
+`open` returns once the page has finished loading (`readyState: "complete"`, up to 30 s). `wait @ref` and `wait <css-selector> [timeoutMs]` poll until the element is present and visible and fail with `wait_timeout` otherwise (default 10 s); `wait <ms>` still just sleeps.
+
 `ma-browser status` (and `/status` → `health`) reports `ok` / `degraded` / `stalled` / `disconnected`, with the last command/success time, consecutive timeouts, timed-out commands still running, in-flight commands, pending CDP calls, event-loop lag and a recovery hint. A daemon that "can list tabs but can't screenshot" shows up as `degraded`/`stalled` instead of looking healthy.
 
 ## Architecture

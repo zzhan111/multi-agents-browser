@@ -551,9 +551,9 @@ async function main(): Promise<void> {
       case "wait": {
         const target = parsed.args[0];
         if (!target) {
-          throw usageError("缺少等待目标参数", ["用法：ma-browser wait <ms|@ref>", "示例：ma-browser wait 2000", "      ma-browser wait @5"]);
+          throw usageError("缺少等待目标参数", ["用法：ma-browser wait <ms|@ref|选择器> [超时毫秒]", "示例：ma-browser wait 2000", "      ma-browser wait @5", "      ma-browser wait \"#result\" 15000"]);
         }
-        await waitCommand(target, { json: parsed.flags.json, tabId: globalTabId });
+        await waitCommand(target, { json: parsed.flags.json, tabId: globalTabId, timeoutMs: parsed.args[1] });
         break;
       }
 

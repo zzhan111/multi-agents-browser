@@ -215,7 +215,8 @@ ma-browser screenshot path.png  # 截图到指定路径
 
 ```bash
 ma-browser wait 2000            # 等待 2 秒
-ma-browser wait @5              # 等待元素出现
+ma-browser wait @5              # 等元素出现并可见（默认最多 10 秒，超时报 wait_timeout）
+ma-browser wait "#result" 15000 # 按 CSS 选择器等，超时 15 秒
 ```
 
 ### JavaScript

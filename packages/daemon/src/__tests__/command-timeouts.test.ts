@@ -24,6 +24,9 @@ type Json = Record<string, unknown>;
  * "slow" after 1.2s. A `document.querySelector` resolves to a single-file
  * <input type=file> whose DOM.setFileInputFiles never answers (upload, #32).
  */
+/** Every Runtime.evaluate expression the fake browser received, in order. */
+const evaluated: string[] = [];
+
 function startFakeCdp(): Promise<{ server: Server; port: number; close: () => Promise<void> }> {
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
@@ -44,6 +47,7 @@ function startFakeCdp(): Promise<{ server: Server; port: number; close: () => Pr
             return reply({ sessionId: "S1" });
           case "Runtime.evaluate": {
             const expr = (msg.params as Json).expression;
+            if (typeof expr === "string") evaluated.push(expr);
             if (expr === "hang") return;
             if (typeof expr === "string" && expr.startsWith("document.querySelector(")) {
               return reply({ result: { type: "object", subtype: "node", objectId: "file-input" } });
@@ -148,7 +152,10 @@ describe("command timeouts + health (issue #30)", () => {
     const health = (await call("GET", "/status")).json.health as Json;
     assert.equal(health.state, "degraded");
     assert.equal(health.consecutiveTimeouts, 1);
-    assert.equal(health.orphanedCommands, 1);
+    // The timeout cancelled the command: its hung CDP call was dropped, so
+    // nothing is left running behind the caller's back.
+    assert.equal(health.orphanedCommands, 0);
+    assert.equal((health.cdpPending as Json | undefined)?.count ?? 0, 0);
     assert.equal(((health.timeouts as Json).cdp), 1);
     assert.ok(typeof health.hint === "string" && health.hint.length > 0);
   });
@@ -160,27 +167,24 @@ describe("command timeouts + health (issue #30)", () => {
   });
 
   it("repeated timeouts mark the daemon stalled; a success resets the streak", async () => {
-    // The earlier hung eval still holds the tab's serial queue, so this one
-    // never reaches the browser: a daemon-side (dispatch) timeout that names
-    // the cause.
-    const blocked = await call("POST", "/command", { id: "5", action: "eval", script: "hang", timeoutMs: 1000 });
-    assert.equal((blocked.json.timeout as Json).kind, "dispatch");
-    assert.match(String(blocked.json.error), /queued behind \d+ earlier timed-out command/);
+    // The earlier hung eval was cancelled at its timeout, so it no longer
+    // holds the tab's serial queue: this one reaches the browser itself.
+    const next = await call("POST", "/command", { id: "5", action: "eval", script: "hang", timeoutMs: 1000 });
+    assert.equal((next.json.timeout as Json).kind, "cdp");
+    assert.doesNotMatch(String(next.json.error), /queued behind/);
+    assert.match(String(next.json.error), /will not run afterwards/);
     let health = (await call("GET", "/status")).json.health as Json;
     assert.equal(health.state, "stalled");
     assert.equal(health.consecutiveTimeouts, 3);
-    assert.equal(((health.lastError as Json).timeout as Json).kind, "dispatch");
-    assert.equal((health.cdpPending as Json).count, 1, "the hung CDP call is visible");
-    assert.equal((health.cdpPending as Json).oldestMethod, "Runtime.evaluate");
+    assert.equal(((health.lastError as Json).timeout as Json).kind, "cdp");
 
-    // tab_list skips the per-tab queue, so it still succeeds — the
-    // "can list tabs but can't eval" half-dead state from the issue.
     const list = await call("POST", "/command", { id: "6", action: "tab_list" });
     assert.equal(list.json.success, true);
     health = (await call("GET", "/status")).json.health as Json;
     assert.equal(health.consecutiveTimeouts, 0);
-    // The hung evals are still running in the background → still degraded.
-    assert.equal(health.state, "degraded");
+    // No cancelled command is still running in the background.
+    assert.equal(health.orphanedCommands, 0);
+    assert.equal(health.state, "ok");
   });
 });
 
@@ -228,5 +232,55 @@ describe("upload under the per-action budget (issues #30 + #32)", () => {
     const health = ((await (await fetch(`http://127.0.0.1:${port}/status`)).json()) as Json).health as Json;
     assert.equal(health.consecutiveTimeouts, 1);
     assert.equal((health.timeouts as Json).cdp, 1);
+  });
+});
+
+// Batch 2 item 1: a command that timed out while queued behind another one on
+// the same tab must never reach the browser afterwards.
+describe("a timed-out command is cancelled, not run later", () => {
+  let fake: { server: Server; port: number; close: () => Promise<void> };
+  let cdp: CdpConnection;
+  let http: HttpServer;
+  let port: number;
+
+  before(async () => {
+    fake = await startFakeCdp();
+    cdp = new CdpConnection("127.0.0.1", fake.port, new TabStateManager());
+    await cdp.connect();
+    port = await freePort();
+    http = new HttpServer({ host: "127.0.0.1", port, cdp });
+    await http.start();
+  });
+
+  after(async () => {
+    await http.stop();
+    cdp.disconnect();
+    await fake.close();
+  });
+
+  const send = (session: string, body: Json) => fetch(`http://127.0.0.1:${port}/command`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-BB-Session": session },
+    body: JSON.stringify(body),
+  }).then(async (res) => ({ status: res.status, json: (await res.json()) as Json }));
+
+  it("drops the queued command from the tab queue at its timeout", async () => {
+    // "slow" holds the tab for 1.2 s; the second command gives up after 1 s.
+    const blocker = send("a", { id: "b", action: "eval", script: "slow", timeoutMs: 5000 });
+    await new Promise((r) => setTimeout(r, 50));
+    const queued = await send("b", { id: "q", action: "eval", script: "queued-marker", timeoutMs: 1000 });
+    assert.equal(queued.status, 504);
+    assert.equal((await blocker).json.success, true);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.ok(!evaluated.includes("queued-marker"), "the timed-out command never reached the browser");
+    assert.match(String(queued.json.error), /will not run afterwards/);
+
+    const health = ((await (await fetch(`http://127.0.0.1:${port}/status`)).json()) as Json).health as Json;
+    assert.equal(health.orphanedCommands, 0);
+    assert.deepEqual(health.inflight, []);
+    // The tab is free: the next command runs at once.
+    const t0 = Date.now();
+    assert.equal((await send("b", { id: "n", action: "eval", script: "fast" })).json.success, true);
+    assert.ok(Date.now() - t0 < 1000);
   });
 });

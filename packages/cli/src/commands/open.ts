@@ -29,11 +29,10 @@ export async function openCommand(
   // 确保 Daemon 运行
   await ensureDaemonRunning();
 
-  // 补全 URL 协议
-  let normalizedUrl = url;
-  if (!url.startsWith("http://") && !url.startsWith("https://")) {
-    normalizedUrl = "https://" + url;
-  }
+  // 补全协议，但保留 about:blank、data:、file:、chrome: 等已有协议的地址
+  // （"https://about:blank" 会让 Chrome 卡住）；localhost:3000 这类 host:port 仍补 https://
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(url) && !/^[^/:]+:\d/.test(url);
+  const normalizedUrl = hasScheme ? url : "https://" + url;
 
   // 构造请求
   const request: Request = {
@@ -65,6 +64,9 @@ export async function openCommand(
       console.log(`已打开: ${response.data?.url ?? normalizedUrl}`);
       if (response.data?.title) {
         console.log(`标题: ${response.data.title}`);
+      }
+      if (response.data?.readyState && response.data.readyState !== "complete") {
+        console.log(`注意: 页面还没加载完（readyState: ${response.data.readyState}），内容可能不全，可以先 snapshot 看看`);
       }
       if (response.data?.tabId) {
         console.log(`Tab ID: ${response.data.tabId}`);

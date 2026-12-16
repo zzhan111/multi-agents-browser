@@ -41,7 +41,14 @@ import {
   type ResponseData,
   type WindowModeDriver,
 } from "@ma-browser/shared";
-import { CdpConnection, type CdpTargetInfo } from "./cdp-connection.js";
+import {
+  CdpConnection,
+  CommandCancelledError,
+  cdpCallContext,
+  isOwnerCancelled,
+  onOwnerCancel,
+  type CdpTargetInfo,
+} from "./cdp-connection.js";
 import type { TabStateManager } from "./tab-state.js";
 import type { AgentSession, SessionManager } from "./session-state.js";
 import type { StateStore } from "./state-store.js";
@@ -441,8 +448,18 @@ export class BrowserPool {
     return (await this.connFor(targetId)).attachAndEnable(targetId);
   }
 
-  async sessionCommand<T = unknown>(targetId: string, method: string, params: JsonObject = {}): Promise<T> {
-    return (await this.connFor(targetId)).sessionCommand<T>(targetId, method, params);
+  async sessionCommand<T = unknown>(targetId: string, method: string, params: JsonObject = {}, timeoutMs?: number): Promise<T> {
+    return (await this.connFor(targetId)).sessionCommand<T>(targetId, method, params, timeoutMs);
+  }
+
+  /** True when the tab lives in a headless browser, where no person sees which tab is in front. */
+  async isHeadlessTarget(targetId: string): Promise<boolean> {
+    return this.isNativeHeadless(await this.connFor(targetId));
+  }
+
+  /** Make the tab the visible one in its window (it then renders frames again). */
+  async activateTarget(targetId: string): Promise<void> {
+    await (await this.connFor(targetId)).browserCommand("Target.activateTarget", { targetId });
   }
 
   async pageCommand<T = unknown>(targetId: string, method: string, params: JsonObject = {}): Promise<T> {
@@ -470,8 +487,21 @@ export class BrowserPool {
    */
   runOnTab<T>(targetId: string, fn: () => Promise<T>): Promise<T> {
     const prev = this.tabQueues.get(targetId) ?? Promise.resolve();
-    const result = prev.then(() => fn(), () => fn());
-    const tail = result.then(() => {}, () => {});
+    const turn = prev.then(() => {}, () => {});
+    // A command that times out while still waiting for its turn leaves the
+    // queue at once and never runs; commands behind it still wait for `prev`.
+    const owner = cdpCallContext.getStore();
+    const result = owner === undefined
+      ? turn.then(fn)
+      : new Promise<void>((admit, cancel) => {
+        const off = onOwnerCancel(owner, () => cancel(new CommandCancelledError()));
+        void turn.then(() => {
+          off();
+          if (isOwnerCancelled(owner)) cancel(new CommandCancelledError());
+          else admit();
+        });
+      }).then(fn);
+    const tail = Promise.all([turn, result.catch(() => {})]).then(() => {});
     this.tabQueues.set(targetId, tail);
     tail.then(() => {
       if (this.tabQueues.get(targetId) === tail) {

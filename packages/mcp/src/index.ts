@@ -11,6 +11,7 @@ import {
   wrapUntrusted,
   explainError,
   browserDownRecovery,
+  errorResponse,
 } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, CommandDef, Request, Response, DaemonInfo } from "@ma-browser/shared";
 import { execFile, spawn } from "node:child_process";
@@ -194,11 +195,21 @@ async function sendCommand(request: Request): Promise<Response> {
           error: await describeDaemonTimeout(info, request.action, clientTimeout),
         };
       }
-      // Connection-level failure (refused / network). The cached daemon address
-      // may be stale after a restart — invalidate and re-read once, then retry.
+      // Connection-level failure. The cached daemon address may be stale after
+      // a restart — invalidate and re-read once, then retry. Only retry when
+      // the daemon cannot have run the command: the connection was refused, or
+      // the command has no side effects. A dropped connection after a click
+      // was sent must not click twice.
       if (attempt === 0) {
         cachedDaemonInfo = null;
-        continue;
+        if (connectionRefused(err) || RETRY_SAFE_ACTIONS.has(request.action)) continue;
+        return errorResponse(
+          request.id,
+          "outcome_unknown",
+          `outcome_unknown: the connection to the daemon dropped after "${request.action}" was sent (${errorCode(err)}); it may or may not have run`,
+          "这条命令可能已经执行，也可能没有。为避免重复点击或重复填写，没有自动重发。请先 snapshot 查看页面现状，确认没生效再手动重试。",
+          "browser_snapshot",
+        );
       }
       return {
         id: request.id,
@@ -211,6 +222,26 @@ async function sendCommand(request: Request): Promise<Response> {
   }
   // Loop only falls through after a connection failure on the retry attempt.
   return { id: request.id, success: false, error: "Cannot reach the daemon after re-reading daemon.json." };
+}
+
+/**
+ * Actions without side effects in the page: resending one after a dropped
+ * connection is harmless. Everything else is sent at most once.
+ */
+const RETRY_SAFE_ACTIONS = new Set<string>([
+  "snapshot", "screenshot", "get", "network", "console", "errors",
+  "tab_list", "wait", "cdp_list", "resume",
+  "site_list", "site_search", "site_info",
+]);
+
+function errorCode(err: unknown): string {
+  const cause = (err as { cause?: { code?: string } })?.cause;
+  return cause?.code ?? (err instanceof Error ? err.message : String(err));
+}
+
+/** The daemon refused the connection, so it never saw the request. */
+function connectionRefused(err: unknown): boolean {
+  return errorCode(err) === "ECONNREFUSED";
 }
 
 // ---------------------------------------------------------------------------
@@ -539,11 +570,13 @@ const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
   },
 
   wait: (_cmd) => async (args) => {
-    const ms = args.ms ?? (args as Record<string, unknown>).time ?? 1000;
+    // Element waits (ref/selector) take ms as their timeout; the daemon defaults it.
+    const forElement = args.ref !== undefined || args.selector !== undefined;
+    const ms = args.ms ?? (args as Record<string, unknown>).time ?? (forElement ? undefined : 1000);
     const { tab, ...rest } = args;
     const request: Record<string, unknown> = {
       action: "wait",
-      waitType: "time",
+      waitType: forElement ? "element" : "time",
       ...rest,
       ms,
     };
@@ -552,7 +585,7 @@ const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
     if (tab !== undefined) request.tabId = tab;
     const resp = await runCommand(request as Omit<Request, "id"> & Record<string, unknown>);
     if (!resp.success) return responseError(resp);
-    return textResult(resp.data || `Waited ${ms}ms`);
+    return textResult(resp.data || (forElement ? "Element appeared" : `Waited ${ms}ms`));
   },
 
   network: (cmd) => async (args) => {

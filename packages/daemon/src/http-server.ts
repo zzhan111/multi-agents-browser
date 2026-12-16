@@ -26,7 +26,7 @@ import {
   type CommandTimeoutKind,
 } from "@ma-browser/shared";
 import { BrowserPool, dispatchCdpRequest } from "./browser-pool.js";
-import { CdpConnection, cdpCallContext } from "./cdp-connection.js";
+import { CdpConnection, cancelOwner, cdpCallContext, forgetOwner, isOwnerCancelled } from "./cdp-connection.js";
 import { CommandHealth, recoveryHint } from "./command-health.js";
 import type { CommandHistory } from "./command-history.js";
 import { CommandScheduler, SchedulerTimeoutError } from "./command-scheduler.js";
@@ -312,6 +312,9 @@ export class HttpServer {
       const startedAt = Date.now();
       const remaining = () => Math.max(0, budgetMs - (Date.now() - startedAt));
       const token = this.health.start(action, session.id);
+      // A caller that hung up (killed CLI, aborted MCP call) gets no answer,
+      // so its command must not run behind its back either.
+      res.once("close", () => { if (!res.writableFinished) cancelOwner(token); });
       const timeoutInfo = (kind: CommandTimeoutKind, extra: Partial<CommandTimeoutInfo> = {}): CommandTimeoutInfo => ({
         kind,
         action,
@@ -372,6 +375,13 @@ export class HttpServer {
         return;
       }
 
+      if (isOwnerCancelled(token)) {
+        // The caller hung up while the command waited for a slot: never start it.
+        release();
+        forgetOwner(token);
+        this.health.finish(token, false, "caller disconnected before the command started");
+        return;
+      }
       const finish = this.history?.record(action, request, session.id);
       const dispatchCtx: DispatchContext = {
         bindingStore: this.bindingStore ?? undefined,
@@ -387,7 +397,7 @@ export class HttpServer {
       dispatch.then(
         (r) => this.health.finish(token, r.success !== false, r.error),
         (e) => this.health.finish(token, false, e instanceof Error ? e.message : String(e)),
-      );
+      ).finally(() => forgetOwner(token));
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<"timeout">((resolveTimeout) => {
         timer = setTimeout(() => resolveTimeout("timeout"), remaining());
@@ -404,6 +414,9 @@ export class HttpServer {
             return;
           }
           const pending = this.cdp.pendingStats(Date.now(), token);
+          // The caller is told it timed out, so the command must not run
+          // afterwards: drop it from the tab queue or stop its next CDP call.
+          cancelOwner(token);
           const info = pending.count > 0
             ? timeoutInfo("cdp", { cdpMethod: pending.oldestMethod, cdpPendingMs: pending.oldestAgeMs })
             : timeoutInfo("dispatch");
@@ -446,6 +459,7 @@ export class HttpServer {
   private timeoutMessage(info: CommandTimeoutInfo, detail: string): string {
     return (
       `Command "${info.action}" timed out after ${Math.round(info.budgetMs / 1000)}s [${info.kind}]: ${detail}. ` +
+      "It was cancelled and will not run afterwards. " +
       recoveryHint("degraded", info.kind) +
       ` Raise the budget with ${actionTimeoutEnvName(info.action)} if the command is just slow.`
     );

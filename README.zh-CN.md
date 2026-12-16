@@ -240,6 +240,10 @@ BB_COMMAND_TIMEOUT_MS=90000 ma-browser eval "..."                # 所有 action
 
 超时错误会标明卡在哪里：`[cdp]`（浏览器没有响应某个 CDP 调用，附方法名）、`[dispatch]`（daemon 侧逻辑未完成，例如排在同一 tab 上一个卡住的命令后面）、`[queue]`（没有空闲命令槽）、`[cdp_connect]`（浏览器始终未连上）。如果 daemon 完全没有响应，客户端会探测 `/status`，区分“命令卡住”和“daemon 无响应/重启中”。
 
+超时的命令会被取消：还在排队的不再执行，正在执行的不再向浏览器发后续调用，所以报了超时的点击不会事后发生。浏览器不渲染画面时（可见浏览器的后台标签、最小化窗口、熄屏），截图 8 秒后报 `screenshot_timeout`；无头浏览器会先把标签切到前台。MCP 和 daemon 的连接在命令发出后断开时，只重发只读命令（snapshot、screenshot、get 等），其他命令返回 `outcome_unknown`，由 agent 先查看页面再决定是否重试。
+
+`open` 等页面加载完（`readyState: "complete"`，最多 30 秒）才返回。`wait @ref` 和 `wait <CSS 选择器> [超时毫秒]` 会一直检查到元素出现且可见，超时报 `wait_timeout`（默认 10 秒）；`wait <毫秒>` 仍只是等待。
+
 `ma-browser status`（以及 `/status` → `health`）报告 `ok` / `degraded` / `stalled` / `disconnected`，并给出最近命令/成功时间、连续超时数、超时后仍在运行的命令、进行中的命令、等待中的 CDP 调用、事件循环延迟和恢复建议。“能列 tab 但截不了图”的半死状态会显示为 `degraded`/`stalled`，不再看起来正常。
 
 ## 架构

@@ -1,8 +1,9 @@
 /**
  * wait 命令 - 等待指定时间或元素出现
  * 用法：
- *   ma-browser wait <ms>   等待指定毫秒数
- *   ma-browser wait @<ref> 等待元素出现（最多 10 秒）
+ *   ma-browser wait <ms>                    等待指定毫秒数
+ *   ma-browser wait @<ref> [timeoutMs]      等 snapshot 里的元素出现并可见（默认最多 10 秒）
+ *   ma-browser wait <css选择器> [timeoutMs] 等匹配选择器的元素出现并可见
  */
 
 import { generateId, type Request, type Response } from "@ma-browser/shared";
@@ -12,6 +13,8 @@ import { ensureDaemonRunning } from "../daemon-manager.js";
 export interface WaitOptions {
   json?: boolean;
   tabId?: string | number;
+  /** 等元素时的超时毫秒数 */
+  timeoutMs?: string;
 }
 
 /**
@@ -19,13 +22,6 @@ export interface WaitOptions {
  */
 function isTimeWait(target: string): boolean {
   return /^\d+$/.test(target);
-}
-
-/**
- * 解析 ref 参数，支持 "@5" 或 "5" 格式
- */
-function parseRef(ref: string): string {
-  return ref.startsWith("@") ? ref.slice(1) : ref;
 }
 
 export async function waitCommand(
@@ -52,13 +48,20 @@ export async function waitCommand(
       tabId: options.tabId,
     };
   } else {
-    // 等待元素模式
-    const ref = parseRef(target);
+    // 等待元素模式：@ref 或 CSS 选择器
+    let timeoutMs: number | undefined;
+    if (options.timeoutMs !== undefined) {
+      timeoutMs = Number(options.timeoutMs);
+      if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+        throw new Error(`无效的超时毫秒数: ${options.timeoutMs}`);
+      }
+    }
     request = {
       id: generateId(),
       action: "wait",
       waitType: "element",
-      ref,
+      ...(target.startsWith("@") ? { ref: target.slice(1) } : { selector: target }),
+      ms: timeoutMs,
       tabId: options.tabId,
     };
   }
@@ -74,7 +77,7 @@ export async function waitCommand(
       if (isTimeWait(target)) {
         console.log(`已等待 ${target}ms`);
       } else {
-        console.log(`元素 @${parseRef(target)} 已出现`);
+        console.log(`元素 ${target} 已出现`);
       }
     } else {
       console.error(`错误: ${response.error}`);

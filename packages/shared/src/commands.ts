@@ -252,10 +252,12 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "wait",
     action: "wait",
-    description: "Wait for a specified number of milliseconds",
+    description: "Wait until an element (ref from snapshot, or CSS selector) is present and visible, or for a number of milliseconds. Fails with wait_timeout if the element does not appear in time",
     category: "system",
     args: z.object({
-      ms: z.number().default(1000).describe("Time to wait in milliseconds"),
+      ref: z.string().optional().describe("Element ref from snapshot to wait for (e.g. \"5\")"),
+      selector: z.string().optional().describe("CSS selector to wait for, for elements not in the last snapshot"),
+      ms: z.number().optional().describe("With ref/selector: timeout in ms (default 10000). Without: time to wait in ms (default 1000)"),
       tab: z.string().optional().describe("Tab short ID"),
     }),
   },
