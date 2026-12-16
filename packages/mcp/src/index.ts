@@ -204,7 +204,7 @@ async function sendCommand(request: Request): Promise<Response> {
         id: request.id,
         success: false,
         error: MA_BROWSER_CONNECT_ONLY
-          ? `Cannot reach the daemon at ${daemonBaseUrl(info)}. It may be down or restarting. The tray owns the daemon (connect-only mode) — check the tray and retry; do not spawn one here.`
+          ? `Cannot reach the daemon at ${daemonBaseUrl(info)}. It may be down or restarting. Its owner starts it (connect-only mode${process.platform === "win32" ? ": check the tray" : ""}); retry, and do not spawn one here.`
           : `Cannot reach the daemon at ${daemonBaseUrl(info)}. It may be down or restarting; retry in a few seconds.`,
       };
     }

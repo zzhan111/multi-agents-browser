@@ -270,25 +270,6 @@ export const COMMANDS: CommandDef[] = [
       tab: z.string().optional().describe("Tab short ID"),
     }),
   },
-  {
-    name: "frame",
-    action: "frame",
-    description: "Switch context to an iframe by CSS selector",
-    category: "system",
-    args: z.object({
-      selector: z.string().describe("CSS selector for the iframe element"),
-      tab: z.string().optional().describe("Tab short ID"),
-    }),
-  },
-  {
-    name: "frame_main",
-    action: "frame_main",
-    description: "Switch context back to the main frame",
-    category: "system",
-    args: z.object({
-      tab: z.string().optional().describe("Tab short ID"),
-    }),
-  },
 
   // ---------------------------------------------------------------------------
   // Browsers (CDP endpoints)

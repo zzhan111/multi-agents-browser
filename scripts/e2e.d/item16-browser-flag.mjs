@@ -35,6 +35,13 @@ export default async function (ctx) {
       // --browser followed directly by another option is not taken as an ID.
       const noValue = JSON.parse((await cliText(ctx, "item16", ["tab", "list", "--browser", "--json"])).stdout);
       assert.equal(noValue.success, true, JSON.stringify(noValue));
+      // site run still takes `--browser <id>` (only generate/heal use it as a switch).
+      const routed = await cli("item16", ["site", "run", "e2e/whoami", "x", "--browser", "99999"], { allowFailure: true });
+      assert.equal(routed.success, false, "the id was routed, not dropped");
+      assert.match(routed.error, /Browser not attached: 99999/);
+      await cli("item16", ["open", `${ctx.origin}/form`]); // the adapter runs in a tab of its origin
+      await ctx.sleep(300);
+      assert.equal((await cli("item16", ["site", "run", "e2e/whoami", "x", "--browser", String(ctx.CDP_PORT)])).data.tag, "x");
     } finally {
       site.close();
     }

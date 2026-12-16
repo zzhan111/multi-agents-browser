@@ -672,7 +672,7 @@ async function getAttributeValue(
     "Runtime.callFunctionOn",
     {
       objectId: result.object.objectId,
-      functionDeclaration: `function() { if (${JSON.stringify(attribute)} === 'url') return this.href || this.src || location.href; if (${JSON.stringify(attribute)} === 'title') return document.title; return this.getAttribute(${JSON.stringify(attribute)}) || ''; }`,
+      functionDeclaration: `function() { if (${JSON.stringify(attribute)} === 'url') return this.href || this.src || location.href; if (${JSON.stringify(attribute)} === 'title') return document.title; if (${JSON.stringify(attribute)} === 'html') return this.outerHTML || ''; if (${JSON.stringify(attribute)} === 'value' && 'value' in this) return String(this.value ?? ''); return this.getAttribute(${JSON.stringify(attribute)}) || ''; }`,
       returnByValue: true,
     },
   );
@@ -919,6 +919,8 @@ export async function dispatchRequest(
 ): Promise<Response> {
   const bindingStore = ctx?.bindingStore;
   const scratchpadManager = ctx?.scratchpadManager;
+  // Snapshots write refs as @12; accept them as written.
+  if (typeof request.ref === "string" && request.ref.startsWith("@")) request.ref = request.ref.slice(1);
   // Scope enforcement — fast-fail before any CDP work.
   if (session?.scope === "read-only") {
     if (!READ_ONLY_ALLOWED.has(request.action)) {
@@ -1351,7 +1353,7 @@ export async function dispatchRequest(
         selected = targets[request.index ?? 0];
       }
 
-      if (!selected) return fail(request.id, "Tab not found");
+      if (!selected) return fail(request.id, `Tab not found: ${request.tabId ?? `#${request.index ?? 0}`}`);
       if (session) session.currentTargetId = selected.id;
       await cdp.attachAndEnable(selected.id);
       // Bring the tab (and its window) to the front, as a user switching tabs would see it.
@@ -1375,7 +1377,7 @@ export async function dispatchRequest(
         selected = targets[request.index ?? 0];
       }
 
-      if (!selected) return fail(request.id, "Tab not found");
+      if (!selected) return fail(request.id, `Tab not found: ${request.tabId ?? `#${request.index ?? 0}`}`);
       const closedTab = cdp.tabManager.getTab(selected.id);
       const closedShort = closedTab?.shortId;
       await cdp.closeTarget(selected.id);
@@ -1428,56 +1430,16 @@ export async function dispatchRequest(
     // -----------------------------------------------------------------------
     // Frame navigation
     // -----------------------------------------------------------------------
-    case "frame": {
-      if (!request.selector) return fail(request.id, "Missing selector parameter");
-      const seq = tab.recordAction();
-      const document = await cdp.pageCommand<{ root: { nodeId: number } }>(
-        target.id,
-        "DOM.getDocument",
-        {},
+    case "frame":
+    case "frame_main":
+      // Switching frames never reached snapshot, eval or click; say so instead of reporting a switch.
+      return errorResponse(
+        request.id,
+        "unsupported",
+        `${request.action} is not supported: commands always run in the main frame`,
+        "ma-browser 不能切换 iframe 上下文。snapshot 已经包含同源 iframe 里的元素，直接用它们的 ref 操作。",
+        "ma-browser snapshot -i",
       );
-      const node = await cdp.pageCommand<{ nodeId: number }>(
-        target.id,
-        "DOM.querySelector",
-        { nodeId: document.root.nodeId, selector: request.selector },
-      );
-      if (!node.nodeId) return fail(request.id, `iframe not found: ${request.selector}`);
-      const described = await cdp.pageCommand<{
-        node: { frameId?: string; nodeName?: string; attributes?: string[] };
-      }>(target.id, "DOM.describeNode", { nodeId: node.nodeId });
-      const frameId = described.node.frameId;
-      const nodeName = String(described.node.nodeName ?? "").toLowerCase();
-      if (!frameId) return fail(request.id, `Cannot get iframe frameId: ${request.selector}`);
-      if (nodeName && nodeName !== "iframe" && nodeName !== "frame") {
-        return fail(request.id, `Element is not an iframe: ${nodeName}`);
-      }
-      tab.activeFrameId = frameId;
-      const attributes = described.node.attributes ?? [];
-      const attrMap: Record<string, string> = {};
-      for (let i = 0; i < attributes.length; i += 2) {
-        attrMap[String(attributes[i])] = String(attributes[i + 1] ?? "");
-      }
-      return ok(request.id, {
-        frameInfo: {
-          selector: request.selector,
-          name: attrMap.name ?? "",
-          url: attrMap.src ?? "",
-          frameId,
-        },
-        tab: shortId,
-        seq,
-      });
-    }
-
-    case "frame_main": {
-      const seq = tab.recordAction();
-      tab.activeFrameId = null;
-      return ok(request.id, {
-        frameInfo: { frameId: 0 },
-        tab: shortId,
-        seq,
-      });
-    }
 
     // -----------------------------------------------------------------------
     // Dialog

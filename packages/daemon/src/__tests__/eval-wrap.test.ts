@@ -22,5 +22,6 @@ test("recovery hints name the Windows tray only on Windows", () => {
     assert.doesNotMatch(recoveryHint("degraded", kind, 0, "linux"), /Windows|tray/i);
   }
   assert.doesNotMatch(recoveryHint("disconnected", undefined, 0, "linux"), /Windows|tray/i);
+  assert.doesNotMatch(recoveryHint("stalled", undefined, 60_000, "linux"), /Windows|tray/i, "event-loop hint too");
   assert.match(recoveryHint("disconnected", undefined, 0, "win32"), /tray/);
 });

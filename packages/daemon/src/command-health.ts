@@ -215,7 +215,7 @@ export function recoveryHint(
     return `Browser/CDP is not connected (the browser closed or crashed). ${restartBrowser[0].toUpperCase()}${restartBrowser.slice(1)}, then \`ma-browser tab list\`.`;
   }
   if (eventLoopLagMs >= LAG_STALLED_MS) {
-    return "The daemon event loop is blocked. Restart it: `ma-browser daemon shutdown` (the tray or the next CLI call starts a fresh one).";
+    return `The daemon event loop is blocked. Restart it: \`ma-browser daemon shutdown\` (${platform === "win32" ? "the tray or " : ""}the next CLI call starts a fresh one).`;
   }
   switch (lastKind) {
     case "cdp":

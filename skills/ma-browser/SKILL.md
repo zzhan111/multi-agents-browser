@@ -228,8 +228,7 @@ ma-browser eval "window.scrollTo(0, 1000)"    # 滚动到指定位置
 ### Frame 切换
 
 ```bash
-ma-browser frame "#iframe-id"   # 切换到 iframe
-ma-browser frame main           # 返回主 frame
+# 不支持切换 iframe：snapshot 已包含同源 iframe 里的元素，直接用它们的 ref
 ```
 
 ### 对话框处理

@@ -1,0 +1,93 @@
+# Review round 1 reproductions, after the fix (Chrome 159, isolated profile)
+tabs: 7247 8124 77d3
+标签页列表（共 4 个，当前 #3）：
+  [0] 7247 @39222 http://127.0.0.1:39555/first.html - Page /first
+  [1] 4f2e @39222 about:blank - about:blank
+  [2] 8124 @39222 http://127.0.0.1:39555/blank.html - blank
+* [3] 77d3 @39222 http://127.0.0.1:39555/second.html - Page /second
+== tab select <id>
+已切换到标签页 8124: blank
+  URL: http://127.0.0.1:39555/blank.html
+exit 0
+== tab 0a1b
+错误: Tab not found: 0a1b
+提示：找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。
+下一步：ma-browser tab list
+exit 1
+== tab close 1f2e
+错误: Tab not found: 1f2e
+提示：找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。
+下一步：ma-browser tab list
+exit 1
+标签页列表（共 4 个，当前 #2）：
+  [0] 7247 @39222 http://127.0.0.1:39555/first.html - Page /first
+  [1] 4f2e @39222 about:blank - about:blank
+* [2] 8124 @39222 http://127.0.0.1:39555/blank.html - blank
+  [3] 77d3 @39222 http://127.0.0.1:39555/second.html - Page /second
+== tab 427f --json
+{
+  "success": false,
+  "error": "Tab not found: 427f",
+  "hint": "找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。",
+  "action": "ma-browser tab list",
+  "code": "tab_not_found"
+}
+
+== click --json
+{"success":false,"error":"缺少 ref 参数","hint":"用法：ma-browser click <ref>\n示例：ma-browser click @5","action":"ma-browser --help","code":"bad_request"}
+exit 1
+== not-a-command --json
+{"success":false,"error":"未知命令 \"not-a-command\"","hint":"运行 ma-browser --help 查看可用命令","action":"ma-browser --help","code":"bad_request"}
+exit 1
+== console --tab zzzz
+错误：Tab not found: zzzz
+提示：找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。
+下一步：ma-browser tab list
+exit 1
+== --browser 99999 site run --json
+{"id":"f2b0cc20-2278-4b35-a6ca-414e2ed289af","success":false,"error":"Browser not attached: 99999. Attached: 39222. Try: ma-browser cdp attach 99999","hint":"找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。","action":"ma-browser tab list","code":"tab_not_found"}
+
+{"id":"3a25064b-1f78-4d70-96ca-dc5ffef9435a","success":false,"error":"Browser not attached: 99999. Attached: 39222. Try: ma-browser cdp attach 99999","hint":"找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。","action":"ma-browser tab list","code":"tab_not_found"}
+exit 1
+
+# MCP: @N refs, get value/html, frame
+snapshot: OK  @0 textbox "init"
+@1 button "Inner"
+
+click @1: OK  {
+  "tab": "725b",
+  "seq": 6,
+  "role": "button",
+  "name": "Inner"
+}
+fill @0: OK  {
+  "value": "live",
+  "tab": "725b",
+  "seq": 7,
+  "role": "textbox",
+  "name": "init"
+}
+get value 0: OK  live
+
+get html 0: OK  <input id="v" value="init">
+
+frame: ERR MCP error -32602: Tool browser_frame not found
+eval title after frame: OK  Page /first
+
+snapshot after frame: OK  - body "Inner Frame Inner"
+  - @0 textbox "init"
+  - iframe "Inner Frame Inner"
+    - html "Inner Frame Inner"
+      - head "Inner Frame"
+        - title "Inner Frame"
+          - text "Inner Frame"
+ 
+tools has frame: false
+
+# MCP connect-only with the daemon down (Linux)
+{
+  "error": "Cannot reach the daemon at http://127.0.0.1:39824. It may be down or restarting. Its owner starts it (connect-only mode); retry, and do not spawn one here.",
+  "hint": "连不上 ma-browser daemon（没有启动或正在重启）。运行下面的命令启动并查看状态。",
+  "action": "ma-browser status",
+  "code": "daemon_unreachable"
+}

@@ -57,12 +57,13 @@ function parseTabSubcommand(args: string[], rawArgv?: string[]): {
     return { action: "tab_new", url: args[1] };
   }
 
-  // tab select --id <tabId>
+  // tab select <tabId|index> | --id <tabId>
   if (first === "select") {
-    if (tabId !== undefined) {
-      return { action: "tab_select", tabId };
+    const target = tabId ?? args[1];
+    if (target !== undefined) {
+      return { action: "tab_select", tabId: target };
     }
-    throw new Error("tab select 需要 --id 参数，用法：ma-browser tab select --id <tabId>");
+    throw new Error("tab select 需要标签页 ID，用法：ma-browser tab select <tabId>");
   }
 
   // tab close [n | --id <tabId>]
@@ -70,13 +71,10 @@ function parseTabSubcommand(args: string[], rawArgv?: string[]): {
     if (tabId !== undefined) {
       return { action: "tab_close", tabId };
     }
-    const indexArg = args[1];
-    if (indexArg !== undefined) {
-      const index = parseInt(indexArg, 10);
-      if (isNaN(index) || index < 0) {
-        throw new Error(`无效的标签页索引: ${indexArg}`);
-      }
-      return { action: "tab_close", index };
+    // Short IDs are hex (0a1b, 427f): never parseInt them. The daemon matches a
+    // short ID first and treats only a plain 1-3 digit number as an index.
+    if (args[1] !== undefined) {
+      return { action: "tab_close", tabId: args[1] };
     }
     return { action: "tab_close" };
   }
@@ -97,13 +95,8 @@ function parseTabSubcommand(args: string[], rawArgv?: string[]): {
     return { action: "tab_release", tabId };
   }
 
-  // tab <n> - 切换到第 n 个标签页
-  const index = parseInt(first, 10);
-  if (!isNaN(index) && index >= 0) {
-    return { action: "tab_select", index };
-  }
-
-  throw new Error(`未知的 tab 子命令: ${first}`);
+  // tab <n|tabId> - 切换到第 n 个或指定 ID 的标签页
+  return { action: "tab_select", tabId: first };
 }
 
 /**

@@ -43,6 +43,7 @@ import {
   type Response,
   type SiteAdapter,
   type TabInfo,
+  explainError,
 } from "@ma-browser/shared";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -78,7 +79,7 @@ interface SiteRecommendation {
 }
 
 function exitJsonError(error: string, extra: Record<string, unknown> = {}): never {
-  console.log(JSON.stringify({ success: false, error, ...extra }, null, 2));
+  console.log(JSON.stringify({ success: false, ...extra, ...explainError(error, extra) }, null, 2));
   process.exit(1);
 }
 
@@ -525,16 +526,16 @@ async function siteRun(
 
   if (!response.success) {
     const error = response.error || "site run failed";
-    const isAuthError = /401|403|unauthorized|forbidden|not.?logged|login.?required|sign.?in|auth/i.test(error);
-    const hint = site.domain
-      ? `Open https://${site.domain} in the ma-browser Chrome and make sure you are logged in, then retry.`
+    // A login problem gets the login advice; anything else keeps the daemon's hint and action.
+    const isAuthError = /401|403|unauthorized|forbidden|not.?logged|login.?required|sign.?in|\bauth/i.test(error);
+    const login = isAuthError && site.domain
+      ? { hint: `Open https://${site.domain} in the ma-browser Chrome and make sure you are logged in, then retry.`, action: `ma-browser open https://${site.domain}` }
       : undefined;
-    const action = isAuthError && site.domain ? `ma-browser open https://${site.domain}` : undefined;
     if (options.json) {
-      console.log(JSON.stringify({ id: request.id, success: false, error, hint, action }));
+      console.log(JSON.stringify({ id: request.id, success: false, ...explainError(error, login ?? response) }));
     } else {
       console.error(`[error] site ${name}: ${error}`);
-      if (hint) console.error(`  Hint: ${hint}`);
+      if (login) console.error(`  Hint: ${login.hint}\n  下一步：${login.action}`);
     }
     process.exit(1);
   }

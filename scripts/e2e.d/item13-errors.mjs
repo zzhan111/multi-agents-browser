@@ -31,6 +31,24 @@ export default async function (ctx) {
     const text = await cliText(ctx, "item13", ["eval", "1", "--tab", "zzzz"]);
     assert.match(text.stderr, /提示：/);
     assert.match(text.stderr, /下一步：ma-browser tab list/);
+    // Commands that throw (network, console, errors, trace) print one set of hints, not two.
+    for (const args of [["console"], ["errors"], ["network", "requests"], ["trace", "status"], ["network", "route", "*x*"]]) {
+      const r = await cliText(ctx, "item13", [...args, "--tab", args[1] === "route" ? tab : "zzzz"]);
+      assert.equal((r.stderr.match(/提示：/g) ?? []).length, 1, `${args.join(" ")}: ${r.stderr}`);
+      assert.equal((r.stderr.match(/下一步：/g) ?? []).length, 1, `${args.join(" ")}: ${r.stderr}`);
+    }
+    // Usage mistakes and unknown commands answer in JSON under --json.
+    for (const args of [["click"], ["open"], ["not-a-command"]]) {
+      const r = await cliText(ctx, "item13", [...args, "--json"]);
+      assert.notEqual(r.code, 0);
+      const json = JSON.parse(r.stdout);
+      assert.ok(hasShape(json) && json.success === false, `${args[0]} --json: ${r.stdout}`);
+    }
+    // site run keeps the daemon's hint and action instead of a generic login hint.
+    const site = await cli("item13", ["--browser", "99999", "site", "run", "e2e/whoami", "x"], { allowFailure: true });
+    assert.ok(hasShape(site), JSON.stringify(site));
+    assert.match(site.error, /Browser not attached: 99999/);
+    assert.doesNotMatch(site.hint, /logged in/);
     const mcp = await mcpClient(ctx, "item13-mcp");
     try {
       const r = await mcp.call("browser_snapshot", { tab: "zzzz" });

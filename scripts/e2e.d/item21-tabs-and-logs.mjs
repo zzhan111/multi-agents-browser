@@ -23,6 +23,23 @@ export default async function (ctx) {
     const digits = await cli("item21", ["open", ctx.origin + "/form", "--tab", "427f"], { allowFailure: true });
     assert.equal(digits.success, false);
     assert.match(digits.error, /427f/, "the error names the full ID, not 427");
+
+    // Positional short IDs: select works without --id; hex IDs that start with
+    // digits never fall back to an index (0a1b was tab 0, 1f2e closed tab 1).
+    const other = (await cli("item21", ["open", ctx.origin + "/form#other"])).data.tab;
+    await ctx.sleep(300);
+    const pos = await cliText(ctx, "item21", ["tab", "select", tab]);
+    assert.equal(pos.code, 0, pos.stderr);
+    assert.match(pos.stdout, new RegExp(`已切换到标签页 ${tab}:`));
+    const tabsBefore = (await cli("item21", ["tab", "list"])).data.tabs.map((t) => t.tab).sort();
+    for (const args of [["tab", "0a1b"], ["tab", "select", "0a1b"], ["tab", "close", "1f2e"], ["tab", "427f"]]) {
+      const r = await cli("item21", args, { allowFailure: true });
+      assert.equal(r.success, false, `${args.join(" ")} must not match an index`);
+      assert.match(r.error, new RegExp(args.at(-1)), "the error names the full ID");
+    }
+    assert.deepEqual((await cli("item21", ["tab", "list"])).data.tabs.map((t) => t.tab).sort(), tabsBefore, "no tab was closed");
+    await cli("item21", ["tab", "close", other]);
+    assert.ok(!(await cli("item21", ["tab", "list"])).data.tabs.some((t) => t.tab === other), "tab close <short ID> closes that tab");
     await cli("item21", ["tab", "close", "--id", tab]);
   });
 

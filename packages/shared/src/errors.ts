@@ -50,7 +50,9 @@ const RULES: Array<{ test: RegExp; code: string; hint: string; action: string }>
   {
     test: /Cannot reach the daemon|No daemon\.json|daemon is unresponsive|ECONNREFUSED|socket hang up/i,
     code: "daemon_unreachable",
-    hint: "连不上 ma-browser daemon（没有启动、正在重启，或被托盘接管）。运行下面的命令启动并查看状态。",
+    hint: process.platform === "win32"
+      ? "连不上 ma-browser daemon（没有启动、正在重启，或由托盘管理）。运行下面的命令启动并查看状态。"
+      : "连不上 ma-browser daemon（没有启动或正在重启）。运行下面的命令启动并查看状态。",
     action: "ma-browser status",
   },
   {
@@ -66,7 +68,13 @@ const RULES: Array<{ test: RegExp; code: string; hint: string; action: string }>
     action: "ma-browser snapshot -i",
   },
   {
-    test: /Tab not found|No page target|Unknown tab|Browser not attached/i,
+    test: /Browser not attached/i,
+    code: "browser_not_attached",
+    hint: "daemon 没有接入这个浏览器（ID 写错，或还没 attach）。先列出可用的浏览器，用列表里的 ID，需要时先 attach。",
+    action: "ma-browser cdp list",
+  },
+  {
+    test: /Tab not found|No page target|Unknown tab/i,
     code: "tab_not_found",
     hint: "找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。",
     action: "ma-browser tab list",

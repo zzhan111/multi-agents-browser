@@ -29,6 +29,24 @@ export default async function (ctx) {
         assert.deepEqual(state.data.result, [1, "via-value"], "selector fill and click happened exactly once");
         assert.equal((await mcp.call("browser_fill", { selector: "#name", text: "via-text", tab })).isError, false);
         assert.equal((await cli("item14", ["eval", "document.getElementById('name').value", "--tab", tab])).data.result, "via-text");
+        // Refs as the compact snapshot writes them (@N) work in every tool.
+        const snap = (await mcp.call("browser_snapshot", { tab })).text;
+        const at = (re) => snap.match(re)?.[1];
+        const input = at(/(@\d+) textbox/);
+        const button = at(/(@\d+) button "Go"/);
+        assert.ok(input && button, snap);
+        assert.equal((await mcp.call("browser_fill", { ref: input, value: "live", tab })).isError, false);
+        assert.equal((await mcp.call("browser_click", { ref: button, tab })).isError, false);
+        assert.equal((await cli("item14", ["eval", "window.clicks", "--tab", tab])).data.result, 2, "@ref click landed once");
+        // get reads live state: the typed value, and real HTML.
+        assert.match((await mcp.call("browser_get", { attribute: "value", ref: input, tab })).text, /\nlive\n/);
+        assert.match((await mcp.call("browser_get", { attribute: "html", ref: button, tab })).text, /<button id="go"/);
+        assert.match((await mcp.call("browser_get", { attribute: "text", ref: button, tab })).text, /\nGo\n/);
+        // Frame switching never reached snapshot/eval/click: no tool, and the CLI says so.
+        assert.ok(!names.includes("browser_frame") && !names.includes("browser_frame_main"));
+        const frame = await cli("item14", ["frame", "iframe", "--tab", tab], { allowFailure: true });
+        assert.equal(frame.success, false);
+        assert.equal(frame.code, "unsupported");
         const miss = await mcp.call("browser_click", { selector: "#nope", tab });
         assert.equal(miss.isError, true);
         assert.equal(JSON.parse(miss.text).code, "not_found");
