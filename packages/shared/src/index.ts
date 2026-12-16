@@ -175,3 +175,5 @@ export {
   readNewsManifest,
   runAdapterSource,
 } from "./news-generator.js";
+
+export { UNTRUSTED_NOTICE, wrapUntrusted } from "./untrusted.js";

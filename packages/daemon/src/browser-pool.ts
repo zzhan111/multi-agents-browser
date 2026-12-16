@@ -428,6 +428,8 @@ export class BrowserPool {
     const conn = this.browserForNewTab(browser, session);
     const created = await conn.browserCommand<{ targetId: string }>("Target.createTarget", { url, background: true });
     await conn.attachAndEnable(created.targetId);
+    const tab = this.tabManager.getTab(created.targetId);
+    if (tab && session) tab.openedBy = session.id;
     return created.targetId;
   }
 

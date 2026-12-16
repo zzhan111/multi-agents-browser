@@ -1,7 +1,7 @@
 /**
  * screenshot 命令 - 截取当前页面
  * 用法：
- *   ma-browser screenshot              # 保存到临时目录
+ *   ma-browser screenshot              # 保存到 ~/.bb-browser/screenshots
  *   ma-browser screenshot ./page.png   # 保存到指定路径
  *   ma-browser screenshot --json       # 返回 { path, base64 }
  */
@@ -24,7 +24,8 @@ export interface ScreenshotOptions {
 function getDefaultPath(): string {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const filename = `bb-screenshot-${timestamp}.png`;
-  return path.join(os.tmpdir(), filename);
+  const browserHome = process.env.BB_BROWSER_HOME || path.join(os.homedir(), ".bb-browser");
+  return path.join(browserHome, "screenshots", filename);
 }
 
 /**
@@ -77,7 +78,6 @@ export async function screenshotCommand(
       console.log(JSON.stringify({
         success: true,
         path: filePath,
-        pinixPath: response.data.path,
       }, null, 2));
     } else {
       console.log(`截图已保存: ${filePath}`);

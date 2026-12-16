@@ -40,7 +40,7 @@ ma-browser flips this: **instead of forcing websites to provide machine interfac
 |---|---|---|---|
 | Browser | Headless, isolated | No browser | Your real Chrome |
 | Login state | None, must re-login | Cookie extraction | Already there |
-| Anti-bot | Detected easily | Cat-and-mouse | Invisible — it IS the user |
+| Anti-bot | Detected easily | Cat-and-mouse | Runs as you, with your real session |
 | Complex auth | Can't replicate | Reverse engineer | Page handles it itself |
 
 ## Quick Start
@@ -48,8 +48,13 @@ ma-browser flips this: **instead of forcing websites to provide machine interfac
 ### Install
 
 ```bash
-npm install -g ma-browser
+git clone https://github.com/zzhan111/multi-agents-browser
+cd multi-agents-browser
+pnpm install && pnpm build
+npm link            # puts ma-browser and ma-browser-mcp on your PATH from this checkout
 ```
+
+The `ma-browser` name on npm is a reserved placeholder for this repository and contains no code; install from source as above.
 
 ### Use
 
@@ -91,8 +96,8 @@ Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'ma
 {
   "mcpServers": {
     "ma-browser": {
-      "command": "npx",
-      "args": ["-y", "ma-browser", "--mcp"]
+      "command": "node",
+      "args": ["/path/to/multi-agents-browser/dist/mcp.js"]
     }
   }
 }
@@ -216,7 +221,12 @@ The daemon binds to `127.0.0.1:19824` by default. You can customize the host wit
 
 ```bash
 ma-browser daemon --host 127.0.0.1    # IPv4 only (fix macOS IPv6 issues)
-ma-browser daemon --host 0.0.0.0      # listen on all interfaces (for Tailscale / ZeroTier remote access)
+```
+
+Keep the daemon on loopback. Binding any other address prints a warning: the daemon speaks plain HTTP, and anyone who reaches the port and obtains the token controls your logged-in browser. To use it from another machine, tunnel over SSH instead:
+
+```bash
+ssh -L 19824:127.0.0.1:19824 <host>
 ```
 
 ### Command timeouts and health

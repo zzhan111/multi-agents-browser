@@ -3,7 +3,7 @@
  * 用法：ma-browser snapshot [-i|--interactive] [-c|--compact] [-d|--depth N] [-s|--selector SEL] [--highlight]
  */
 
-import { generateId, type Request, type Response } from "@ma-browser/shared";
+import { generateId, wrapUntrusted, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
@@ -48,13 +48,10 @@ export async function snapshotCommand(
     console.log(JSON.stringify(response, null, 2));
   } else {
     if (response.success) {
-      console.log(`标题: ${response.data?.title ?? "(无标题)"}`);
-      console.log(`URL: ${response.data?.url ?? "(未知)"}`);
-      // 输出 snapshot 文本
-      if (response.data?.snapshotData?.snapshot) {
-        console.log("");
-        console.log(response.data.snapshotData.snapshot);
-      }
+      // Title and URL are page-controlled too, so they go inside the wrapper.
+      const lines = [`标题: ${response.data?.title ?? "(无标题)"}`, `URL: ${response.data?.url ?? "(未知)"}`];
+      if (response.data?.snapshotData?.snapshot) lines.push("", response.data.snapshotData.snapshot);
+      console.log(wrapUntrusted(lines.join("\n")));
     } else {
       console.error(`错误: ${response.error}`);
       process.exit(1);

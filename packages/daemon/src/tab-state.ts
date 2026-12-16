@@ -78,6 +78,9 @@ export class TabState {
   /** Trace recording flag. */
   traceRecording = false;
 
+  /** Session ID that opened this tab through ma-browser (undefined = opened elsewhere). */
+  openedBy?: string;
+
   /** Session ID that holds the lease on this tab (undefined = unclaimed). */
   leaseOwner?: string;
   /** "exclusive" blocks other sessions; "shared" allows concurrent access. */

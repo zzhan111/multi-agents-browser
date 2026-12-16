@@ -40,7 +40,7 @@ ma-browser 翻转了这个逻辑：**不是让网站适配机器，而是让机�
 |---|---|---|---|
 | 浏览器 | 无头、隔离环境 | 没有浏览器 | 你的真实 Chrome |
 | 登录态 | 没有，要重新登录 | 偷 Cookie | 已经在了 |
-| 反爬检测 | 容易被识别 | 猫鼠游戏 | 无法检测 — 它就是用户 |
+| 反爬检测 | 容易被识别 | 猫鼠游戏 | 以你的身份、用你的真实会话运行 |
 | 复杂鉴权 | 无法复制 | 需要逆向 | 页面自己处理 |
 
 ## 快速开始
@@ -48,8 +48,13 @@ ma-browser 翻转了这个逻辑：**不是让网站适配机器，而是让机�
 ### 安装
 
 ```bash
-npm install -g ma-browser
+git clone https://github.com/zzhan111/multi-agents-browser
+cd multi-agents-browser
+pnpm install && pnpm build
+npm link            # 把本仓库的 ma-browser 和 ma-browser-mcp 放到 PATH
 ```
+
+npm 上的 `ma-browser` 是本仓库的保留名，不含代码；请按上面的方式从源码安装。
 
 ### 使用
 
@@ -91,8 +96,8 @@ Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'ma
 {
   "mcpServers": {
     "ma-browser": {
-      "command": "npx",
-      "args": ["-y", "ma-browser", "--mcp"]
+      "command": "node",
+      "args": ["/path/to/multi-agents-browser/dist/mcp.js"]
     }
   }
 }
@@ -216,7 +221,12 @@ Daemon 默认绑定 `127.0.0.1:19824`，可通过 `--host` 自定义监听地址
 
 ```bash
 ma-browser daemon --host 127.0.0.1    # 仅 IPv4（解决 macOS IPv6 问题）
-ma-browser daemon --host 0.0.0.0      # 监听所有网卡（用于 Tailscale / ZeroTier 跨机器访问）
+```
+
+请让 daemon 只监听回环地址。绑定其他地址启动时会打印警告：daemon 走明文 HTTP，任何能访问该端口并拿到 token 的人都能控制你已登录的浏览器。需要跨机器使用时，改用 SSH 隧道：
+
+```bash
+ssh -L 19824:127.0.0.1:19824 <host>
 ```
 
 ### 命令超时与健康状态

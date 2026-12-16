@@ -22,6 +22,7 @@ import {
   discoverCdpEndpoints,
   envCdpAddresses,
   inspectCdp,
+  isLoopbackHost,
   resolveCdpEndpoint,
   windowsStealth,
   type CdpAddress,
@@ -380,10 +381,9 @@ async function main(): Promise<void> {
   });
   writeTokenFile(options.token);
 
-  // Emit a machine-readable READY line on stdout so the tray supervisor
-  // (packages/tray-app/src-tauri/src/daemon_spawner.rs) can pick up the
-  // resolved ports and token. The prefix is fixed by `READY_PREFIX`; the
-  // payload is `ReadyInfo` in the Rust side (camelCase).
+  // Emit a machine-readable READY line on stdout so a supervisor can pick up
+  // the resolved ports. The token is never written here (stdout often ends up
+  // in a log file); supervisors read it from daemon.json (mode 0600).
   //
   // NOTE: write directly to stdout — NOT console.log — because
   // installLogInterceptor() rewrites console.log to prepend "[Daemon] ",
@@ -392,14 +392,20 @@ async function main(): Promise<void> {
     `BB_DAEMON_READY ${JSON.stringify({
       daemonPort: options.port,
       cdpPort: options.cdpPort,
-      token: options.token,
     })}\n`,
   );
 
   console.error(
     `[Daemon] HTTP server listening on http://${options.host}:${options.port}`,
   );
-  console.error(`[Daemon] Auth token: ${options.token}`);
+  console.error(`[Daemon] Auth token: ${options.token.slice(0, 4)}… (full token in daemon.json)`);
+  if (!isLoopbackHost(options.host)) {
+    console.error(
+      `[Daemon] WARNING: listening on non-loopback address ${options.host}. Anyone who can reach this port ` +
+        "and obtains the token controls your logged-in browser, over plain HTTP. Prefer --host 127.0.0.1 " +
+        "with an SSH tunnel (ssh -L 19824:127.0.0.1:19824 <host>).",
+    );
+  }
 
   // ----- Phase 2: connect to CDP in the background, retrying until ready -----
   //

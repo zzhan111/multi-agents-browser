@@ -232,6 +232,37 @@ try {
     const net = await cli("agent-a", ["network", "requests", "whoami", "--with-body", "--tab", tabA]);
     const hit = net.data.networkRequests.find((r) => r.url.endsWith("/whoami"));
     assert.match(hit.responseBody, /sid=agent-ok/);
+    assert.ok(!JSON.stringify([hit.requestHeaders, hit.responseHeaders]).includes("agent-ok"), "cookie headers are redacted");
+  });
+
+  await check("network: --with-body is refused on another session's tab", async () => {
+    const other = await cli("agent-b", ["network", "requests", "whoami", "--with-body", "--tab", tabA], { allowFailure: true });
+    assert.equal(other.success, false);
+    assert.match(other.error, /only allowed on tabs this session opened or claimed/);
+    // Dropping --with-body must not reveal the bodies agent-a already fetched.
+    const plain = await cli("agent-b", ["network", "requests", "whoami", "--tab", tabA]);
+    assert.ok(plain.data.networkRequests.length > 0);
+    assert.ok(!JSON.stringify(plain).includes("agent-ok"), "no cached body leaks to another session");
+    assert.ok(plain.data.networkRequests.every((r) => !("responseBody" in r) && !("requestBody" in r)));
+  });
+
+  await check("security: a web page cannot fetch the daemon (no token, no commands)", async () => {
+    // eval runs in the page, so these are real cross-origin fetches from a web page.
+    const probe = `Promise.all([
+      fetch("http://127.0.0.1:${HTTP_PORT}/ping").then((r) => r.status + " " + r.headers.get("access-control-allow-origin"), (e) => "blocked: " + e),
+      fetch("http://127.0.0.1:${HTTP_PORT}/command", { method: "POST", headers: { "content-type": "application/json" }, body: '{"id":"x","action":"tab_list"}' }).then((r) => r.text(), (e) => "blocked: " + e),
+    ])`;
+    const [ping, command] = (await cli("agent-a", ["eval", probe, "--tab", tabA])).data.result;
+    assert.match(ping, /^blocked/, `GET /ping from a page must fail, got ${ping}`);
+    assert.match(command, /^blocked/, `POST /command from a page must fail, got ${command}`);
+    const { token } = JSON.parse(readFileSync(join(home, "daemon.json"), "utf8"));
+    assert.ok(!readFileSync(join(home, "logs", "daemon.log"), "utf8").includes(token), "daemon.log never holds the full token");
+  });
+
+  await check("screenshot: saved under BB_BROWSER_HOME", async () => {
+    const shot = await cli("agent-a", ["screenshot", "--tab", tabA]);
+    assert.ok(shot.path.startsWith(join(home, "screenshots")), shot.path);
+    assert.ok(existsSync(shot.path));
   });
 
   await check("upload: ref/selector/label targets, events, custom widgets, readable errors", async () => {

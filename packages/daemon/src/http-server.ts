@@ -12,8 +12,9 @@
  */
 
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
-import { openSync, writeSync, mkdirSync, statSync, renameSync, unlinkSync } from "node:fs";
+import { chmodSync, openSync, writeSync, mkdirSync, statSync, renameSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
+import { isIP } from "node:net";
 import type { Request } from "@ma-browser/shared";
 import {
   DAEMON_PORT,
@@ -36,6 +37,9 @@ import type { ScratchpadManager } from "./scratchpad-manager.js";
 import { dispatchRequest, type DispatchContext } from "./command-dispatch.js";
 
 /** Parse a positive integer env var, falling back to `fallback` if unset/invalid. */
+/** Largest accepted request body. */
+export const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined) return fallback;
@@ -165,28 +169,20 @@ export class HttpServer {
   // ---------------------------------------------------------------------------
 
   private handleRequest(req: IncomingMessage, res: ServerResponse): void {
-    // CORS
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-BB-Session, X-BB-Session-Label, X-BB-Session-Scope");
-
-    if (req.method === "OPTIONS") {
-      res.writeHead(204);
-      res.end();
+    // Browsers send Origin on every cross-origin fetch; the CLI, MCP server and
+    // tray never do. Rejecting it stops any web page from driving the daemon.
+    // The Host check stops DNS rebinding (a rebound hostname is never an IP
+    // literal or localhost). No CORS headers are ever sent.
+    if (req.headers.origin !== undefined || !isAllowedHost(req.headers.host)) {
+      this.sendJson(res, 403, { error: "Forbidden: browser-origin requests are not accepted" });
       return;
     }
 
     const url = req.url ?? "/";
 
-    // /ping 不需要认证（前端连接检测用）。
-    // 只对 loopback 调用方回显 token：daemon 现在绑定 0.0.0.0 以便 WSL 访问，
-    // 若对 LAN 回显 token 等于把浏览器控制权拱手让人。本机（控制面板 vite-dev
-    // 回退路径）仍能拿到 token；WSL / 远程 client 从 daemon.json 取 token。
+    // Liveness only. Clients read the token from daemon.json (mode 0600).
     if (req.method === "GET" && url === "/ping") {
-      this.sendJson(res, 200, {
-        pong: true,
-        token: isLoopback(req) ? this.token : null,
-      });
+      this.sendJson(res, 200, { pong: true });
       return;
     }
 
@@ -234,7 +230,8 @@ export class HttpServer {
 
   private async handleCommand(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
-      const body = await this.readBody(req);
+      const body = await this.readBody(req, res);
+      if (body === null) return;
       const request = JSON.parse(body) as Request;
 
       // resume is pure-state — no CDP needed; handle before the CDP wait
@@ -554,7 +551,9 @@ export class HttpServer {
     const agentId = url.split("/")[3] ?? "";
     let body: Record<string, unknown>;
     try {
-      body = JSON.parse(await this.readBody(req)) as Record<string, unknown>;
+      const raw = await this.readBody(req, res);
+      if (raw === null) return;
+      body = JSON.parse(raw) as Record<string, unknown>;
     } catch {
       this.sendJson(res, 400, { error: "Invalid JSON" });
       return;
@@ -650,11 +649,27 @@ export class HttpServer {
   // Utility
   // ---------------------------------------------------------------------------
 
-  private readBody(req: IncomingMessage): Promise<string> {
+  /** Read the body, or answer 413 and return null when it exceeds MAX_BODY_BYTES. */
+  private readBody(req: IncomingMessage, res: ServerResponse): Promise<string | null> {
     return new Promise((resolve, reject) => {
+      const tooLarge = () => {
+        // Drain the rest so the 413 reaches the client instead of a reset.
+        req.removeAllListeners("data");
+        req.resume();
+        this.sendJson(res, 413, { error: "Request body too large", limit: MAX_BODY_BYTES });
+        resolve(null);
+      };
+      if (Number(req.headers["content-length"]) > MAX_BODY_BYTES) return tooLarge();
       const chunks: Buffer[] = [];
-      req.on("data", (chunk: Buffer) => chunks.push(chunk));
-      req.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
+      let total = 0;
+      req.on("data", (chunk: Buffer) => {
+        total += chunk.length;
+        if (total > MAX_BODY_BYTES) return tooLarge();
+        chunks.push(chunk);
+      });
+      req.on("end", () => {
+        if (total <= MAX_BODY_BYTES) resolve(Buffer.concat(chunks).toString("utf-8"));
+      });
       req.on("error", reject);
     });
   }
@@ -738,18 +753,14 @@ const METHOD_TO_LEVEL: Record<string, LogEntry["level"]> = {
 };
 
 /**
- * True if the request originates from the local loopback interface. Used to
- * decide whether /ping may echo the auth token: the daemon binds 0.0.0.0 (so
- * WSL2 agents can reach it via the Windows host IP), and we must not hand the
- * token to non-local callers on the LAN.
+ * Host header check against DNS rebinding: only IP literals (the WSL client
+ * dials the Windows host IP) and localhost. A rebinding attack always uses a
+ * hostname it controls, so it never passes.
  */
-export function isLoopback(req: IncomingMessage): boolean {
-  const addr = req.socket?.remoteAddress ?? "";
-  return (
-    addr === "127.0.0.1" ||
-    addr === "::1" ||
-    addr === "::ffff:127.0.0.1"
-  );
+export function isAllowedHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const host = hostHeader.startsWith("[") ? hostHeader.slice(0, hostHeader.indexOf("]") + 1) : hostHeader.replace(/:\d+$/, "");
+  return host === "localhost" || isIP(host.replace(/^\[|\]$/g, "")) !== 0;
 }
 
 /** Rotate logFilePath if it exceeds maxSize bytes, keeping up to `keep` archives. */
@@ -780,7 +791,8 @@ export function installLogInterceptor(logFilePath?: string): void {
     try {
       mkdirSync(dirname(logFilePath), { recursive: true });
       rotateLog(logFilePath, 10 * 1024 * 1024, 3);
-      fileSink = openSync(logFilePath, "a");
+      fileSink = openSync(logFilePath, "a", 0o600);
+      try { chmodSync(logFilePath, 0o600); } catch {}
       writeSync(
         fileSink,
         `\n===== ma-browser daemon started ${new Date().toISOString()} (pid ${process.pid}) =====\n`,

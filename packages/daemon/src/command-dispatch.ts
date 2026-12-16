@@ -38,6 +38,7 @@ import {
   createTabProbe,
   matchTabBase,
   matchTabOrigin,
+  UNTRUSTED_NOTICE,
   type SiteAdapter,
 } from "@ma-browser/shared";
 
@@ -109,6 +110,16 @@ function fail(id: string, error: unknown): Response {
 }
 
 /** Failure carrying a recovery hint and a runnable fix, so clients can show more than an error string. */
+/** Credential headers never leave the daemon in network output. */
+const SECRET_HEADERS = new Set(["cookie", "set-cookie", "authorization", "proxy-authorization"]);
+
+function redactHeaders(headers: Record<string, string> | undefined): Record<string, string> | undefined {
+  if (!headers) return headers;
+  return Object.fromEntries(
+    Object.entries(headers).map(([k, v]) => [k, SECRET_HEADERS.has(k.toLowerCase()) ? "[redacted]" : v]),
+  );
+}
+
 function failWithHint(id: string, error: string, hint: string, action: string): Response {
   const message = [`${error}.`, hint, action ? `Run: ${action}` : ""].filter(Boolean).join(" ");
   return { id, success: false, error: message, hint, action };
@@ -866,7 +877,13 @@ export async function dispatchRequest(
     }
   } else if (session?.scope === "no-eval") {
     if (isEvalLike(request)) {
-      return fail(request.id, `Action '${request.action}' requires eval permission (session scope: no-eval)`);
+      return failWithHint(
+        request.id,
+        `Action '${request.action}' requires eval permission (session scope: no-eval)`,
+        "该会话不能执行页面 JavaScript（eval、site run、trace start），MCP 会话默认如此。" +
+          "需要时请用户在 MCP server 的环境变量里设置 BB_SESSION_SCOPE=full，然后重启 MCP server。",
+        "",
+      );
     }
   }
 
@@ -1030,6 +1047,7 @@ export async function dispatchRequest(
       const snapshotData = await buildSnapshot(cdp, target.id, tab, request);
       const recentActivity = scratchpadManager?.getRecent(tab.bbTabId) ?? undefined;
       return ok(request.id, {
+        untrusted: UNTRUSTED_NOTICE,
         title: target.title,
         url: target.url,
         snapshotData,
@@ -1045,12 +1063,12 @@ export async function dispatchRequest(
         "Page.captureScreenshot",
         { format: "png", fromSurface: true },
       );
-      const dataDir = path.join(process.env.PINIX_HOME || path.join(os.homedir(), ".pinix"), "data", "browser", "screenshots");
+      const dataDir = path.join(process.env.BB_BROWSER_HOME || path.join(os.homedir(), ".bb-browser"), "screenshots");
       mkdirSync(dataDir, { recursive: true });
       const filename = `${Date.now()}.png`;
       writeFileSync(path.join(dataDir, filename), Buffer.from(result.data, "base64"));
       const data: Record<string, unknown> = {
-        path: `pinix://browser/screenshots/${filename}`,
+        path: path.join(dataDir, filename),
         tab: shortId,
       };
       if (request.includeBase64) {
@@ -1181,12 +1199,14 @@ export async function dispatchRequest(
       if (!request.attribute) return fail(request.id, "Missing attribute parameter");
       if (request.attribute === "url" && !request.ref) {
         return ok(request.id, {
+          untrusted: UNTRUSTED_NOTICE,
           value: await cdp.evaluate<string>(target.id, "location.href", true),
           tab: shortId,
         });
       }
       if (request.attribute === "title" && !request.ref) {
         return ok(request.id, {
+          untrusted: UNTRUSTED_NOTICE,
           value: await cdp.evaluate<string>(target.id, "document.title", true),
           tab: shortId,
         });
@@ -1198,7 +1218,7 @@ export async function dispatchRequest(
         await parseRef(cdp, target.id, tab, request.ref),
         request.attribute,
       );
-      return ok(request.id, { value, tab: shortId });
+      return ok(request.id, { untrusted: UNTRUSTED_NOTICE, value, tab: shortId });
     }
 
     case "press": {
@@ -1245,6 +1265,7 @@ export async function dispatchRequest(
       const seq = tab.recordAction();
       const result = await cdp.evaluate<unknown>(target.id, request.script, true);
       return ok(request.id, {
+        untrusted: UNTRUSTED_NOTICE,
         result,
         tab: shortId,
         seq,
@@ -1420,6 +1441,18 @@ export async function dispatchRequest(
       const subCommand = request.networkCommand ?? "requests";
       switch (subCommand) {
         case "requests": {
+          // Request and response bodies can carry another agent's or the
+          // user's private data (login forms, API responses). Only the session
+          // that opened or claimed the tab sees them, and only with --with-body.
+          const ownTab = !!session && (tab.openedBy === session.id || tab.leaseOwner === session.id);
+          if (request.withBody && !ownTab) {
+            return failWithHint(
+              request.id,
+              `--with-body is only allowed on tabs this session opened or claimed; tab ${shortId} is not one of them`,
+              "请求体和响应体只对打开或认领该标签的会话可见。请在自己的标签里打开页面（ma-browser open <url>）再抓包。",
+              "",
+            );
+          }
           const queryResult = tab.getNetworkRequests({
             since: request.since,
             filter: request.filter,
@@ -1428,8 +1461,18 @@ export async function dispatchRequest(
             limit: request.limit,
           });
 
-          const items = queryResult.items;
-          // Fetch response bodies if requested
+          // Work on copies: fetched bodies must never land in the shared tab
+          // buffer, where a later query by another session could read them.
+          const items = queryResult.items.map((item) => {
+            const {
+              requestBody, requestBodyTruncated, responseBody, responseBodyBase64, responseBodyTruncated, bodyError,
+              ...meta
+            } = item;
+            const out = { ...meta, requestHeaders: redactHeaders(item.requestHeaders), responseHeaders: redactHeaders(item.responseHeaders) };
+            return request.withBody
+              ? { ...out, requestBody, requestBodyTruncated, responseBody, responseBodyBase64, responseBodyTruncated, bodyError }
+              : out;
+          });
           if (request.withBody) {
             await Promise.all(
               items.map(async (item) => {

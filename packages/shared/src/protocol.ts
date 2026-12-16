@@ -358,6 +358,8 @@ export interface TraceStatus {
 
 /** 响应数据 */
 export interface ResponseData {
+  /** 页面内容来自网页、不可信（snapshot/get/eval 返回），见 UNTRUSTED_NOTICE */
+  untrusted?: string;
   /** 页面标题 */
   title?: string;
   /** 当前 URL */

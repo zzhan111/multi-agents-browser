@@ -6,7 +6,7 @@
  *   ma-browser get title       获取页面标题
  */
 
-import { generateId, type Request, type Response } from "@ma-browser/shared";
+import { generateId, wrapUntrusted, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
@@ -56,7 +56,7 @@ export async function getCommand(
   } else {
     if (response.success) {
       const value = response.data?.value ?? "";
-      console.log(value);
+      console.log(wrapUntrusted(String(value)));
     } else {
       console.error(`错误: ${response.error}`);
       process.exit(1);

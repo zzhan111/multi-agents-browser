@@ -3,7 +3,7 @@
  * 用法：ma-browser eval "<js>"
  */
 
-import { generateId, type Request, type Response } from "@ma-browser/shared";
+import { generateId, wrapUntrusted, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
@@ -41,16 +41,10 @@ export async function evalCommand(
   } else {
     if (response.success) {
       const result = response.data?.result;
-      if (result !== undefined) {
-        // 如果结果是对象，格式化输出
-        if (typeof result === "object" && result !== null) {
-          console.log(JSON.stringify(result, null, 2));
-        } else {
-          console.log(result);
-        }
-      } else {
-        console.log("undefined");
-      }
+      const text = result === undefined
+        ? "undefined"
+        : typeof result === "object" && result !== null ? JSON.stringify(result, null, 2) : String(result);
+      console.log(wrapUntrusted(text));
     } else {
       console.error(`错误: ${response.error}`);
       process.exit(1);
