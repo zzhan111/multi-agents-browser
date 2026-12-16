@@ -34,7 +34,7 @@ export async function startHarness({ daemonEnv = {} } = {}) {
     for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); return proc; } catch { await sleep(100); } }
     throw new Error("Chromium did not expose CDP");
   }
-  const stopped = (child) => new Promise((r) => { if (child.exitCode !== null) r(); else { child.once("exit", r); child.kill(); } });
+  const stopped = (child) => new Promise((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else { child.once("exit", r); child.kill(); } });
 
   async function status() {
     const { token } = JSON.parse(readFileSync(join(home, "daemon.json"), "utf8"));

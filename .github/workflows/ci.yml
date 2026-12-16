@@ -41,6 +41,9 @@ jobs:
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      # Ubuntu 24.04 blocks unprivileged user namespaces, which Chrome's sandbox needs;
+      # allow them instead of running Chrome with --no-sandbox.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: browser-actions/setup-chrome@v1
         id: chrome
         with:

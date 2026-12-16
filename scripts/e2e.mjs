@@ -88,12 +88,13 @@ async function startDaemon() {
   try { log = readFileSync(join(home, "logs", "daemon.log"), "utf8").split("\n").slice(-6).join(" | "); } catch { /* no log yet */ }
   throw new Error(`daemon did not become ready (exit ${daemon.exitCode}): ${log}`);
 }
-const stopped = (child) => new Promise((r) => { if (child.exitCode !== null) r(); else { child.once("exit", r); child.kill(); } });
+// A child killed by a signal (e.g. a Chrome that aborts on start) has exitCode null but signalCode set.
+const stopped = (child) => new Promise((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else { child.once("exit", r); child.kill(); } });
 // Close Chromium the way a user does, so it flushes cookies and releases the profile lock.
 async function closeBrowser(proc = chrome, port = CDP_PORT) {
   // Bind this instance: a late fallback kill must not hit the browser started next.
   const old = proc;
-  const exited = new Promise((r) => (old.exitCode !== null ? r() : old.once("exit", r)));
+  const exited = new Promise((r) => (old.exitCode !== null || old.signalCode !== null ? r() : old.once("exit", r)));
   const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const ws = new WebSocket(webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener("open", r, { once: true }));
