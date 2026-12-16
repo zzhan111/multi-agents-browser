@@ -53,6 +53,8 @@ export interface SnapshotRefs {
   refs: Record<string, RefInfo>;
   /** Remote JS array holding the snapshot's elements by ref number; it dies with the document. */
   elementsObjectId?: string;
+  /** Each ref's backendNodeId: outlives the CDP session, so a re-attach finds the very same node. */
+  backendIds?: Record<string, number>;
   /** Main-frame loaderId when the snapshot was taken; a new document has a new one. */
   loaderId?: string;
 }

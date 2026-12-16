@@ -20,7 +20,7 @@ import type {
   TraceStatus,
 } from "@ma-browser/shared";
 import { HintedError, type BrowserPool, type PoolTarget } from "./browser-pool.js";
-import type { TabState } from "./tab-state.js";
+import type { SnapshotRefs, TabState } from "./tab-state.js";
 import type { AgentSession } from "./session-state.js";
 import type { BindingStore } from "./binding-store.js";
 import type { ScratchpadManager } from "./scratchpad-manager.js";
@@ -432,7 +432,18 @@ async function buildSnapshot(
     maxDepth: request.maxDepth,
     selector: request.selector,
   });
-  tab.refs.set(refKey, { refs: snapshot.refs || {}, elementsObjectId, loaderId: await mainLoaderId(cdp, targetId) });
+  const entry: SnapshotRefs = { refs: snapshot.refs || {}, elementsObjectId, loaderId: await mainLoaderId(cdp, targetId) };
+  tab.refs.set(refKey, entry);
+  // Node IDs only matter after a re-attach; on a large page reading them takes
+  // seconds, so fill them in after the snapshot returns, outside its command
+  // (cancellation, timeout accounting). Until then a re-attach reports stale_ref.
+  if (elementsObjectId) {
+    cdpCallContext.exit(() => {
+      const current = () => tab.refs.get(refKey) === entry;
+      void backendIdsOf(cdp, targetId, elementsObjectId, Object.keys(entry.refs), current)
+        .then((ids) => { if (ids) entry.backendIds = ids; }, () => {});
+    });
+  }
   return limitSnapshot(snapshot, request.maxChars);
 }
 
@@ -460,6 +471,43 @@ async function mainLoaderId(cdp: BrowserPool, targetId: string): Promise<string 
   return tree?.frameTree.frame.loaderId;
 }
 
+/**
+ * backendNodeId of each element in the snapshot's remote array, by ref number.
+ * The elements are read through a copy in a throwaway object group, so one
+ * releaseObjectGroup frees them all instead of one release per element.
+ */
+async function backendIdsOf(
+  cdp: BrowserPool,
+  targetId: string,
+  elementsObjectId: string,
+  refs: string[],
+  current: () => boolean,
+): Promise<Record<string, number> | undefined> {
+  const objectGroup = `ma-backend-ids-${Date.now()}`;
+  try {
+    const copy = await cdp.sessionCommand<{ result: { objectId?: string } }>(targetId, "Runtime.callFunctionOn", {
+      objectId: elementsObjectId, functionDeclaration: "function() { return this.slice(); }", objectGroup,
+    });
+    const props = await cdp.sessionCommand<{ result: Array<{ name: string; value?: { objectId?: string } }> }>(
+      targetId, "Runtime.getProperties", { objectId: copy.result.objectId, ownProperties: true },
+    );
+    const wanted = new Set(refs);
+    const items = props.result.filter((p) => wanted.has(p.name) && p.value?.objectId);
+    const ids: Record<string, number> = {};
+    // In chunks, giving up once a newer snapshot has replaced this one.
+    for (let i = 0; i < items.length; i += 200) {
+      if (!current()) return undefined;
+      await Promise.all(items.slice(i, i + 200).map(async (p) => {
+        const described = await cdp.sessionCommand<{ node: { backendNodeId: number } }>(targetId, "DOM.describeNode", { objectId: p.value!.objectId! });
+        ids[p.name] = described.node.backendNodeId;
+      }));
+    }
+    return ids;
+  } finally {
+    await cdp.sessionCommand(targetId, "Runtime.releaseObjectGroup", { objectGroup }).catch(() => {});
+  }
+}
+
 function staleRefError(ref: string, tab: TabState): HintedError {
   return new HintedError(
     "stale_ref",
@@ -474,8 +522,9 @@ function staleRefError(ref: string, tab: TabState): HintedError {
  * exact element its last snapshot saw, never another session's. The snapshot
  * holds its elements as a remote array; when the CDP session that owns that
  * array is gone (browser detached and attached again) but the document is the
- * same, the element is found again by its XPath and must keep its tag. A new
- * document, or (with requireConnected) a removed element, is stale_ref.
+ * same, the very same node is resolved again from its backendNodeId (a moved
+ * node is still found; nothing is guessed by position). A new document, a node
+ * that no longer resolves, or (with requireConnected) a removed element is stale_ref.
  */
 async function refElement(cdp: BrowserPool, targetId: string, tab: TabState, refKey: string, ref: string, requireConnected: boolean): Promise<string> {
   const snap = tab.refs.get(refKey);
@@ -504,12 +553,11 @@ async function refElement(cdp: BrowserPool, targetId: string, tab: TabState, ref
       gone = true;
     }
   }
-  if (gone && info.xpath && snap.loaderId && snap.loaderId === await mainLoaderId(cdp, targetId)) {
-    const found = await cdp.sessionCommand<{ result: { objectId?: string } }>(targetId, "Runtime.evaluate", {
-      expression: `(() => { const el = document.evaluate(${JSON.stringify(info.xpath)}, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue; return el && el.tagName && el.tagName.toLowerCase() === ${JSON.stringify(info.tagName ?? "")} ? el : null; })()`,
-      returnByValue: false,
-    });
-    objectId = found.result.objectId;
+  const backendNodeId = snap.backendIds?.[ref];
+  if (gone && backendNodeId && snap.loaderId && snap.loaderId === await mainLoaderId(cdp, targetId)) {
+    const resolved = await cdp.sessionCommand<{ object: { objectId?: string } }>(targetId, "DOM.resolveNode", { backendNodeId })
+      .catch(rethrowCancel(undefined));
+    objectId = resolved?.object.objectId;
   }
   if (!objectId) throw staleRefError(ref, tab);
   if (requireConnected) {
