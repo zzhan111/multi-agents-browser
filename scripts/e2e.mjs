@@ -15,7 +15,15 @@ import assert from "node:assert/strict";
 
 const dist = resolve(process.argv[2] ?? "dist");
 const home = mkdtempSync(join(tmpdir(), "ma-e2e-"));
-const freePort = () => new Promise((r) => { const srv = createServer().listen(0, "127.0.0.1", () => { const { port } = srv.address(); srv.close(() => r(port)); }); });
+// Picked below Linux's ephemeral range (32768+), so Chrome's outgoing sockets
+// cannot take a port between our pick and the daemon's bind (EADDRINUSE flake).
+const freePort = async () => {
+  for (;;) {
+    const port = 20000 + Math.floor(Math.random() * 12000);
+    const ok = await new Promise((r) => { const srv = createServer().once("error", () => r(false)).listen(port, "127.0.0.1", () => srv.close(() => r(true))); });
+    if (ok) return port;
+  }
+};
 const CDP_PORT = await freePort();
 const HTTP_PORT = await freePort();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -8,7 +8,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export const freePort = () => new Promise((r) => { const srv = createServer().listen(0, "127.0.0.1", () => { const { port } = srv.address(); srv.close(() => r(port)); }); });
+// Picked below Linux's ephemeral range (32768+), so Chrome's outgoing sockets
+// cannot take a port between our pick and the daemon's bind (EADDRINUSE flake).
+export const freePort = async () => {
+  for (;;) {
+    const port = 20000 + Math.floor(Math.random() * 12000);
+    const ok = await new Promise((r) => { const srv = createServer().once("error", () => r(false)).listen(port, "127.0.0.1", () => srv.close(() => r(true))); });
+    if (ok) return port;
+  }
+};
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 // Host session variables are stripped so only what a check passes in counts.
 const HOST_VARS = ["BB_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "PI_SESSION_ID", "AMP_CURRENT_THREAD_ID", "AMP_THREAD_ID"];
@@ -29,7 +37,7 @@ export async function startHarness({ daemonEnv = {} } = {}) {
   const origin = `http://127.0.0.1:${site.address().port}`;
 
   async function startBrowser(port, profile) {
-    const proc = spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
+    const proc = spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--disable-crash-reporter", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
     children.add(proc);
     for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); return proc; } catch { await sleep(100); } }
     throw new Error("Chromium did not expose CDP");
