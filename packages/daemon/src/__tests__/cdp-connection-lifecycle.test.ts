@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { WebSocketServer } from "ws";
 import { CdpConnection } from "../cdp-connection.js";
 import { TabStateManager } from "../tab-state.js";
+import { BrowserPool } from "../browser-pool.js";
 
 async function fake() {
   let mode: "http-hang" | "init-hang" | "ok" = "ok";
@@ -20,6 +21,10 @@ async function fake() {
       const msg = JSON.parse(raw.toString()) as { id: number; method: string; params: { targetId?: string } };
       if (mode === "init-hang" && msg.method === "Target.getTargets") return;
       if (msg.method === "Test.hang") return; // a page call the renderer never answers
+      // Like Chrome: ack the close at once, but keep listing the tab for a while.
+      if (msg.method === "Target.closeTarget") {
+        setTimeout(() => { pages = pages.filter((p) => p !== msg.params.targetId); }, 300);
+      }
       const result = msg.method === "Target.getTargets"
         ? { targetInfos: pages.map(targetId => ({ targetId, type: "page", title: "", url: "" })) }
         : msg.method === "Target.attachToTarget" ? { sessionId: `session-${msg.params.targetId}` } : {};
@@ -171,5 +176,18 @@ test("a detached session keeps its TabState; a renderer crash fails its in-fligh
     emit({ method: "Target.targetDestroyed", params: { targetId: "one" } });
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(tabs.getTab("one"), undefined, "closing the tab drops its state");
+  } finally { cdp.disconnect(); await server.close(); }
+});
+
+test("closeTarget returns only once the browser stops listing the tab", async () => {
+  const server = await fake();
+  server.setPages(["one", "two"]);
+  const cdp = new CdpConnection("127.0.0.1", server.port, new TabStateManager(), 1000);
+  const pool = new BrowserPool(cdp, undefined, { strictCdp: true });
+  try {
+    await cdp.connect();
+    await pool.closeTarget("two");
+    // A site run right after auto-heal closed its probe tab must not pick it.
+    assert.deepEqual((await pool.getTargets()).map((t) => t.id), ["one"]);
   } finally { cdp.disconnect(); await server.close(); }
 });

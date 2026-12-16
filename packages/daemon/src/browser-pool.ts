@@ -440,8 +440,21 @@ export class BrowserPool {
     return created.targetId;
   }
 
+  /**
+   * Close a tab and return once the browser no longer lists it. Chrome acks
+   * Target.closeTarget while still listing the closing tab, so a caller that
+   * lists tabs right afterwards (e.g. a site run after auto-heal closed its
+   * probe tabs) could pick the dying tab and fail with "Session with given id
+   * not found".
+   */
   async closeTarget(targetId: string): Promise<void> {
-    await (await this.connFor(targetId)).browserCommand("Target.closeTarget", { targetId });
+    const conn = await this.connFor(targetId);
+    await conn.browserCommand("Target.closeTarget", { targetId });
+    for (let i = 0; i < 60; i++) {
+      const listed = await conn.getTargets().then((ts) => ts.some((t) => t.id === targetId), () => false);
+      if (!listed) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
   }
 
   async attachAndEnable(targetId: string): Promise<string> {
