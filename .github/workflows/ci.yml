@@ -51,7 +51,4 @@ jobs:
       - name: End-to-end tests (real Chrome, isolated profile and daemon)
         env:
           CHROMIUM: ${{ steps.chrome.outputs.chrome-path }}
-          # Known batch-2 failure owned by fix/batch2-output (--browser swallows --json, item 16).
-          # Remove this line when that branch lands.
-          E2E_SKIP: "^login-only news site"
         run: pnpm test:e2e

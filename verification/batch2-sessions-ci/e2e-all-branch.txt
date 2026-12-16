@@ -1,43 +1,58 @@
 === e2e.mjs
-PASS browser control: open, snapshot, fill, click, eval (1068ms)
-PASS snapshot: no overlay by default, visible numbered boxes with --highlight (453ms)
-PASS speed: click on a background tab returns within 5s (was ~10s) (469ms)
-PASS click: a covered element is still clicked exactly once (340ms)
-PASS sessions: each agent keeps its own current tab (833ms)
-PASS leases: an exclusive claim blocks other agents until released (547ms)
-PASS tab refs: a stale short ID errors instead of hitting another tab (236ms)
-PASS adapters: site run executes in the page with the login cookie (208ms)
-PASS adapter discovery: install status instead of a bare [] (#44) (351ms)
-PASS network: captured requests keep their response bodies (111ms)
-PASS network: --with-body is refused on another session's tab (201ms)
-PASS security: a web page cannot fetch the daemon (no token, no commands) (113ms)
-PASS screenshot: saved under BB_BROWSER_HOME (14886ms)
-PASS upload: ref/selector/label targets, events, custom widgets, readable errors (1972ms)
-PASS persistence: cookies survive a daemon restart and a browser restart (1592ms)
-PASS generated adapters run immediately after generation and auto-heal a domain move (1036ms)
-PASS browsers: discover, attach and drive a second Chrome in parallel; detach (5522ms)
-SKIP login-only news site: --browser generation, origin-exact tabs, and auto-heal with the login state (E2E_SKIP)
-=== e2e.mjs: ok in 31s
+PASS browser control: open, snapshot, fill, click, eval (1092ms)
+PASS snapshot: no overlay by default, visible numbered boxes with --highlight (397ms)
+PASS speed: click on a background tab returns within 5s (was ~10s) (515ms)
+PASS click: a covered element is still clicked exactly once (321ms)
+PASS sessions: each agent keeps its own current tab (850ms)
+PASS leases: an exclusive claim blocks other agents until released (500ms)
+PASS tab refs: a stale short ID errors instead of hitting another tab (212ms)
+PASS adapters: site run executes in the page with the login cookie (197ms)
+PASS adapter discovery: install status instead of a bare [] (#44) (360ms)
+PASS network: captured requests keep their response bodies (104ms)
+PASS network: --with-body is refused on another session's tab (213ms)
+PASS security: a web page cannot fetch the daemon (no token, no commands) (124ms)
+PASS screenshot: saved under BB_BROWSER_HOME (160ms)
+PASS upload: ref/selector/label targets, events, custom widgets, readable errors (2379ms)
+PASS persistence: cookies survive a daemon restart and a browser restart (1718ms)
+PASS generated adapters run immediately after generation and auto-heal a domain move (1317ms)
+PASS browsers: discover, attach and drive a second Chrome in parallel; detach (5995ms)
+PASS login-only news site: --browser generation, origin-exact tabs, and auto-heal with the login state (2594ms)
+PASS item 12: MCP snapshot defaults to interactive+compact under 40KB; CLI -i -c applies both (4104ms)
+PASS item 13: common errors carry error, hint and action (CLI and MCP) (2152ms)
+PASS item 13: CDP disconnect is reported as disconnected, with no Windows tray advice on Linux (2515ms)
+PASS item 14: MCP tool list is honest; click/fill accept selectors; route does not pretend (2280ms)
+PASS item 15: eval runs multi-line code with return; a statement reports no return value (1691ms)
+PASS item 16: --browser does not swallow --json (site generate, tab list) (1701ms)
+PASS item 21: tab select prints the short ID and brings the tab forward; IDs like 427f stay intact (2550ms)
+PASS item 21: daemon log has no listener-leak warning after the suite (2ms)
+=== e2e.mjs: ok in 37s
 === e2e-18-leases.mjs
-PASS MCP restart: the new session is blocked, then force-releases the old session's lease (476ms)
-PASS CLI: tab release --force frees another session's lease (390ms)
-PASS TTL: the lease of an MCP server that went away lapses after 6s idle; an active holder keeps it (11625ms)
-PASS session expiry closes only the tabs that session opened (15363ms)
-=== e2e-18-leases.mjs: ok in 29s
+PASS MCP restart: the new session is blocked, then force-releases the old session's lease (518ms)
+PASS CLI: tab release --force frees another session's lease (415ms)
+PASS TTL: the lease of an MCP server that went away lapses after 6s idle; an active holder keeps it (10737ms)
+PASS session expiry closes only the tabs that session opened (15508ms)
+=== e2e-18-leases.mjs: ok in 28s
 === e2e-19-host-sessions.mjs
-PASS CLAUDE_CODE_SESSION_ID: two claude-code sessions keep their own current tab (550ms)
-PASS CODEX_THREAD_ID: two codex sessions keep their own current tab (495ms)
-PASS PI_SESSION_ID: two pi sessions keep their own current tab (474ms)
-PASS AMP_CURRENT_THREAD_ID: two amp sessions keep their own current tab (498ms)
-PASS AMP_THREAD_ID: two amp sessions keep their own current tab (481ms)
-PASS BB_SESSION_ID still wins over the host's session ID (143ms)
-PASS control: with no host session ID both callers share the default session (old behaviour) (364ms)
+PASS CLAUDE_CODE_SESSION_ID: two claude-code sessions keep their own current tab (484ms)
+PASS CODEX_THREAD_ID: two codex sessions keep their own current tab (534ms)
+PASS PI_SESSION_ID: two pi sessions keep their own current tab (546ms)
+PASS AMP_CURRENT_THREAD_ID: two amp sessions keep their own current tab (551ms)
+PASS AMP_THREAD_ID: two amp sessions keep their own current tab (558ms)
+PASS BB_SESSION_ID still wins over the host's session ID (166ms)
+PASS control: with no host session ID both callers share the default session (old behaviour) (421ms)
 === e2e-19-host-sessions.mjs: ok in 4s
 === e2e-20-detach-crash.mjs
-  crashed via chrome://crash, reported 20ms after the first attempt
-PASS detach + attach: lease, refs and captured events survive; closing the tab drops them (2792ms)
-PASS crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close (3393ms)
-=== e2e-20-detach-crash.mjs: ok in 10s
+  crashed via chrome://crash, reported 18ms after the first attempt
+PASS detach + attach: lease, refs and captured events survive; closing the tab drops them (3212ms)
+PASS crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close (3467ms)
+=== e2e-20-detach-crash.mjs: ok in 11s
+=== e2e-lifecycle.mjs
+PASS item 1: a click that timed out behind a 10 s command is never executed (18787ms)
+PASS item 2: MCP returns outcome_unknown instead of resending a click; snapshot still retries (437ms)
+PASS item 3: background-tab screenshots return fast and leave the tab usable (1204ms)
+PASS item 5: wait really waits for an element, and times out with an error (9699ms)
+PASS item 6: open returns only after the page has loaded (6547ms)
+=== e2e-lifecycle.mjs: ok in 38s
 === driveby-check.mjs
 PASS localhost: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
 PASS private (LAN/intranet): page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}

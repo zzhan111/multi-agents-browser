@@ -67,6 +67,7 @@ await h.run(async () => {
     const refused = await cli({ BB_SESSION_ID: "other" }, ["tab", "release", "--id", tab], { allowFailure: true });
     assert.equal(refused.success, false);
     assert.equal(refused.action, `ma-browser tab release --id ${tab} --force`);
+    assert.equal(refused.code, "lease_conflict");
     const forced = await cli({ BB_SESSION_ID: "other" }, ["tab", "release", "--id", tab, "--force"]);
     assert.equal(forced.data.released, true);
     assert.ok((await cli({ BB_SESSION_ID: "other" }, ["get", "url", "--tab", tab])).success);

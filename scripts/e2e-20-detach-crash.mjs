@@ -116,7 +116,7 @@ await h.run(async () => {
     const [snap, snapMs] = await timed(() => cli(owner, ["snapshot", "--tab", tab], { allowFailure: true }));
     assert.equal(snap.success, false);
     assert.match(snap.error, /tab_crashed/);
-    assert.ok(snap.hint && snap.action === `ma-browser tab close --id ${tab}`, JSON.stringify(snap));
+    assert.ok(snap.hint && snap.action === `ma-browser tab close --id ${tab}` && snap.code === "tab_crashed", JSON.stringify(snap));
     assert.ok(snapMs < 3000, `snapshot on the crashed tab took ${Math.round(snapMs)}ms`);
     const [next, nextMs] = await timed(() => cli(other, ["get", "url", "--tab", healthy]));
     assert.equal(next.data.value, `${origin}/healthy`);
