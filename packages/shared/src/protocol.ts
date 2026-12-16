@@ -260,10 +260,6 @@ export interface TabInfo {
   tabId: number | string;
   /** 短标签页 ID（daemon 模式） */
   tab?: string;
-  /** open 返回时页面的 document.readyState（加载完为 "complete"） */
-  readyState?: string;
-  /** wait 等元素时实际等了多少毫秒 */
-  waitedMs?: number;
   /** 所属浏览器 ID */
   browser?: string;
 }
@@ -376,6 +372,10 @@ export interface ResponseData {
   tabId?: number | string;
   /** 短标签页 ID（daemon 模式） */
   tab?: string;
+  /** open 返回时页面的 document.readyState（加载完为 "complete"） */
+  readyState?: string;
+  /** wait 等元素时实际等了多少毫秒 */
+  waitedMs?: number;
   /** 所属浏览器 ID（open/tab_new 返回；cdp_attach 返回目标浏览器） */
   browser?: string;
   /** 租约模式（tab_claim 命令返回） */
