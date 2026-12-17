@@ -510,7 +510,7 @@ export class CdpConnection {
         p.reject(new Error(`Tab ${tab.shortId} crashed (tab_crashed)`));
       }
       tab.unresponsive = false;
-      console.error(`[Daemon] Tab ${tab.shortId} crashed`);
+      console.warn(`[Daemon] Tab ${tab.shortId} crashed`);
       return;
     }
     if (method === "Inspector.targetReloadedAfterCrash") {
@@ -853,7 +853,7 @@ export class CdpConnection {
       // A JS dialog pauses the renderer; that is not a hang.
       if (!tab || tab.crashed || tab.pendingDialog || tab.unresponsive) continue;
       tab.unresponsive = true;
-      console.error(`[Daemon] Tab ${tab.shortId} answered nothing for ${Math.round((Date.now() - p.startedAt) / 1000)}s (renderer hung)`);
+      console.warn(`[Daemon] Tab ${tab.shortId} answered nothing for ${Math.round((Date.now() - p.startedAt) / 1000)}s (renderer hung)`);
     }
   }
 

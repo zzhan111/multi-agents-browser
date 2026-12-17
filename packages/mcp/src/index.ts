@@ -192,7 +192,7 @@ async function sendCommand(request: Request): Promise<Response> {
         return {
           id: request.id,
           success: false,
-          error: await describeDaemonTimeout(info, request.action, clientTimeout),
+          ...(await describeDaemonTimeout(info, request.action, clientTimeout)),
         };
       }
       // Connection-level failure. The cached daemon address may be stale after

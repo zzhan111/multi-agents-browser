@@ -1,0 +1,9 @@
+# Batch 3, thread 1: items 1, 2, 3, 8, 16 (orb evidence)
+
+- `e2e-all-branch.txt`: every e2e suite on this branch, including the new `e2e-b3-startup-logs.mjs` (items 1, 2, 3, 8) and `e2e-b3-hints.mjs` (item 16). All pass.
+- `e2e-all-origin-main-1eb56f9.txt`: the same suites on origin/main before this branch (baseline). All pass.
+- `item16-e2e-on-origin-main-fails.txt`: the item 16 timeout check run against origin/main's build fails on the batch 2 mixed-language hint.
+- `item1-mise-sim.txt`: mise with node 26.7.0 (npm link, as on omega), 26.13.0 and latest. Before install, the shim failed with "ma-browser is not provided by the active node@26.15.0". After `scripts/install-linux.sh`: the mise-default shell, `mise exec node@26.13.0`, and a shell with no node on PATH all run `--version`, `status` and `tab list` on the same commit, and MCP through the old `.../node/26.7.0/bin/ma-browser-mcp` path answers `browser_tab_list`.
+- `unit-tests.txt`: `pnpm test`.
+
+Only on omega: a real `systemctl --user enable/restart` and boot start (the orb has no user systemd bus; the e2e fakes systemctl and checks the unit with `systemd-analyze verify`), taking over the real browser, magpie's real MCP config, and status against omega's own origin/main fetch.

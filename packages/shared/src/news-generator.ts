@@ -124,14 +124,14 @@ function adapterSource(name: string, step: NewsStep, base: string, feedUrl: stri
   };
   const body = step.command === "latest"
     ? `const res = await fetch(${JSON.stringify(feedUrl)}, { credentials: "include" });
-  if (!res.ok) return { error: "feed HTTP " + res.status, hint: "site may have moved; run the generator heal step" };
+  if (!res.ok) return { error: "feed HTTP " + res.status, hint: "站点可能搬了地址，运行生成器的 heal 步骤" };
   const items = parseFeed(await res.text(), ${JSON.stringify(base)});
-  if (!items.length) return { error: "feed has no items", hint: "site may have changed; run the generator heal step" };
+  if (!items.length) return { error: "feed has no items", hint: "站点可能改版了，运行生成器的 heal 步骤" };
   return { items: items.slice(0, Number(args.limit) || 20) };`
     : `const res = await fetch(args.url, { credentials: "include" });
   if (!res.ok) return { error: "article HTTP " + res.status };
   const article = parseArticle(await res.text(), res.url || args.url);
-  if (!article.title || !article.text) return { error: "could not extract article", hint: "page layout changed; run the generator heal step" };
+  if (!article.title || !article.text) return { error: "could not extract article", hint: "页面布局变了，运行生成器的 heal 步骤" };
   return article;`;
   return `/* @meta\n${JSON.stringify(meta, null, 2)}\n*/\nasync function(args) {${RUNTIME}\n  ${body}\n}\n`;
 }

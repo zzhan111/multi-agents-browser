@@ -1,0 +1,58 @@
+### 1. mise default shell (shims first, node@latest)
+PATH=/home/user/omega-sim/.local/share/mise/shims:/home/user/omega-sim/.local/bin:/usr/local/bin:/usr/bin:/bin
+node on PATH: /home/user/omega-sim/.local/share/mise/shims/node v26.15.0
+command -v ma-browser: /home/user/omega-sim/.local/bin/ma-browser
+0.14.1 (commit 1eb56f95)
+Daemon not running
+
+💡 启动: ma-browser daemon start
+标签页列表（共 1 个，当前 #-1）：
+  [0] 0cc5 @23456 about:blank - about:blank
+
+### 1b. mise default shell (mise activate, no shims)
+PATH=/home/user/omega-sim/.local/bin:/usr/local/bin:/usr/bin:/bin
+node on PATH: /home/user/omega-sim/.local/share/mise/installs/node/latest/bin/node v26.15.0
+command -v ma-browser: /home/user/omega-sim/.local/bin/ma-browser
+0.14.1 (commit 1eb56f95)
+Daemon running: yes
+Commit:         1eb56f95 (与 origin/main 一致)
+CDP connected:  yes
+标签页列表（共 1 个，当前 #-1）：
+  [0] 0cc5 @23456 about:blank - about:blank
+
+### 2. mise exec node@26.13.0
+node on PATH: /home/user/omega-sim/.local/share/mise/installs/node/26.13.0/bin/node v26.13.0
+command -v ma-browser: /home/user/omega-sim/.local/bin/ma-browser
+0.14.1 (commit 1eb56f95)
+Daemon running: yes
+Commit:         1eb56f95 (与 origin/main 一致)
+CDP connected:  yes
+标签页列表（共 1 个，当前 #-1）：
+  [0] 0cc5 @23456 about:blank - about:blank
+
+### 3. no mise node on PATH
+PATH=/usr/bin:/bin:/home/user/omega-sim/.local/bin
+node on PATH: none 
+command -v ma-browser: /home/user/omega-sim/.local/bin/ma-browser
+0.14.1 (commit 1eb56f95)
+Daemon running: yes
+Commit:         1eb56f95 (与 origin/main 一致)
+CDP connected:  yes
+标签页列表（共 1 个，当前 #-1）：
+  [0] 0cc5 @23456 about:blank - about:blank
+
+### 4. MCP through the old absolute path magpie uses
+MCP /home/user/omega-sim/.local/share/mise/installs/node/26.7.0/bin/ma-browser-mcp: isError=false
+[
+  {
+    "index": 0,
+    "url": "about:blank",
+    "title": "about:blank",
+    "active": false,
+    "tabId": "B942AA07D23959F52BA6FE1F94410CC5",
+    "tab": "0cc5",
+    "browser": "23456"
+  }
+]
+
+Daemon stopped

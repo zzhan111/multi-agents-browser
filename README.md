@@ -54,6 +54,8 @@ pnpm install && pnpm build
 npm link            # puts ma-browser and ma-browser-mcp on your PATH from this checkout
 ```
 
+On Linux, `scripts/install-linux.sh` installs instead of `npm link`: it gives ma-browser its own copy of node (so switching node versions with mise or nvm does not break it), writes `~/.local/bin/ma-browser` and `ma-browser-mcp`, and enables the systemd user unit `ma-browser-daemon`. Pass daemon environment with `--env KEY=VALUE`; see `--help`. `ma-browser status` shows the commit the daemon runs and whether it is behind `origin/main`.
+
 The `ma-browser` name on npm is a reserved placeholder for this repository and contains no code; install from source as above.
 
 ### Use

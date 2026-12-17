@@ -27,7 +27,7 @@ import {
   windowsStealth,
   type CdpAddress,
 } from "@ma-browser/shared";
-import { HttpServer, installLogInterceptor, type DaemonRuntimeStatus } from "./http-server.js";
+import { HttpServer, installLogInterceptor, logError, type DaemonRuntimeStatus } from "./http-server.js";
 import { CdpConnection } from "./cdp-connection.js";
 import { BrowserPool } from "./browser-pool.js";
 import { TabStateManager } from "./tab-state.js";
@@ -183,13 +183,13 @@ function writeDaemonJson(info: DaemonInfo): void {
     writeFileSync(tmp, JSON.stringify(info), { mode: 0o600 });
     renameSync(tmp, DAEMON_JSON);
   } catch (err) {
-    console.error("[Daemon] Failed to write daemon.json (atomic):", (err as Error)?.message ?? err);
+    console.warn("[Daemon] Failed to write daemon.json (atomic):", (err as Error)?.message ?? err);
     // Fall back to a direct write if rename isn't available (e.g. a transient
     // sharing violation on Windows). A brief non-atomic window beats no file.
     try {
       writeFileSync(DAEMON_JSON, JSON.stringify(info), { mode: 0o600 });
     } catch (err2) {
-      console.error("[Daemon] Failed to write daemon.json (fallback):", (err2 as Error)?.message ?? err2);
+      console.warn("[Daemon] Failed to write daemon.json (fallback):", (err2 as Error)?.message ?? err2);
     }
   }
 }
@@ -200,7 +200,7 @@ function writeTokenFile(token: string): void {
     mkdirSync(DAEMON_DIR, { recursive: true });
     writeFileSync(TOKEN_FILE, token, { mode: 0o600 });
   } catch (err) {
-    console.error("[Daemon] Failed to write token file:", (err as Error)?.message ?? err);
+    console.warn("[Daemon] Failed to write token file:", (err as Error)?.message ?? err);
   }
 }
 
@@ -268,7 +268,7 @@ async function autoAttach(pool: BrowserPool, options: DaemonOptions): Promise<vo
   if (options.strictCdp) return;
   // Never let a restore failure become an unhandled rejection: that kills the daemon (#51).
   pool.restoreAttachments().catch((err) => {
-    console.error(`[Daemon] Restoring saved browsers failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+    console.warn(`[Daemon] Restoring saved browsers failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
   });
   const targets = explicitEndpoints(options);
   if (cdpDiscoveryMode() === "all") targets.push(...(await discoverCdpEndpoints()));
@@ -276,7 +276,7 @@ async function autoAttach(pool: BrowserPool, options: DaemonOptions): Promise<vo
     try {
       await pool.attach(addr);
     } catch (err) {
-      console.error(`[Daemon] Could not attach ${addr.host}:${addr.port}: ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`[Daemon] Could not attach ${addr.host}:${addr.port}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 }
@@ -290,9 +290,9 @@ async function main(): Promise<void> {
   // failures are diagnosable (the tray's "打开日志文件夹" opens this dir).
   installLogInterceptor(path.join(DAEMON_DIR, "logs", "daemon.log"));
   // Node's default crash report goes to stderr only, which a detached daemon discards.
-  // Record it in daemon.log first so a crash is diagnosable, then exit as Node would.
+  // Record it in daemon.log (error level, with the stack) first, then exit as Node would.
   const fatal = (kind: string) => (err: unknown) => {
-    console.error(`[Daemon] Fatal ${kind}: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
+    logError(`[Daemon] Fatal ${kind}: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
     process.exit(1);
   };
   process.on("uncaughtException", fatal("uncaught exception"));
@@ -399,7 +399,8 @@ async function main(): Promise<void> {
   console.error(
     `[Daemon] HTTP server listening on http://${options.host}:${options.port}`,
   );
-  console.error(`[Daemon] Auth token: ${options.token.slice(0, 4)}… (full token in daemon.json)`);
+  // Never log any part of the token: daemon.log is meant to be shared when debugging.
+  console.error(`[Daemon] Auth token written to ${TOKEN_FILE} and daemon.json (mode 600)`);
   if (!isLoopbackHost(options.host)) {
     console.error(
       `[Daemon] WARNING: listening on non-loopback address ${options.host}. Anyone who can reach this port ` +
@@ -421,7 +422,7 @@ async function main(): Promise<void> {
   // Self-heal: if the established CDP socket drops (e.g. user closed Chrome),
   // restart the bring-up loop so we re-discover/relaunch and return to green.
   cdp.onUnexpectedClose = () => {
-    console.error("[Daemon] CDP connection dropped; restarting bring-up loop...");
+    console.warn("[Daemon] CDP connection dropped; restarting bring-up loop...");
     void bringUp();
   };
 }
@@ -498,7 +499,7 @@ async function bringUpCdpLoop(
       const delayMs = Math.min(15000, 1000 * 2 ** Math.min(attempt - 1, 4));
       const everySecs = Math.round(delayMs / 1000);
       if (attempt === 1 || attempt % HEARTBEAT_EVERY === 0) {
-        console.error(
+        console.warn(
           `[Daemon] CDP bring-up attempt ${attempt} failed: ${msg}. Retrying every ${everySecs}s...`,
         );
       }
@@ -519,6 +520,6 @@ async function bringUpCdpLoop(
 main().catch((error) => {
   // Include the stack: the log interceptor stringifies arguments, and
   // String(error) alone drops everything but the first line.
-  console.error("[Daemon] Fatal error:", error instanceof Error ? (error.stack ?? error.message) : error);
+  logError(`[Daemon] Fatal error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   process.exit(1);
 });

@@ -1,0 +1,209 @@
+#!/usr/bin/env node
+// Batch 3 items 1, 2, 3 and 8 (startup and logs):
+//   1  scripts/install-linux.sh gives ma-browser its own node and wrappers that work
+//      without mise or any node on PATH; old mise npm links go, the MCP path stays
+//   2  it writes and enables the systemd user unit (contents checked; systemctl faked)
+//   3  `status` reports the running commit and how far it is behind origin/main
+//   8  daemon.log gets crash stacks (error), raw stderr, and classified timeouts (warn),
+//      and never the token
+// Usage: CHROMIUM=<chrome> node scripts/e2e-b3-startup-logs.mjs [dist]
+import assert from "node:assert/strict";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const h = await startHarness();
+const { check } = h;
+const scratch = mkdtempSync(join(tmpdir(), "ma-e2e-b3-"));
+const run = (cmd, args, opts = {}) => new Promise((res) => {
+  execFile(cmd, args, { timeout: 60000, ...opts }, (error, stdout, stderr) => res({ code: error ? (error.code ?? 1) : 0, stdout, stderr }));
+});
+const commitOf = (dist) => /\(commit ([0-9a-f]{40}|unknown)\)/.exec(execFileSync(process.execPath, [join(dist, "cli.js"), "--version"], { encoding: "utf8" }))?.[1];
+
+/** Spawn an isolated daemon (strict CDP, so it never scans for real browsers). */
+async function spawnDaemon(dist, home, { nodeArgs = [], cdpPort = h.cdpPort } = {}) {
+  const port = await freePort();
+  const proc = spawn(process.execPath, [...nodeArgs, join(dist, "daemon.js"), "--port", String(port), "--cdp-port", String(cdpPort), "--strict-cdp"], {
+    env: { ...process.env, BB_BROWSER_HOME: home },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  proc.stderr.on("data", (d) => { stderr += d; });
+  const exited = new Promise((r) => proc.once("exit", (code) => r(code)));
+  for (let i = 0; i < 100 && !existsSync(join(home, "daemon.json")); i++) await sleep(100);
+  return { proc, port, exited, stderr: () => stderr };
+}
+
+await h.run(async () => {
+  try {
+    await check("item 1+2: install-linux.sh pins node, writes wrappers and the systemd unit, retires mise npm links", async () => {
+      const home = join(scratch, "home");
+      const ver = join(home, ".local/share/mise/installs/node/26.7.0");
+      mkdirSync(join(ver, "bin"), { recursive: true });
+      mkdirSync(join(ver, "lib/node_modules"), { recursive: true });
+      // What `npm link` left on omega under node 26.7.0.
+      symlinkSync(repo, join(ver, "lib/node_modules/ma-browser"));
+      symlinkSync("../lib/node_modules/ma-browser/dist/cli.js", join(ver, "bin/ma-browser"));
+      symlinkSync("../lib/node_modules/ma-browser/dist/mcp.js", join(ver, "bin/ma-browser-mcp"));
+      // Fake mise and systemctl that record their calls.
+      const fakebin = join(scratch, "fakebin");
+      const calls = join(scratch, "calls.txt");
+      mkdirSync(fakebin);
+      writeFileSync(join(fakebin, "mise"), `#!/bin/sh\necho "mise $*" >> ${calls}\n`);
+      writeFileSync(join(fakebin, "systemctl"), `#!/bin/sh\necho "systemctl $*" >> ${calls}\ncase "$*" in *"-p Transient"*) echo yes;; *is-active*) exit 0;; esac\n`);
+      for (const f of ["mise", "systemctl"]) chmodSync(join(fakebin, f), 0o755);
+
+      const install = (extra = []) => run("bash", [join(repo, "scripts/install-linux.sh"), "--node", process.execPath,
+        "--env", "WAYLAND_DISPLAY=wayland-1", "--env", "DISPLAY=:0", ...extra], {
+        env: { HOME: home, PATH: `${fakebin}:/usr/bin:/bin`, MA_BROWSER_SYSTEMCTL: join(fakebin, "systemctl") },
+      });
+      const first = await install();
+      assert.equal(first.code, 0, first.stdout + first.stderr);
+
+      // The commands run with no node on PATH at all, and report the build's commit.
+      const bin = join(home, ".local/bin");
+      for (const path of [`/nonexistent:${bin}`, `${join(ver, "bin")}:${bin}`]) {
+        const v = await run("/bin/sh", ["-c", "command -v ma-browser; ma-browser --version"], { env: { HOME: home, PATH: path } });
+        assert.equal(v.code, 0, v.stderr);
+        assert.equal(v.stdout.split("\n")[0], join(bin, "ma-browser"), "resolves to the wrapper, not a node-version shim");
+        assert.ok(v.stdout.includes(`(commit ${commitOf(join(repo, "dist"))})`), v.stdout);
+      }
+      const wrapper = readFileSync(join(bin, "ma-browser"), "utf8");
+      assert.ok(wrapper.includes(`'${join(home, ".local/lib/ma-browser/node")}' '${join(repo, "dist/cli.js")}'`), wrapper);
+      assert.ok(!/mise/.test(wrapper), "the wrapper does not go through mise");
+
+      // The npm link is gone; the absolute MCP path stays valid; mise drops the shim.
+      assert.equal(existsSync(join(ver, "lib/node_modules/ma-browser")), false);
+      assert.equal(existsSync(join(ver, "bin/ma-browser")), false);
+      assert.equal(readlinkSync(join(ver, "bin/ma-browser-mcp")), join(bin, "ma-browser-mcp"));
+      const log = readFileSync(calls, "utf8");
+      assert.match(log, /^mise reshim$/m);
+
+      // The unit: generated here, no hard-coded MA_BROWSER_NO_LAUNCH, enabled for the session.
+      const unit = readFileSync(join(home, ".config/systemd/user/ma-browser-daemon.service"), "utf8");
+      console.log(unit.split("\n").map((l) => `  | ${l}`).join("\n"));
+      assert.match(unit, /^# Generated by .*scripts\/install-linux\.sh/m);
+      assert.ok(unit.includes(`ExecStart="${join(home, ".local/lib/ma-browser/node")}" "${join(repo, "dist/daemon.js")}"`), "absolute node, no PATH lookup");
+      for (const line of ['Environment="WAYLAND_DISPLAY=wayland-1"', 'Environment="DISPLAY=:0"', "Restart=on-failure", "KillMode=process", "WantedBy=default.target", "StartLimitBurst=6"]) {
+        assert.ok(unit.split("\n").includes(line), line);
+      }
+      assert.doesNotMatch(unit, /MA_BROWSER_NO_LAUNCH/, "launch policy comes from --env only");
+      assert.deepEqual(log.split("\n").filter((l) => l.startsWith("systemctl") && !l.includes("show-environment")), [
+        "systemctl --user show -p Transient --value ma-browser-daemon",
+        "systemctl --user stop ma-browser-daemon",
+        "systemctl --user daemon-reload",
+        "systemctl --user enable ma-browser-daemon",
+        "systemctl --user is-active --quiet ma-browser-daemon",
+        "systemctl --user restart ma-browser-daemon",
+      ]);
+      const verify = await run("systemd-analyze", ["verify", join(home, ".config/systemd/user/ma-browser-daemon.service")]);
+      if (verify.code === "ENOENT") console.log("  (systemd-analyze not installed; unit syntax not verified)");
+      else assert.equal(`${verify.stdout}${verify.stderr}`.trim(), "", "systemd-analyze verify reports nothing");
+
+      // Rerunning with another option set rewrites the unit; NO_LAUNCH appears only when asked for.
+      const second = await install(["--env", "MA_BROWSER_NO_LAUNCH=1", "--no-start"]);
+      assert.equal(second.code, 0, second.stderr);
+      assert.ok(readFileSync(join(home, ".config/systemd/user/ma-browser-daemon.service"), "utf8").includes('Environment="MA_BROWSER_NO_LAUNCH=1"'));
+    });
+
+    await check("item 3: status shows the running commit, and '落后 3 个提交' with the update command when origin/main is ahead", async () => {
+      const dist = resolve(process.argv[2] ?? "dist");
+      const built = commitOf(dist);
+      assert.match(built, /^[0-9a-f]{40}$/, "the release build records its commit");
+      // A test copy: this build's commit, plus origin/main 3 commits ahead of it.
+      const copy = join(scratch, "copy");
+      const git = (...args) => execFileSync("git", ["-C", copy, "-c", "user.name=e2e", "-c", "user.email=e2e@test", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }).trim();
+      mkdirSync(copy);
+      git("init", "-q");
+      git("fetch", "-q", "--depth", "1", `file://${repo}`, built);
+      git("checkout", "-q", "--detach", built);
+      for (let i = 1; i <= 3; i++) git("commit", "-q", "--allow-empty", "-m", `ahead ${i}`);
+      const ahead = git("rev-parse", "HEAD");
+      git("update-ref", "refs/remotes/origin/main", ahead);
+      git("checkout", "-q", "--detach", built);
+      cpSync(dist, join(copy, "dist"), { recursive: true });
+      symlinkSync(join(repo, "node_modules"), join(copy, "node_modules"));
+
+      const home = join(scratch, "deploy-home");
+      const daemon = await spawnDaemon(join(copy, "dist"), home);
+      try {
+        const env = { ...process.env, BB_BROWSER_HOME: home, XDG_CONFIG_HOME: join(scratch, "no-config") };
+        const status = async () => {
+          const text = await run(process.execPath, [join(copy, "dist/cli.js"), "status"], { env });
+          const json = JSON.parse((await run(process.execPath, [join(copy, "dist/cli.js"), "status", "--json"], { env })).stdout);
+          return { text: text.stdout, json };
+        };
+        const behind = await status();
+        console.log(behind.text.split("\n").filter((l) => /Commit|落后|更新/.test(l)).map((l) => `  ${l}`).join("\n"));
+        assert.equal(behind.json.commit, built, "/status reports the daemon's commit");
+        assert.equal(behind.json.deploy.behind, 3);
+        assert.match(behind.text, new RegExp(`Commit: +${built}`));
+        assert.match(behind.text, /部署落后 3 个提交/);
+        assert.ok(behind.text.includes(`更新：git -C ${copy} pull --ff-only && pnpm -C ${copy} install --frozen-lockfile && pnpm -C ${copy} build && ma-browser daemon shutdown`), behind.text);
+
+        git("update-ref", "refs/remotes/origin/main", built);
+        const current = await status();
+        assert.equal(current.json.deploy.behind, 0);
+        assert.equal(current.json.deploy.warning, undefined);
+        assert.match(current.text, /与 origin\/main 一致/);
+        assert.doesNotMatch(current.text, /落后|⚠️ 部署/);
+
+        // With the systemd unit installed, the update ends by restarting the unit.
+        mkdirSync(join(scratch, "cfg/systemd/user"), { recursive: true });
+        writeFileSync(join(scratch, "cfg/systemd/user/ma-browser-daemon.service"), "");
+        git("update-ref", "refs/remotes/origin/main", ahead);
+        const withUnit = (await run(process.execPath, [join(copy, "dist/cli.js"), "status", "--json"], { env: { ...env, XDG_CONFIG_HOME: join(scratch, "cfg") } })).stdout;
+        assert.match(JSON.parse(withUnit).deploy.action, /&& systemctl --user restart ma-browser-daemon$/);
+      } finally {
+        daemon.proc.kill();
+        await daemon.exited;
+      }
+    });
+
+    await check("item 8: an uncaught exception and an unhandled rejection leave an error-level stack in daemon.log; raw stderr is kept", async () => {
+      const dist = resolve(process.argv[2] ?? "dist");
+      for (const [kind, code] of [
+        ["uncaught exception", "setTimeout(() => { throw new Error('e2e injected crash'); }, 1500);"],
+        ["unhandled rejection", "setTimeout(() => { Promise.reject(new Error('e2e injected crash')); }, 1500);"],
+      ]) {
+        const home = join(scratch, `crash-${kind.split(" ")[0]}`);
+        const preload = join(scratch, `crash-${kind.split(" ")[0]}.mjs`);
+        writeFileSync(preload, `setTimeout(() => { process.stderr.write("e2e raw stderr line\\n"); process.emitWarning("e2e node warning"); }, 800);\n${code}\n`);
+        // No browser on this port: the daemon stays up retrying CDP until the injected crash.
+        const daemon = await spawnDaemon(dist, home, { nodeArgs: ["--import", preload], cdpPort: await freePort() });
+        const exitCode = await Promise.race([daemon.exited, sleep(15000).then(() => "still running")]);
+        assert.equal(exitCode, 1, `${kind}: daemon exits 1 (${daemon.stderr().slice(-300)})`);
+        const log = readFileSync(join(home, "logs/daemon.log"), "utf8");
+        const fatal = log.split("\n").findIndex((l) => l.includes(`[error] [Daemon] Fatal ${kind}: Error: e2e injected crash`));
+        assert.ok(fatal >= 0, `${kind}: error-level line in daemon.log:\n${log.slice(-800)}`);
+        assert.match(log.split("\n")[fatal + 1], /^\s+at /, "with its stack");
+        assert.match(log, /\[warn\] e2e raw stderr line/, "a raw stderr write is kept");
+        assert.match(log, /\[warn\] .*e2e node warning/, "a Node warning is kept");
+        const token = readFileSync(join(home, "token"), "utf8").trim();
+        assert.ok(token.length >= 16 && !log.includes(token) && !log.includes(token.slice(0, 8)), "no token in daemon.log");
+        console.log(`  ${kind}: ${log.split("\n")[fatal].slice(0, 110)}…`);
+      }
+    });
+
+    await check("item 8: a command timeout is logged at warn level with its classification, without the token", async () => {
+      const owner = { BB_SESSION_ID: "b3-owner" };
+      const tab = (await h.cli({ BB_SESSION_ID: "b3-other" }, ["tab", "new", `${h.origin}/hang`])).data.tab;
+      await sleep(1500);
+      const r = await h.cli({ ...owner, BB_COMMAND_TIMEOUT_GET_MS: "3000" }, ["get", "title", "--tab", tab], { allowFailure: true });
+      assert.equal(r.code, "timeout", JSON.stringify(r));
+      const line = h.daemonLog().split("\n").find((l) => l.includes("[warn] [Daemon] Command timeout"));
+      assert.ok(line, h.daemonLog().slice(-1000));
+      console.log(`  ${line.slice(0, 200)}`);
+      assert.match(line, new RegExp(`Command timeout \\[(cdp|dispatch)\\] get after \\d+ms \\(budget 3000ms\\) session=b3-owner tab=${tab} \\(not opened by this session\\)`));
+      const token = readFileSync(join(h.home, "token"), "utf8").trim();
+      assert.ok(!h.daemonLog().includes(token), "no token in daemon.log");
+      await h.cli({ BB_SESSION_ID: "b3-other" }, ["tab", "close", "--id", tab]);
+    });
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});

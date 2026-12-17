@@ -5,6 +5,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { CommandHealth, LAG_DEGRADED_MS, LAG_STALLED_MS, STALLED_AFTER_TIMEOUTS, recoveryHint } from "../command-health.js";
+import { hintProblem } from "./hint-language.js";
 import type { CommandTimeoutInfo } from "@ma-browser/shared";
 
 const info = (kind: CommandTimeoutInfo["kind"]): CommandTimeoutInfo => ({ kind, action: "eval", budgetMs: 1000, elapsedMs: 1000 });
@@ -21,7 +22,7 @@ describe("CommandHealth", () => {
   it("is disconnected when CDP is down, whatever else happens", () => {
     const h = new CommandHealth();
     assert.equal(h.snapshot({ cdpConnected: false }).state, "disconnected");
-    assert.match(h.snapshot({ cdpConnected: false }).hint ?? "", /not connected/);
+    assert.match(h.snapshot({ cdpConnected: false }).hint ?? "", /连接已断开/);
   });
 
   it("tracks success, timeouts and orphaned commands", () => {
@@ -56,7 +57,7 @@ describe("CommandHealth", () => {
     let snap = h.snapshot({ cdpConnected: true });
     assert.equal(snap.state, "stalled");
     assert.equal(snap.timeouts.queue, STALLED_AFTER_TIMEOUTS);
-    assert.match(snap.hint ?? "", /queued/);
+    assert.match(snap.hint ?? "", /排在/);
     h.finish(h.start("tab_list", "s"), true);
     snap = h.snapshot({ cdpConnected: true });
     assert.equal(snap.state, "ok");
@@ -80,7 +81,7 @@ describe("CommandHealth", () => {
     h.recordLag(LAG_STALLED_MS);
     const snap = h.snapshot({ cdpConnected: true });
     assert.equal(snap.state, "stalled");
-    assert.match(snap.hint ?? "", /event loop/);
+    assert.match(snap.hint ?? "", /事件循环/);
     now += 60_000;
     h.recordLag(0);
     assert.equal(h.snapshot({ cdpConnected: true }).state, "ok", "old samples age out");
@@ -98,7 +99,21 @@ describe("CommandHealth", () => {
       const other = recoveryHint("degraded", kind, 0, "linux", { shortId: "a1f3", own: false });
       assert.doesNotMatch(other, /tab close/, kind);
       assert.match(other, /不要关闭/);
-      assert.match(recoveryHint("degraded", kind), /only if this session opened or claimed it/, "unknown tab: closing is conditional");
+      assert.match(recoveryHint("degraded", kind), /只能关闭当前会话打开或认领的标签/, "unknown tab: closing is conditional");
+    }
+  });
+
+  it("words every recovery hint in plain Chinese, each sentence once (batch 3 item 16)", () => {
+    for (const platform of ["linux", "win32"] as const) {
+      for (const tab of [undefined, { shortId: "a1f3", own: true }, { shortId: "a1f3", own: false }]) {
+        for (const kind of ["cdp_connect", "queue", "cdp", "dispatch", undefined] as const) {
+          const hint = recoveryHint("degraded", kind, 0, platform, tab);
+          assert.equal(hintProblem(hint), null, hint);
+        }
+        for (const hint of [recoveryHint("disconnected", undefined, 0, platform, tab), recoveryHint("stalled", undefined, 60_000, platform, tab)]) {
+          assert.equal(hintProblem(hint), null, hint);
+        }
+      }
     }
   });
 });

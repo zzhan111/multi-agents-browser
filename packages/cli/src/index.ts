@@ -34,7 +34,7 @@ import { historyCommand } from "./commands/history.js";
 import { shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
 import { getDaemonPath } from "./daemon-manager.js";
 import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
-import { browserModeDetail, explainError, type BrowserModeAction, type ErrorInfo } from "@ma-browser/shared";
+import { BUILD_COMMIT, browserModeDetail, explainError, type BrowserModeAction, type ErrorInfo } from "@ma-browser/shared";
 
 declare const __BB_BROWSER_VERSION__: string;
 
@@ -280,7 +280,7 @@ async function main(): Promise<void> {
 
   // 处理全局选项
   if (parsed.flags.version) {
-    console.log(VERSION);
+    console.log(`${VERSION} (commit ${BUILD_COMMIT})`);
     return;
   }
 

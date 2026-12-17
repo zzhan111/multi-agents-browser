@@ -54,6 +54,8 @@ pnpm install && pnpm build
 npm link            # 把本仓库的 ma-browser 和 ma-browser-mcp 放到 PATH
 ```
 
+Linux 上改用 `scripts/install-linux.sh` 代替 `npm link`：它给 ma-browser 复制一份自己的 node（用 mise 或 nvm 换 node 版本不会坏），写好 `~/.local/bin/ma-browser` 和 `ma-browser-mcp`，并启用 systemd 用户单元 `ma-browser-daemon`。daemon 的环境变量用 `--env KEY=VALUE` 传，详见 `--help`。`ma-browser status` 会显示 daemon 运行的提交，以及是否落后 `origin/main`。
+
 npm 上的 `ma-browser` 是本仓库的保留名，不含代码；请按上面的方式从源码安装。
 
 ### 使用

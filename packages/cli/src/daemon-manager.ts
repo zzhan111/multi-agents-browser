@@ -142,7 +142,8 @@ export async function daemonCommand(request: Request): Promise<Response> {
     return withErrorInfo(await httpJson<Response>("POST", "/command", cachedInfo, body, clientTimeout, { resolveStatuses: [400, 503, 504] }));
   } catch (error) {
     if (error instanceof DaemonTimeoutError) {
-      throw new Error(await describeDaemonTimeout(cachedInfo, request.action, clientTimeout));
+      const info = await describeDaemonTimeout(cachedInfo, request.action, clientTimeout);
+      throw Object.assign(new Error(info.error), { hint: info.hint, action: info.action, code: info.code });
     }
     throw error;
   }

@@ -12,6 +12,7 @@ import {
 } from "../command-timeouts.js";
 import { DaemonTimeoutError, describeDaemonTimeout, httpJson } from "../daemon-client.js";
 import { COMMAND_TIMEOUT } from "../constants.js";
+import { hintProblem } from "./hint-language.js";
 
 describe("commandTimeoutMs", () => {
   it("keeps the 30s default for ordinary actions", () => {
@@ -97,19 +98,37 @@ describe("describeDaemonTimeout", () => {
   const info = { host: "127.0.0.1", port: 1, token: "t" };
 
   it("blames the command when /status still answers", async () => {
-    const probe = (async () => ({ health: { state: "degraded", reasons: ["1 consecutive command timeout(s)"], hint: "Close the tab." } })) as typeof httpJson;
-    const msg = await describeDaemonTimeout(info, "screenshot", 65_000, probe);
-    assert.match(msg, /"screenshot".*65s/);
-    assert.match(msg, /\/status still answers/);
-    assert.match(msg, /degraded/);
-    assert.match(msg, /Close the tab\./);
+    const probe = (async () => ({ health: { state: "degraded", reasons: ["1 consecutive command timeout(s)"], hint: "先关掉卡住的标签。" } })) as typeof httpJson;
+    const r = await describeDaemonTimeout(info, "screenshot", 65_000, probe);
+    assert.match(r.error, /"screenshot".*65s/);
+    assert.match(r.error, /\/status still answers/);
+    assert.match(r.error, /degraded/);
+    assert.equal(r.hint, "先关掉卡住的标签。", "the daemon's own hint, said once in the hint");
+    assert.doesNotMatch(r.error, /先关掉/);
+    assert.equal(r.code, "timeout");
   });
 
   it("blames the daemon when /status is silent too", async () => {
     const probe = (async () => {
       throw new Error("nope");
     }) as typeof httpJson;
-    const msg = await describeDaemonTimeout(info, "eval", 35_000, probe);
-    assert.match(msg, /unresponsive \(event loop blocked\) or restarting/);
+    const r = await describeDaemonTimeout(info, "eval", 35_000, probe);
+    assert.match(r.error, /unresponsive \(event loop blocked\) or restarting/);
+    assert.match(r.hint, /daemon 没有响应/);
+  });
+});
+
+describe("describeDaemonTimeout hints", () => {
+  it("are plain Chinese, said once, and not repeated in the error", async () => {
+    const info = { host: "127.0.0.1", port: 1, token: "t" };
+    const results = [
+      await describeDaemonTimeout(info, "click", 30_000, (async () => ({ health: { state: "degraded" } })) as typeof httpJson),
+      await describeDaemonTimeout(info, "click", 30_000, (async () => ({ cdpConnected: false })) as typeof httpJson),
+      await describeDaemonTimeout(info, "click", 30_000, (async () => { throw new Error("down"); }) as typeof httpJson),
+    ];
+    for (const r of results) {
+      assert.equal(hintProblem(r.hint), null, r.hint);
+      assert.ok(!r.error.includes(r.hint), r.error);
+    }
   });
 });

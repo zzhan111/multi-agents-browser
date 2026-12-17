@@ -227,7 +227,7 @@ describe("upload under the per-action budget (issues #30 + #32)", () => {
     assert.equal(res.status, 504);
     assert.equal((json.timeout as Json).kind, "cdp");
     assert.equal((json.timeout as Json).cdpMethod, "DOM.setFileInputFiles");
-    assert.match(String(json.error), /BB_COMMAND_TIMEOUT_UPLOAD_MS/);
+    assert.match(String(json.hint), /BB_COMMAND_TIMEOUT_UPLOAD_MS/, "the hint says which budget to raise");
 
     const health = ((await (await fetch(`http://127.0.0.1:${port}/status`)).json()) as Json).health as Json;
     assert.equal(health.consecutiveTimeouts, 1);

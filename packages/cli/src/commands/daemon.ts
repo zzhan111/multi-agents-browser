@@ -1,4 +1,5 @@
 import { ensureDaemon, getDaemonStatus, stopDaemon } from "../daemon-manager.js";
+import { checkDeploy } from "../deploy-check.js";
 
 export interface DaemonOptions {
   json?: boolean;
@@ -19,13 +20,15 @@ export async function statusCommand(
     return;
   }
 
+  const deploy = checkDeploy(typeof status.commit === "string" ? status.commit : undefined);
   if (options.json) {
-    console.log(JSON.stringify(status, null, 2));
+    console.log(JSON.stringify({ ...status, deploy }, null, 2));
     return;
   }
 
   // Human-readable output
   console.log(`Daemon running: ${status.running ? "yes" : "no"}`);
+  console.log(`Commit:         ${deploy.running}${deployState(deploy)}`);
   console.log(`CDP connected:  ${status.cdpConnected ? "yes" : "no"}`);
   console.log(`Uptime:         ${formatUptime(status.uptime as number)}`);
   console.log(`Global seq:     ${status.currentSeq ?? "N/A"}`);
@@ -70,6 +73,11 @@ export async function statusCommand(
     }
   } else {
     console.log("\nNo tabs");
+  }
+
+  if (deploy.warning) {
+    console.log(`\n⚠️ ${deploy.warning}`);
+    if (deploy.action) console.log(`   更新：${deploy.action}`);
   }
 
   if (health && health.state !== "ok" && health.hint) {
@@ -141,6 +149,13 @@ export function formatHealth(health: HealthView | undefined, now = Date.now()): 
     lines.push(`  in flight:    ${c.action} ${Math.round(c.ageMs / 1000)}s${c.orphaned ? " (timed out, still running)" : ""}`);
   }
   return lines;
+}
+
+function deployState(d: ReturnType<typeof checkDeploy>): string {
+  if (d.unknown) return ` (${d.unknown})`;
+  if (d.behind) return ` (落后 ${d.upstream} ${d.behind} 个提交)`;
+  if (d.ahead) return ` (比 ${d.upstream} 多 ${d.ahead} 个提交)`;
+  return ` (与 ${d.upstream} 一致)`;
 }
 
 /** Format a duration given in seconds (the daemon reports uptime in seconds). */

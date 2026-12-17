@@ -1,9 +1,20 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { defineConfig } from "tsup";
 
 const packageJson = JSON.parse(
   readFileSync(new URL("./package.json", import.meta.url), "utf8"),
 ) as { version: string };
+
+// `ma-browser --version` and `status` report the commit they were built from,
+// so a deployment that is behind origin/main shows it.
+const commit = (() => {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "unknown";
+  }
+})();
 
 export default defineConfig({
   entry: {
@@ -23,6 +34,7 @@ export default defineConfig({
   },
   define: {
     __BB_BROWSER_VERSION__: JSON.stringify(packageJson.version),
+    __MA_BROWSER_COMMIT__: JSON.stringify(commit),
   },
   // 全部 bundle 进去（npx 可用），只保留 ws（CommonJS 动态 require）
   noExternal: [/^(?!ws$).*/],

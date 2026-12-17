@@ -5,7 +5,7 @@
  * to communicate with the ma-browser daemon process.
  */
 
-import { browserDownRecovery } from "./errors.js";
+import { browserDownRecovery, type ErrorInfo } from "./errors.js";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { homedir, release } from "node:os";
@@ -277,7 +277,7 @@ interface StatusProbe {
 }
 
 /**
- * Turn "the client gave up waiting" into an actionable message by probing
+ * Turn "the client gave up waiting" into an actionable error by probing
  * GET /status (2 s): if the daemon still answers, the command itself is stuck
  * (the daemon's own budget should have answered first — likely a wedged tab);
  * if it does not, the daemon event loop is blocked or it is restarting.
@@ -287,27 +287,30 @@ export async function describeDaemonTimeout(
   action: string,
   timeoutMs: number,
   probe: typeof httpJson = httpJson,
-): Promise<string> {
+): Promise<ErrorInfo> {
   const head = `Command "${action}" got no response from the daemon within ${Math.round(timeoutMs / 1000)}s`;
   try {
     const status = await probe<StatusProbe>("GET", "/status", info, undefined, 2000);
     const health = status.health;
     // Check the browser connection before blaming a tab: a closed browser is not a wedged tab.
     if (status.cdpConnected === false) {
-      const recovery = browserDownRecovery();
-      return `${head}: Chrome is disconnected from the daemon (CDP connection lost). ${recovery.hint} Run: ${recovery.action}`;
+      return { error: `${head}: Chrome is disconnected from the daemon (CDP connection lost)`, code: "cdp_disconnected", ...browserDownRecovery() };
     }
     const state = health?.state ? ` Daemon health: ${health.state}${health.reasons?.length ? ` (${health.reasons.join("; ")})` : ""}.` : "";
-    return (
-      `${head}, but /status still answers — the command is stuck in the daemon (wedged tab or browser).${state} ` +
-      (health?.hint ?? "Dismiss any open dialog and retry; close the target tab only if this session opened or claimed it. 别的标签可能是用户的页面在忙，不要关闭它，稍后再试或告诉用户。")
-    );
+    return {
+      error: `${head}, but /status still answers — the command is stuck in the daemon (wedged tab or browser).${state}`,
+      hint: health?.hint ?? "先处理页面上的对话框再重试；只能关闭当前会话打开或认领的标签，别的标签可能是用户的页面在忙，不要关闭它，稍后再试或告诉用户。",
+      action: "ma-browser status",
+      code: "timeout",
+    };
   } catch {
-    return (
-      `${head}, and /status does not answer either — the daemon is unresponsive (event loop blocked) or restarting. ` +
-      (process.platform === "win32"
-        ? "Wait a few seconds and retry; if it persists, restart it (`ma-browser daemon shutdown`, or restart the tray)."
-        : "Wait a few seconds and retry; if it persists, restart it with `ma-browser daemon shutdown`.")
-    );
+    return {
+      error: `${head}, and /status does not answer either — the daemon is unresponsive (event loop blocked) or restarting`,
+      hint: process.platform === "win32"
+        ? "daemon 没有响应（事件循环卡住或正在重启）。等几秒再试；一直这样就运行 ma-browser daemon shutdown 或在托盘里重启它。"
+        : "daemon 没有响应（事件循环卡住或正在重启）。等几秒再试；一直这样就运行 ma-browser daemon shutdown 重启它。",
+      action: "ma-browser status",
+      code: "daemon_unreachable",
+    };
   }
 }

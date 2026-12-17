@@ -530,13 +530,13 @@ async function siteRun(
     // A login problem gets the login advice; anything else keeps the daemon's hint and action.
     const isAuthError = /401|403|unauthorized|forbidden|not.?logged|login.?required|sign.?in|\bauth/i.test(error);
     const login = isAuthError && site.domain
-      ? { hint: `Open https://${site.domain} in the ma-browser Chrome and make sure you are logged in, then retry.`, action: `ma-browser open https://${site.domain}` }
+      ? { hint: `在 ma-browser 用的浏览器里打开 https://${site.domain}，确认已经登录，再重试。`, action: `ma-browser open https://${site.domain}` }
       : undefined;
     if (options.json) {
       console.log(JSON.stringify({ id: request.id, success: false, ...explainError(error, login ?? response) }));
     } else {
       console.error(`[error] site ${name}: ${error}`);
-      if (login) console.error(`  Hint: ${login.hint}\n  下一步：${login.action}`);
+      if (login) console.error(`  提示：${login.hint}\n  下一步：${login.action}`);
     }
     process.exit(1);
   }

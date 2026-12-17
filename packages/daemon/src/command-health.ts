@@ -212,14 +212,17 @@ export interface HintTab {
   own: boolean;
 }
 
-/** The tab-closing part of a recovery hint, by who owns the tab. */
+/** The sentence of a recovery hint about closing the tab, by who owns the tab. */
 export function closeTabAdvice(tab?: HintTab): string {
-  if (tab?.own) return `close the wedged tab (\`ma-browser tab close --id ${tab.shortId}\`)`;
-  if (tab) return `标签 ${tab.shortId} 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户`;
-  return "close the tab only if this session opened or claimed it (`ma-browser tab close --id <tab>`); 别的标签可能是用户的页面在忙（例如导出报表），不要关闭它，稍后再试或告诉用户";
+  if (tab?.own) return `可以关掉卡住的标签：ma-browser tab close --id ${tab.shortId}。`;
+  if (tab) return `标签 ${tab.shortId} 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户。`;
+  return "只能关闭当前会话打开或认领的标签（ma-browser tab close --id <tab>）；别的标签可能是用户的页面在忙（例如导出报表），不要关闭它，稍后再试或告诉用户。";
 }
 
-/** Human-readable recovery path for a non-ok state; names the Windows tray only on Windows. */
+/**
+ * Recovery path for a non-ok state, in Chinese like every other hint; names
+ * the Windows tray only on Windows.
+ */
 export function recoveryHint(
   state: HealthState,
   lastKind: CommandTimeoutKind | undefined,
@@ -228,22 +231,22 @@ export function recoveryHint(
   tab?: HintTab,
 ): string {
   const restartBrowser = platform === "win32"
-    ? "restart the managed browser (`ma-browser mode headed` from the tray)"
-    : "restart the browser (or `ma-browser daemon shutdown` so the next command reconnects)";
+    ? "从托盘重启受管浏览器（ma-browser mode headed）"
+    : "重启浏览器（或运行 ma-browser daemon shutdown，下一条命令会重新连接）";
   if (state === "disconnected") {
-    return `Browser/CDP is not connected (the browser closed or crashed). ${restartBrowser[0].toUpperCase()}${restartBrowser.slice(1)}, then \`ma-browser tab list\`.`;
+    return `浏览器的 CDP 连接已断开（浏览器关闭或崩溃）。${restartBrowser}，再运行 ma-browser tab list。`;
   }
   if (eventLoopLagMs >= LAG_STALLED_MS) {
-    return `The daemon event loop is blocked. Restart it: \`ma-browser daemon shutdown\` (${platform === "win32" ? "the tray or " : ""}the next CLI call starts a fresh one).`;
+    return `daemon 的事件循环被卡住了。运行 ma-browser daemon shutdown 重启它，${platform === "win32" ? "托盘或" : ""}下一条命令会启动新的 daemon。`;
   }
   switch (lastKind) {
     case "cdp":
-      return `The browser stopped answering CDP calls. Dismiss any open dialog (\`ma-browser dialog accept\`) or ${closeTabAdvice(tab)}; if it persists, ${restartBrowser}.`;
+      return `浏览器不再响应 CDP 调用。先处理页面上的对话框（ma-browser dialog accept）。${closeTabAdvice(tab)}仍然不行就${restartBrowser}。`;
     case "queue":
-      return `Commands are queued behind slow or stuck ones. Check \`ma-browser status --json\` → health.inflight; ${closeTabAdvice(tab)}; or restart the browser.`;
+      return `命令排在慢命令或卡住的命令后面，用 ma-browser status --json 查看 health.inflight。${closeTabAdvice(tab)}也可以${restartBrowser}。`;
     case "cdp_connect":
-      return `The browser connection did not become ready. ${restartBrowser[0].toUpperCase()}${restartBrowser.slice(1)} and retry.`;
+      return `浏览器连接没有就绪。${restartBrowser}，然后重试。`;
     default:
-      return `Commands are timing out inside the daemon. Retry; to unblock, ${closeTabAdvice(tab)}; if it persists, \`ma-browser daemon shutdown\` to restart the daemon.`;
+      return `命令在 daemon 内部超时，可以重试。${closeTabAdvice(tab)}仍然不行就运行 ma-browser daemon shutdown 重启 daemon。`;
   }
 }

@@ -19,9 +19,9 @@ test("eval: expressions stay as is; statements run in an async IIFE", async () =
 
 test("recovery hints name the Windows tray only on Windows", () => {
   for (const kind of ["cdp_connect", "cdp", undefined] as const) {
-    assert.doesNotMatch(recoveryHint("degraded", kind, 0, "linux"), /Windows|tray/i);
+    assert.doesNotMatch(recoveryHint("degraded", kind, 0, "linux"), /Windows|tray|托盘/i);
   }
-  assert.doesNotMatch(recoveryHint("disconnected", undefined, 0, "linux"), /Windows|tray/i);
-  assert.doesNotMatch(recoveryHint("stalled", undefined, 60_000, "linux"), /Windows|tray/i, "event-loop hint too");
-  assert.match(recoveryHint("disconnected", undefined, 0, "win32"), /tray/);
+  assert.doesNotMatch(recoveryHint("disconnected", undefined, 0, "linux"), /Windows|tray|托盘/i);
+  assert.doesNotMatch(recoveryHint("stalled", undefined, 60_000, "linux"), /Windows|tray|托盘/i, "event-loop hint too");
+  assert.match(recoveryHint("disconnected", undefined, 0, "win32"), /托盘/);
 });

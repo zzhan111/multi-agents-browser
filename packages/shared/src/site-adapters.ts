@@ -152,9 +152,9 @@ function errnoOf(e: unknown): string {
 function readFailure(source: AdapterSource, path: string, e: unknown): CatalogDiagnostic {
   const code = errnoOf(e);
   const error = e instanceof Error ? e.message : String(e);
-  let hint = `Could not read ${path}; check that it is readable.`;
-  if (code === "EACCES" || code === "EPERM") hint = `Permission denied reading ${path}; fix its permissions.`;
-  else if (code === "ENOTDIR") hint = `${path} is not a directory; move it aside so adapters can be installed there.`;
+  let hint = `读不了 ${path}，检查它是否可读。`;
+  if (code === "EACCES" || code === "EPERM") hint = `没有权限读取 ${path}，请修正它的权限。`;
+  else if (code === "ENOTDIR") hint = `${path} 不是目录，把它挪开，adapter 才能装到这里。`;
   return { source, path, code, error, hint, action: "" };
 }
 
@@ -265,29 +265,29 @@ export function catalogBaseStatus(catalog: AdapterCatalog): Exclude<CatalogStatu
 }
 
 function statusAdvice(catalog: AdapterCatalog, status: CatalogStatus): { hint: string; action: string } {
-  const paths = catalog.sources.map((s) => s.path).join(" and ");
+  const paths = catalog.sources.map((s) => s.path).join(" 和 ");
   switch (status) {
     case "not_installed":
       return {
-        hint: `No site adapter library is installed (neither ${paths} exists). Install the community library, then search again. Adapters may still need a logged-in browser session.`,
+        hint: `还没有安装任何 site adapter 库（${paths} 都不存在）。先安装社区库再搜索；有些 adapter 还需要浏览器里已登录。`,
         action: SITE_UPDATE_ACTION,
       };
     case "empty":
       return communityMissing(catalog)
-        ? { hint: `No adapters in ${paths}; the community library is not installed.`, action: SITE_UPDATE_ACTION }
-        : { hint: `Adapter directories exist but no adapters were loaded from them (${paths}); check their contents.`, action: "" };
+        ? { hint: `${paths} 里没有 adapter，社区库还没有安装。`, action: SITE_UPDATE_ACTION }
+        : { hint: `adapter 目录存在，但没有从中加载到任何 adapter（${paths}），检查目录里的内容。`, action: "" };
     case "degraded":
       return {
-        hint: "Some adapter files or directories could not be read, so these results may be incomplete; see diagnostics.",
+        hint: "有些 adapter 文件或目录读不了，结果可能不全，详情见 diagnostics。",
         action: "",
       };
     case "no_match":
       return communityMissing(catalog)
-        ? { hint: "No installed adapter matches; the community library is not installed and may have one.", action: SITE_UPDATE_ACTION }
-        : { hint: "No installed adapter matches this query.", action: "" };
+        ? { hint: "已安装的 adapter 里没有匹配的；社区库还没有安装，里面可能有。", action: SITE_UPDATE_ACTION }
+        : { hint: "已安装的 adapter 里没有匹配这个查询的。", action: "" };
     case "ok":
       return communityMissing(catalog)
-        ? { hint: "The community adapter library is not installed; only private adapters are listed.", action: "" }
+        ? { hint: "社区 adapter 库还没有安装，这里只列出了私有 adapter。", action: "" }
         : { hint: "", action: "" };
   }
 }
@@ -321,11 +321,11 @@ export function adapterNotFound(catalog: AdapterCatalog, name: string, suggestio
   const error = `Site adapter '${name}' not found`;
   const status = catalogBaseStatus(catalog);
   if (status !== "ok") return { error, status, ...statusAdvice(catalog, status) };
-  if (suggestions.length) return { error, status, hint: `Did you mean: ${suggestions.join(", ")}?`, action: "" };
+  if (suggestions.length) return { error, status, hint: `你是不是要找：${suggestions.join("、")}？`, action: "" };
   if (communityMissing(catalog)) {
-    return { error, status, hint: "The community adapter library is not installed and may provide it.", action: SITE_UPDATE_ACTION };
+    return { error, status, hint: "社区 adapter 库还没有安装，里面可能有这个 adapter。", action: SITE_UPDATE_ACTION };
   }
-  return { error, status, hint: "Check the name with site_search; newer community adapters arrive with site update.", action: "" };
+  return { error, status, hint: "用 site_search 核对名字；更新的社区 adapter 要运行 site update 才会装上。", action: "" };
 }
 
 /** Structural check so clients reject a pre-#44 daemon's bare response instead of misreading it as a status. */

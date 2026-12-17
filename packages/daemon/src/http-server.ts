@@ -12,11 +12,12 @@
  */
 
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
-import { chmodSync, openSync, writeSync, mkdirSync, statSync, renameSync, unlinkSync } from "node:fs";
+import { chmodSync, closeSync, fstatSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { isIP } from "node:net";
 import type { Request } from "@ma-browser/shared";
 import {
+  BUILD_COMMIT,
   DAEMON_PORT,
   actionTimeoutEnvName,
   browserDownRecovery,
@@ -380,7 +381,7 @@ export class HttpServer {
           const reason = this.cdp.lastError || "unknown";
           const error = `Chrome not connected (CDP at ${cdpTarget}): ${reason}`;
           const timeout = timedOut ? timeoutInfo("cdp_connect") : undefined;
-          if (timeout) this.health.timedOut(token, timeout, error, false);
+          if (timeout) this.recordTimeout(token, timeout, error, false, session.id);
           else this.health.finish(token, false, err instanceof Error ? err.message : error);
           this.sendJson(res, 503, {
             id: request.id,
@@ -407,10 +408,10 @@ export class HttpServer {
         if (!(err instanceof SchedulerTimeoutError)) throw err;
         const timeout = timeoutInfo("queue");
         const hintTab = this.hintTab(token, request, session);
-        const error = this.timeoutMessage(timeout, `waiting for a command slot; ${err.stats.globalInFlight} in flight, ${err.stats.queueDepth} queued`, hintTab);
-        this.health.timedOut(token, timeout, error, false);
+        const error = this.timeoutMessage(timeout, `waiting for a command slot; ${err.stats.globalInFlight} in flight, ${err.stats.queueDepth} queued`);
+        this.recordTimeout(token, timeout, error, false, session.id, hintTab);
         this.history?.record(action, request, session.id)?.(false);
-        this.sendJson(res, 504, { id: request.id, success: false, error, timeout, code: "timeout", ...this.timeoutRecovery("queue", hintTab) });
+        this.sendJson(res, 504, { id: request.id, success: false, error, timeout, code: "timeout", ...this.timeoutRecovery(timeout, hintTab) });
         return;
       }
 
@@ -447,7 +448,7 @@ export class HttpServer {
           // A browser that went away mid-command is a disconnect, not a wedged tab.
           if (!this.cdp.connected) {
             const error = `Command "${action}" could not finish: Chrome disconnected (CDP at ${this.cdp.host}:${this.cdp.port}: ${this.cdp.lastError ?? "connection lost"})`;
-            this.health.timedOut(token, timeoutInfo("cdp_connect"), error, true);
+            this.recordTimeout(token, timeoutInfo("cdp_connect"), error, true, session.id);
             finish?.(false);
             this.sendJson(res, 503, { id: request.id, success: false, error, code: "cdp_disconnected", ...browserDownRecovery() });
             return;
@@ -469,10 +470,10 @@ export class HttpServer {
             : orphans > 0
               ? `daemon-side work did not finish — likely queued behind ${orphans} earlier timed-out command(s) still running on the same tab`
               : "daemon-side work did not finish";
-          const error = this.timeoutMessage(info, detail, hintTab);
-          this.health.timedOut(token, info, error, true);
+          const error = this.timeoutMessage(info, detail);
+          this.recordTimeout(token, info, error, true, session.id, hintTab);
           finish?.(false);
-          this.sendJson(res, 504, { id: request.id, success: false, error, timeout: info, code: "timeout", ...this.timeoutRecovery(info.kind, hintTab) });
+          this.sendJson(res, 504, { id: request.id, success: false, error, timeout: info, code: "timeout", ...this.timeoutRecovery(info, hintTab) });
           return;
         }
         finish?.(response.success !== false, response.data?.tab);
@@ -498,6 +499,17 @@ export class HttpServer {
     }
   }
 
+  /** Count a timeout in /status health and log it at warn level with its classification. */
+  private recordTimeout(token: number, info: CommandTimeoutInfo, error: string, stillRunning: boolean, sessionId: string, tab?: HintTab): void {
+    this.health.timedOut(token, info, error, stillRunning);
+    const where = [
+      `session=${sessionId}`,
+      tab && `tab=${tab.shortId}${tab.own ? "" : " (not opened by this session)"}`,
+      info.cdpMethod && `cdpMethod=${info.cdpMethod}`,
+    ].filter(Boolean).join(" ");
+    console.warn(`[Daemon] Command timeout [${info.kind}] ${info.action} after ${info.elapsedMs}ms (budget ${info.budgetMs}ms) ${where}: ${error}`);
+  }
+
   /** The tab a timed-out command worked on, and whether the caller may close it. */
   private hintTab(token: number, request: Request, session: AgentSession): HintTab | undefined {
     const tab = this.cdp.commandTab(token, request.tabId, session.currentTargetId);
@@ -505,20 +517,18 @@ export class HttpServer {
   }
 
   /** hint + action of a timeout: never point at closing a tab the caller does not own. */
-  private timeoutRecovery(kind: CommandTimeoutInfo["kind"], tab?: HintTab): { hint: string; action: string } {
+  private timeoutRecovery(info: CommandTimeoutInfo, tab?: HintTab): { hint: string; action: string } {
     return {
-      hint: recoveryHint("degraded", kind, 0, process.platform, tab),
+      hint: `${recoveryHint("degraded", info.kind, 0, process.platform, tab)}如果命令只是慢，可以用环境变量 ${actionTimeoutEnvName(info.action)} 调大时限。`,
       action: tab && !tab.own ? "" : "ma-browser status --json",
     };
   }
 
-  /** Readable timeout error: what timed out, where, and how to recover. */
-  private timeoutMessage(info: CommandTimeoutInfo, detail: string, tab?: HintTab): string {
+  /** Technical timeout error: what timed out and where. How to recover is the hint's job, said once. */
+  private timeoutMessage(info: CommandTimeoutInfo, detail: string): string {
     return (
       `Command "${info.action}" timed out after ${Math.round(info.budgetMs / 1000)}s [${info.kind}]: ${detail}. ` +
-      "It was cancelled and will not run afterwards. " +
-      recoveryHint("degraded", info.kind, 0, process.platform, tab) +
-      ` Raise the budget with ${actionTimeoutEnvName(info.action)} if the command is just slow.`
+      "It was cancelled and will not run afterwards."
     );
   }
 
@@ -542,6 +552,8 @@ export class HttpServer {
 
     this.sendJson(res, 200, {
       running: true,
+      // The build this daemon process runs; the CLI compares it with origin/main.
+      commit: BUILD_COMMIT,
       cdpConnected: this.cdp.connected,
       cdpPort: this.cdp.port,
       browsers: await this.cdp.infoWithManaged(),
@@ -820,25 +832,6 @@ class LogStore {
 export const logStore = new LogStore();
 
 /**
- * Call once at daemon startup to intercept `console.error` (which the daemon
- * uses for all operational logging) and feed entries into `logStore`.
- *
- * Original write still goes to stderr so nothing is lost. When `logFilePath`
- * is provided, each line is also appended there so startup failures are
- * diagnosable after the fact (the tray's "打开日志文件夹" opens this dir).
- */
-/** Map console method name → log level.
- *  This daemon uses console.error as its standard output stream, so
- *  console.error → "info" preserves historical behaviour. */
-const METHOD_TO_LEVEL: Record<string, LogEntry["level"]> = {
-  error: "info",
-  warn: "warn",
-  info: "info",
-  log: "info",
-  debug: "debug",
-};
-
-/**
  * Host header check against DNS rebinding: only IP literals (the WSL client
  * dials the Windows host IP) and localhost. A rebinding attack always uses a
  * hostname it controls, so it never passes.
@@ -849,64 +842,127 @@ export function isAllowedHost(hostHeader: string | undefined): boolean {
   return host === "localhost" || isIP(host.replace(/^\[|\]$/g, "")) !== 0;
 }
 
-/** Rotate logFilePath if it exceeds maxSize bytes, keeping up to `keep` archives. */
-function rotateLog(filePath: string, maxSize: number, keep: number): void {
-  try {
-    const st = statSync(filePath);
-    if (st.size < maxSize) return;
-  } catch {
-    return;
-  }
-  for (let i = keep; i >= 1; i--) {
-    const oldPath = i === 1 ? filePath : `${filePath}.${i}`;
-    const newPath = `${filePath}.${i + 1}`;
-    try {
-      if (i === keep) { try { unlinkSync(newPath); } catch {} }
-      renameSync(oldPath, newPath);
-    } catch {}
-  }
-}
+/**
+ * Append-only log file capped at `maxBytes`: when a write would cross it, the
+ * file becomes `<path>.1` (older ones shift up to `<path>.<keep>`) and a fresh
+ * one starts. Writes are synchronous, so a daemon that exits right after a
+ * fatal error still leaves its last lines on disk.
+ */
+export class RotatingLogFile {
+  private fd: number | null = null;
+  private size = 0;
 
-export function installLogInterceptor(logFilePath?: string): void {
-  // Synchronous appends (not a WriteStream): a daemon that dies right after
-  // startup — e.g. listen EADDRINUSE followed by process.exit(1) — must still
-  // leave its last words in daemon.log. A stream's queued writes are dropped
-  // by process.exit, which left an empty log with no clue why startup failed.
-  let fileSink: number | null = null;
-  if (logFilePath) {
+  constructor(
+    readonly path: string,
+    private readonly maxBytes = 10 * 1024 * 1024,
+    private readonly keep = 3,
+  ) {}
+
+  /** Open (or create, mode 600) the file; false when it cannot be opened. */
+  open(): boolean {
     try {
-      mkdirSync(dirname(logFilePath), { recursive: true });
-      rotateLog(logFilePath, 10 * 1024 * 1024, 3);
-      fileSink = openSync(logFilePath, "a", 0o600);
-      try { chmodSync(logFilePath, 0o600); } catch {}
-      writeSync(
-        fileSink,
-        `\n===== ma-browser daemon started ${new Date().toISOString()} (pid ${process.pid}) =====\n`,
-      );
+      mkdirSync(dirname(this.path), { recursive: true });
+      this.fd = openSync(this.path, "a", 0o600);
+      try { chmodSync(this.path, 0o600); } catch {}
+      this.size = fstatSync(this.fd).size;
+      return true;
     } catch {
-      // Best-effort: if we can't open the log file, keep logging to stderr.
+      this.fd = null;
+      return false;
     }
   }
 
-  const orig: Record<string, (...args: unknown[]) => void> = {};
+  write(text: string): void {
+    if (this.fd === null) return;
+    const bytes = Buffer.byteLength(text);
+    if (this.size > 0 && this.size + bytes > this.maxBytes) this.rotate();
+    if (this.fd === null) return;
+    try {
+      writeSync(this.fd, text);
+      this.size += bytes;
+    } catch {}
+  }
+
+  private rotate(): void {
+    try { closeSync(this.fd!); } catch {}
+    this.fd = null;
+    try { unlinkSync(`${this.path}.${this.keep}`); } catch {}
+    for (let i = this.keep - 1; i >= 1; i--) {
+      try { renameSync(`${this.path}.${i}`, `${this.path}.${i + 1}`); } catch {}
+    }
+    try { renameSync(this.path, `${this.path}.1`); } catch {}
+    this.open();
+  }
+}
+
+/**
+ * Console method → log level. The daemon's routine log goes through
+ * console.error (stderr), so that stays "info"; failures use console.warn
+ * ("warn"), and crashes go through {@link logError} ("error").
+ */
+const METHOD_TO_LEVEL: Record<string, LogEntry["level"]> = {
+  error: "info",
+  warn: "warn",
+  info: "info",
+  log: "info",
+  debug: "debug",
+};
+
+let logFile: RotatingLogFile | null = null;
+/** Set while a console method writes, so the stderr hook does not record its line twice. */
+let inConsoleWrite = false;
+
+function recordLog(level: LogEntry["level"], msg: string): void {
+  const trimmed = msg.trimEnd();
+  if (!trimmed) return;
+  const entry: LogEntry = { ts: Date.now(), level, msg: trimmed };
+  logStore.push(entry);
+  logFile?.write(`${new Date(entry.ts).toISOString()} [${level}] ${trimmed}\n`);
+}
+
+function writeStderr(write: () => void): void {
+  inConsoleWrite = true;
+  try {
+    write();
+  } finally {
+    inConsoleWrite = false;
+  }
+}
+
+/**
+ * Call once at daemon startup. Every console call and every other write to
+ * stderr (Node warnings, a dependency's own output) is kept in `logStore` for
+ * /api/logs and, when `logFilePath` is given, appended to that file, rotated
+ * by size. The original output still reaches stdout/stderr.
+ */
+export function installLogInterceptor(
+  logFilePath?: string,
+  { maxBytes = 10 * 1024 * 1024, keep = 3 }: { maxBytes?: number; keep?: number } = {},
+): void {
+  if (logFilePath) {
+    const file = new RotatingLogFile(logFilePath, maxBytes, keep);
+    // Best-effort: if the file cannot be opened, keep logging to stderr.
+    if (file.open()) {
+      logFile = file;
+      file.write(`\n===== ma-browser daemon started ${new Date().toISOString()} (pid ${process.pid}) =====\n`);
+    }
+  }
+
   for (const method of ["log", "warn", "error", "debug", "info"] as const) {
-    orig[method] = (console[method] as (...a: unknown[]) => void).bind(console);
+    const orig = (console[method] as (...a: unknown[]) => void).bind(console);
     (console[method] as (...a: unknown[]) => void) = (...args: unknown[]) => {
       const msg = args.map((a) => (typeof a === "string" ? a : String(a))).join(" ");
-      const trimmed = msg.trimEnd();
-      if (trimmed) {
-        const level = METHOD_TO_LEVEL[method] ?? "info";
-        const entry: LogEntry = { ts: Date.now(), level, msg: trimmed };
-        logStore.push(entry);
-        if (fileSink !== null) {
-          try {
-            writeSync(fileSink, `${new Date(entry.ts).toISOString()} [${level}] ${trimmed}\n`);
-          } catch {}
-        }
-      }
-      orig[method](...args);
+      // Node prints its own warnings ("(node:123) Warning: ...") through console.error.
+      recordLog(method === "error" && /^\(node:\d+\) /.test(msg) ? "warn" : METHOD_TO_LEVEL[method] ?? "info", msg);
+      writeStderr(() => orig(...args));
     };
   }
+
+  const stderrWrite = process.stderr.write.bind(process.stderr) as (...a: unknown[]) => boolean;
+  process.stderr.write = ((chunk: unknown, ...rest: unknown[]) => {
+    if (!inConsoleWrite) recordLog("warn", typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8"));
+    return stderrWrite(chunk, ...rest);
+  }) as typeof process.stderr.write;
 
   // Writes are synchronous, so there is nothing to flush. The fd stays open so
   // the shutdown path's own log lines still reach the file; the OS closes it
@@ -915,3 +971,9 @@ export function installLogInterceptor(logFilePath?: string): void {
 }
 
 installLogInterceptor.flush = (): void => {};  // placeholder before first call
+
+/** Log at error level (crashes, fatal startup failures), to stderr and the log file. */
+export function logError(msg: string): void {
+  recordLog("error", msg);
+  writeStderr(() => process.stderr.write(`${msg}\n`));
+}

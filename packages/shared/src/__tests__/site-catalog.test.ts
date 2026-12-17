@@ -18,6 +18,7 @@ import {
   queryAdapterCatalog,
   type CatalogFs,
 } from "../site-adapters.js";
+import { hintProblem } from "./hint-language.js";
 
 const TWEETS = `/* @meta\n{"name":"twitter/tweets","description":"User tweets","domain":"x.com","args":{"screen_name":{"required":true},"count":{}}}\n*/\nasync function(args) { return args; }`;
 
@@ -106,7 +107,7 @@ test("private adapters only: ok, and the missing community library is still repo
     const catalog = loadAdapterCatalog(h.local, h.community);
     const all = queryAdapterCatalog(catalog);
     assert.equal(all.status, "ok");
-    assert.match(all.hint, /community/);
+    assert.match(all.hint, /社区/);
     assert.deepEqual(all.sources.map((s) => [s.source, s.status]), [["local", "ok"], ["community", "missing"]]);
 
     const miss = queryAdapterCatalog(catalog, { domain: "x.com" });
@@ -128,7 +129,7 @@ test("unreadable root → degraded with errno diagnostics, not missing", () => {
     assert.equal(community.skipped, 1);
     assert.equal(result.diagnostics[0].code, "EACCES");
     assert.equal(result.diagnostics[0].path, h.community);
-    assert.match(result.diagnostics[0].hint, /[Pp]ermission/);
+    assert.match(result.diagnostics[0].hint, /没有权限/);
   } finally {
     rmSync(h.root, { recursive: true, force: true });
   }
@@ -212,4 +213,24 @@ test("isAdapterCatalogResult rejects a pre-#44 daemon response", () => {
   assert.equal(isAdapterCatalogResult({ adapters: [], total: 0, cacheAge: 0 }), false);
   assert.equal(isAdapterCatalogResult([]), false);
   assert.equal(isAdapterCatalogResult({ adapters: [], sources: [], total: 0, status: "weird" }), false);
+});
+
+test("catalog hints are plain Chinese, said once", () => {
+  const h = home();
+  try {
+    const hints = [queryAdapterCatalog(loadAdapterCatalog(h.local, h.community)).hint];
+    write(h.local, "mine/a.js", TWEETS.replace("twitter/tweets", "mine/a"));
+    const catalog = loadAdapterCatalog(h.local, h.community);
+    hints.push(
+      queryAdapterCatalog(catalog).hint,
+      queryAdapterCatalog(catalog, { q: "zzz" }).hint,
+      adapterNotFound(catalog, "mine/b", ["mine/a"]).hint,
+      adapterNotFound(catalog, "zzz/zzz").hint,
+    );
+    mkdirSync(h.community);
+    hints.push(queryAdapterCatalog(loadAdapterCatalog(h.local, h.community, eaccesOn(h.community, "readdir"))).hint);
+    for (const hint of hints) assert.equal(hintProblem(hint), null, hint);
+  } finally {
+    rmSync(h.root, { recursive: true, force: true });
+  }
 });

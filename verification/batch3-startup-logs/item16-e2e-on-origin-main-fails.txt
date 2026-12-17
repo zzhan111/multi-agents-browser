@@ -1,0 +1,15 @@
+SKIP item 16: CLI error hints are one language and say each thing once
+FAIL first timeout, other's tab: The browser stopped answering CDP calls. Dismiss any open dialog (`ma-browser dialog accept`) or 标签 c4db 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户; if it persists, restart the browser (or `ma-browser daemon shutdown` so the next command reconnects).
++ actual - expected
+
++ 'English prose "The browser stopped answering CDP calls. Dismiss any open dialog"'
+- null
+
+
+===== ma-browser daemon started 2026-12-17T06:15:53.607Z (pid 46129) =====
+2026-12-17T06:15:53.611Z [info] [Daemon] HTTP server listening on http://127.0.0.1:26723
+2026-12-17T06:15:53.611Z [info] [Daemon] Auth token: <redacted>… (full token in daemon.json)
+2026-12-17T06:15:53.634Z [info] [Daemon] Connecting to Chrome CDP at 127.0.0.1:26926 (attempt 1)...
+2026-12-17T06:15:53.647Z [info] [Daemon] CDP connected, monitoring 1 tab(s)
+2026-12-17T06:15:58.575Z [info] [Daemon] Tab c4db answered nothing for 3s (renderer hung)
+

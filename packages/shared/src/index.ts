@@ -186,3 +186,5 @@ export {
 } from "./news-generator.js";
 
 export { UNTRUSTED_NOTICE, wrapUntrusted } from "./untrusted.js";
+
+export { BUILD_COMMIT } from "./build-info.js";
