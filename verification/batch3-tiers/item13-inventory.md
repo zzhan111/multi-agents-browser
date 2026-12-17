@@ -16,11 +16,11 @@ Standard check for a URL: `T=$(ma-browser open <URL> --json | jq -r .data.tab)`,
 | O4 | Warehouse and product lists | erp.lingxing.com, 领星 | R | Claude c5911f15, 12-14 | ma MCP | `https://erp.lingxing.com/erp/productManage`, product list |
 | O5 | Store authorizations, sales statistics | erp.lingxing.com, 领星 | R | agy 8142fa07, 12-15 | ma MCP via magpie | `https://erp.lingxing.com/erp/storeAuthorization`, store rows |
 | O6 | Slack voice memo over 10 MB | cloudlarkdev.slack.com, Slack | R | Claude 7abc87b5, 12-05 (managed profile) | Own CDP; now `~/Projects/reeng/adapters/slack_fallback/cdp_download.mjs` on 19825 | `https://cloudlarkdev.slack.com/`, workspace sidebar; no download |
-| O7 | Read a DingTalk document form | alidocs.dingtalk.com, 钉钉 | R | Claude f28767b9, 12-07 (managed profile, stopped at login) | ma CLI | the same `/i/nodes/` link, document body; URL not `login.dingtalk.com` |
+| O7 | Read a DingTalk document form | alidocs.dingtalk.com, 钉钉 | R | Claude f28767b9, 12-07 (managed profile, stopped at login) | ma CLI | `https://alidocs.dingtalk.com/i/nodes/QBnd5ExVEqkzdlpdSaz2E4KdVyeZqMmz`, document body; URL not `login.dingtalk.com` |
 | O8 | Browse the DingTalk team space | alidocs.dingtalk.com, 钉钉 | R | Claude 66b30ba4, 12-06 (managed profile, failed) | ma CLI | `https://alidocs.dingtalk.com/i/desktop/spaces`, space list |
 | O9 | 金典 ERP inventory and QC lookups | it.jd86.com, 金典 ERP | R | agy eaae45d7 12-14; Claude 6825bc6b 12-16; Amp threads 12-17 | ma MCP and CLI; skill `querying-jindian-erp` says "log in in omega's Chromium (19825)" | `https://it.jd86.com/core`, ERP menu; `https://it.jd86.com/AnalysisInventory`, inventory table |
 
-**O9 is not in the user's decision 1** (领星, 钉钉文档, Slack) but is active on omega. The user decides whether 金典 ERP also moves to orange on omega or stays on WIN only.
+**O9 moves to orange too** (user decision, 2026-12-17): the user logs in to 金典 ERP once in omega's orange browser, and the WIN managed Chrome keeps its own login. `scripts/install/omega-tiers.sh` points the `querying-jindian-erp` skill at the orange browser.
 
 ## Excluded
 
@@ -39,11 +39,11 @@ WIN, not Work (through the former 29825 tunnel or WIN-local 19825): W1 ERP item 
 
 ## Files that point at 19825, 9222 or chromium-ma and need retargeting after deployment
 
-Not changed by this branch (outside ma's scope); the deployment thread or the user updates them.
+Apart from the jd86 skill, not changed by this branch (outside ma's scope); the deployment thread or the user updates them.
 
 - `~/Projects/reeng/adapters/slack_fallback/cdp_download.mjs:2,13`, `memo_push.py:53`, `~/.config/reeng/slack_fallback.json:7`, `~/.config/recall/slack_fallback.json:7`, `~/Projects/reeng/config/slack_fallback.example.json:7`: CDP 19825
 - `~/.claude/skills/voice-memo-fuse/SKILL.md:27-28`: tells agents to log in to Slack in "ma-browser 的 Chromium，CDP 19825"
-- `~/.config/magpie/library/skills/querying-jindian-erp/SKILL.md:60,65` and `scripts/fetch_erp_detail.sh`: "omega's Chromium (19825)"
+- `~/.config/magpie/library/skills/querying-jindian-erp/SKILL.md:59,60,65`: "browser `19825`", "omega's Chromium (19825)" and `mise exec node@26.7.0`; `scripts/fetch_erp_detail.sh:19-23`: `mise exec node@26.7.0 -- ma-browser`. **Retargeted by `omega-tiers.sh`**; the other files below are not
 - `~/.claude/projects/-home-omega-Projects-lingxing/memory/lingxing-erp-login-browser.md`, `MEMORY.md`: "attach on CDP port 19825"
 - `~/.claude/projects/-home-omega-Projects-kuajing/memory/agent-browser-setup.md`, `MEMORY.md`: green/yellow/red table
 - `~/Projects/lingxing/scripts/tag_orders.mjs:3,16`: direct CDP, write-capable
