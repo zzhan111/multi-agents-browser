@@ -209,6 +209,27 @@ export class BrowserPool {
     return this.all().some((c) => c.connected);
   }
 
+  /**
+   * Drop and re-open the CDP socket of every connected browser, keeping the
+   * browsers, their tabs and short IDs. Clears a half-dead socket (commands
+   * time out while the socket still looks open). Returns how many came back.
+   */
+  async reconnectAll(): Promise<number> {
+    let ok = 0;
+    for (const conn of this.all().filter((c) => c.connected)) {
+      conn.disconnect();
+      try {
+        await conn.connect();
+        ok++;
+      } catch (err) {
+        console.error(`[Daemon] Reconnect to browser ${conn.browserId} failed: ${err instanceof Error ? err.message : String(err)}`);
+        // Hand the main browser back to the background bring-up loop.
+        if (conn === this.main) conn.onUnexpectedClose?.();
+      }
+    }
+    return ok;
+  }
+
   get host(): string { return this.primary().host; }
   get port(): number { return this.primary().port; }
   get lastError(): string | null { return this.primary().lastError; }

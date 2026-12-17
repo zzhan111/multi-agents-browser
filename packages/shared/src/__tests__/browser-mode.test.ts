@@ -134,6 +134,47 @@ test("browserMode delegates to daemon browser_mode, enforces read-only scope, an
   }
 });
 
+// Item 7: the tray believes a daemon runs, but the one daemon.json names is gone
+// (or listening but not answering). `mode` must say why and what to do next.
+test("browserMode explains a daemon that is gone or not answering instead of a socket error", async () => {
+  const home = mkdtempSync(join(tmpdir(), "ma-mode-down-"));
+  const oldHome = process.env.BB_BROWSER_HOME;
+  process.env.BB_BROWSER_HOME = home;
+  const gone = createServer();
+  const silent = createServer(() => { /* accepts, never answers */ });
+  try {
+    await new Promise<void>((resolve) => gone.listen(0, "127.0.0.1", resolve));
+    const gonePort = (gone.address() as { port: number }).port;
+    await new Promise<void>((resolve) => gone.close(() => resolve()));
+    writeFileSync(join(home, "daemon.json"), JSON.stringify({ pid: 2147483647, host: "127.0.0.1", port: gonePort, token: "t" }));
+
+    const status = await browserMode("status");
+    assert.equal(status.connected, false);
+    assert.match(status.reason ?? "", new RegExp(`没有在监听.*${gonePort}`));
+    assert.ok(status.hint);
+    const switching = await browserMode("headed").then(() => null, (e: Error & { hint?: string; action?: string; code?: string }) => e);
+    assert.ok(switching, "switching against a gone daemon must fail");
+    assert.doesNotMatch(switching.message, /ECONN|socket/i);
+    assert.match(switching.message, /没有在监听/);
+    assert.equal(switching.code, "daemon_unreachable");
+    assert.ok(switching.hint);
+
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const silentPort = (silent.address() as { port: number }).port;
+    writeFileSync(join(home, "daemon.json"), JSON.stringify({ pid: 2147483647, host: "127.0.0.1", port: silentPort, token: "t" }));
+    const stuck = await browserMode("status");
+    assert.equal(stuck.connected, false);
+    assert.match(stuck.reason ?? "", /没有回应/);
+    assert.equal(stuck.action, "ma-browser daemon reconnect");
+  } finally {
+    silent.closeAllConnections();
+    await new Promise<void>((resolve) => silent.close(() => resolve()));
+    if (oldHome === undefined) delete process.env.BB_BROWSER_HOME;
+    else process.env.BB_BROWSER_HOME = oldHome;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("WindowsWindowController hides and restores a real Win32 window without closing it", { skip: !windows }, async () => {
   const controller = new WindowsWindowController();
   // Spawn a minimal off-screen WinForms window so nothing flashes on the user's screen.

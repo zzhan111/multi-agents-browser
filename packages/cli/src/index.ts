@@ -31,7 +31,7 @@ import { traceCommand } from "./commands/trace.js";
 import { fetchCommand } from "./commands/fetch.js";
 import { siteCommand } from "./commands/site.js";
 import { historyCommand } from "./commands/history.js";
-import { shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
+import { reconnectCommand, shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
 import { getDaemonPath } from "./daemon-manager.js";
 import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
 import { browserModeDetail, explainError, type BrowserModeAction, type ErrorInfo } from "@ma-browser/shared";
@@ -105,7 +105,7 @@ ma-browser - AI Agent 浏览器自动化工具
   errors [--clear]             查看/清空 JS 错误
   trace start|stop|status      录制用户操作
   history search|domains       查看浏览历史
-  daemon [start|status|stop]   管理 daemon（start: 后台启动）
+  daemon [start|status|stop|reconnect]  管理 daemon（start: 后台启动；reconnect: 不重启浏览器，重连浏览器连接）
 
 选项：
   --json               以 JSON 格式输出
@@ -334,6 +334,9 @@ async function main(): Promise<void> {
                 : "未连接";
           if (action === "status") {
             console.log(`浏览器模式：${label}；托盘：${result.trayRunning ? "运行中" : "未运行"}`);
+            if (result.reason) console.log(`原因：${result.reason}`);
+            if (result.hint) console.log(`提示：${result.hint}`);
+            if (result.action) console.log(`下一步：${result.action}`);
           } else {
             const detail = result.changed
               ? (result.restarted ? "已完成热切换，标签页已保留" : "已无损切换，标签页与页面状态已保留")
@@ -503,6 +506,10 @@ async function main(): Promise<void> {
         }
         if (daemonSubcommand === "start") {
           await startCommand({ json: parsed.flags.json });
+          break;
+        }
+        if (daemonSubcommand === "reconnect") {
+          await reconnectCommand({ json: parsed.flags.json });
           break;
         }
 

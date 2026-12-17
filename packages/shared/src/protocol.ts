@@ -205,6 +205,12 @@ export interface BrowserModeInfo {
   changed?: boolean;
   restarted?: boolean;
   windowFocused?: boolean;
+  /** 查不到模式时的原因（后台没在监听、后台不回应） */
+  reason?: string;
+  /** 查不到模式时给人看的说明 */
+  hint?: string;
+  /** 查不到模式时的下一步命令，可为空 */
+  action?: string;
 }
 
 /** 一个可控浏览器（cdp_list / status 返回） */

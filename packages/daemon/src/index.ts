@@ -76,7 +76,9 @@ function parseOptions(): DaemonOptions {
       port: {
         type: "string",
         short: "p",
-        default: String(DAEMON_PORT),
+        // BB_DAEMON_PORT lets a second, isolated tray/daemon (own BB_BROWSER_HOME)
+        // run beside the real one: `ma-browser daemon start` passes no port.
+        default: process.env.BB_DAEMON_PORT || String(DAEMON_PORT),
       },
       "cdp-host": {
         type: "string",

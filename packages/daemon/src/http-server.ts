@@ -234,7 +234,12 @@ export class HttpServer {
     }
     if (req.method === "GET" && url === "/api/tray-status") {
       const connectedBrowserCount = this.cdp.connectedBrowserCount;
-      this.sendJson(res, 200, { running: true, cdpConnected: connectedBrowserCount > 0, connectedBrowserCount });
+      const cdpConnected = connectedBrowserCount > 0;
+      // The tray shows "降级" instead of "已连接" when commands keep timing out.
+      const { state, reasons } = this.health.snapshot({ cdpConnected });
+      this.sendJson(res, 200, { running: true, cdpConnected, connectedBrowserCount, health: { state, reasons } });
+    } else if (req.method === "POST" && url === "/api/reconnect") {
+      void this.handleReconnect(res);
     } else if (req.method === "POST" && url === "/command") {
       this.handleCommand(req, res);
     } else if (req.method === "GET" && url === "/status") {
@@ -562,6 +567,20 @@ export class HttpServer {
       })),
       tabs,
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // POST /api/reconnect — the tray's "重新连接": new CDP sockets, same browsers
+  // ---------------------------------------------------------------------------
+
+  private async handleReconnect(res: ServerResponse): Promise<void> {
+    const before = this.cdp.connectedBrowserCount;
+    console.error(`[Daemon] Reconnect requested for ${before} connected browser(s)`);
+    const reconnected = await this.cdp.reconnectAll();
+    if (reconnected > 0) this.health.clearTimeouts();
+    const { state, reasons } = this.health.snapshot({ cdpConnected: this.cdp.connectedBrowserCount > 0 });
+    console.error(`[Daemon] Reconnect finished: ${reconnected}/${before} browser(s), health ${state}`);
+    this.sendJson(res, 200, { reconnected, total: before, health: { state, reasons } });
   }
 
   // ---------------------------------------------------------------------------

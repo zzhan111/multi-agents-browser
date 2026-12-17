@@ -117,6 +117,11 @@ export class CommandHealth {
     this.lastError = { at, action: info.action, message, timeout: info };
   }
 
+  /** A fresh CDP connection was just proven; earlier timeouts say nothing about it. */
+  clearTimeouts(): void {
+    this.consecutiveTimeouts = 0;
+  }
+
   /** Commands that timed out but whose dispatch is still running. */
   orphanedCount(): number {
     let n = 0;
