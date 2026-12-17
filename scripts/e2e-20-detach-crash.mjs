@@ -269,6 +269,25 @@ await h.run(async () => {
     await cli(owner, ["tab", "close", "--id", tab]);
   });
 
+  await check("a page that answers \"loading\" once and then loops: open and refresh report tab_unresponsive, not success", async () => {
+    const loc = origin.replace("127.0.0.1", "localhost");
+    const tab = (await cli(owner, ["tab", "new", `${loc}/hang`])).data.tab;
+    await sleep(1500);
+    for (const args of [["open", `${origin}/chunk-loop`], ["refresh"]]) {
+      const [r, ms] = await timed(() => cli(owner, [...args, "--tab", tab], { allowFailure: true }));
+      console.log(`  ${args[0]} chunk-loop: ${r.success ? `ok (${r.data?.readyState})` : r.code} in ${Math.round(ms)}ms`);
+      assert.equal(r.code, "tab_unresponsive", JSON.stringify(r));
+      assert.ok(ms < 12000, `${args[0]} took ${Math.round(ms)}ms`);
+      assert.match(r.hint, /可能还在加载，也可能卡住了/, "the navigation was sent: the hint does not claim nothing happened");
+      assert.doesNotMatch(r.hint, /没有发给页面/);
+      const [snap, snapMs] = await timed(() => cli({ ...owner, BB_COMMAND_TIMEOUT_SNAPSHOT_MS: "8000" }, ["snapshot", "--tab", tab], { allowFailure: true }));
+      console.log(`  snapshot after ${args[0]}: ${snap.code} in ${Math.round(snapMs)}ms`);
+      assert.equal(snap.code, "tab_unresponsive", JSON.stringify(snap));
+      assert.ok(snapMs < 4000, `snapshot took ${Math.round(snapMs)}ms`);
+    }
+    await cli(owner, ["tab", "close", "--id", tab]);
+  });
+
   await check("busy but alive pages are never called unresponsive, and a click waits instead of failing", async () => {
     const tab = (await cli(owner, ["tab", "new", `${origin}/blocker`])).data.tab;
     // An agent's own 6 s sync eval, and an 8 s async one, both finish.

@@ -37,6 +37,8 @@ export async function startHarness({ daemonEnv = {} } = {}) {
     if (req.url === "/hang-on-demand") return void res.end(`<title>hang-on-demand</title><script>window.__startHang = () => setTimeout(() => { for (;;) {} }, 0)</script>`);
     // A page that loops forever while it loads.
     if (req.url === "/loop-on-load") return void res.end(`<title>loop-on-load</title><script>while (true) {}</script>`);
+    // A page whose head arrives first (readyState "loading"), then 150 ms later a script that loops forever.
+    if (req.url === "/chunk-loop") { res.write(`<!doctype html><html><head><title>chunk-loop</title>`); return void setTimeout(() => res.end(`<script>while(true){}</script></head><body>never</body></html>`), 150); }
     // A page that runs a 7 s sync script while it loads, then finishes normally.
     if (req.url === "/heavy-7s") return void res.end(`<title>heavy</title><script>{ const t = Date.now(); while (Date.now() - t < 7000) {} }</script><p>done</p>`);
     // A page whose own script holds its main thread for 8 s when #block is clicked.

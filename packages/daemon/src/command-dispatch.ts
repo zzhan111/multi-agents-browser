@@ -144,13 +144,16 @@ function unresponsiveResponse(id: string, tab: TabState, session?: AgentSession)
   );
 }
 
-/** open replaced a hung or crashed page, but the new one did not answer within OPEN_RECOVER_MS: still loading, or stuck too. */
-function openStuckResponse(id: string, tab: TabState): Response {
+/**
+ * open or refresh replaced a hung or crashed page (the navigation was sent),
+ * but the page did not answer within OPEN_RECOVER_MS: still loading, or stuck too.
+ */
+function openStuckResponse(id: string, tab: TabState, what: string): Response {
   return errorResponse(
     id,
     "tab_unresponsive",
-    `Tab ${tab.shortId}: the new page did not answer within ${OPEN_RECOVER_MS / 1000}s (tab_unresponsive)`,
-    `新页面 ${OPEN_RECOVER_MS / 1000} 秒内没有回应，可能还在加载，也可能卡住了；先用 get url 或 snapshot 看一下，再决定要不要换一个不同源的地址（如 about:blank）重开`,
+    `Tab ${tab.shortId}: the page did not answer within ${OPEN_RECOVER_MS / 1000}s after loading it (tab_unresponsive)`,
+    `${what} ${OPEN_RECOVER_MS / 1000} 秒内没有回应，可能还在加载，也可能卡住了；先用 get url 或 snapshot 看一下，再决定要不要换一个不同源的地址（如 about:blank）重开`,
     `ma-browser get url --tab ${tab.shortId}`,
   );
 }
@@ -385,19 +388,29 @@ async function waitForLoad(
   oldDocumentMarker?: string,
   // After a hung or crashed renderer: each poll waits this long at most, and the whole wait is short.
   recovering = false,
-): Promise<{ readyState: string; url: string; title: string; loaded: boolean }> {
+): Promise<{ readyState: string; url: string; title: string; loaded: boolean; answered: boolean }> {
   const started = Date.now();
   const wantsBlank = url.startsWith("about:");
   const stillOld = oldDocumentMarker ? `${JSON.stringify(oldDocumentMarker)} in window` : "false";
   let last = { readyState: "", url: "", title: "", old: true };
+  // Whether the latest poll got an answer. A page that answered "loading" once
+  // and then went into a loop keeps its last state, but has stopped answering.
+  let answered = false;
   for (;;) {
-    last = await cdp.sessionCommand<{ result: { value?: typeof last } }>(targetId, "Runtime.evaluate", {
+    answered = await cdp.sessionCommand<{ result: { value?: typeof last } }>(targetId, "Runtime.evaluate", {
       expression: `({ readyState: document.readyState, url: location.href, title: document.title, old: ${stillOld} })`,
       returnByValue: true,
-    }, recovering ? OPEN_PROBE_MS : undefined).then((r) => r.result.value ?? { ...last, old: true }, rethrowCancel({ ...last, old: true }));
+    }, recovering ? OPEN_PROBE_MS : undefined).then((r) => {
+      last = r.result.value ?? { ...last, old: true };
+      return true;
+    }, (err) => {
+      if (err instanceof CommandCancelledError) throw err;
+      last = { ...last, old: true };
+      return false;
+    });
     const { old, ...state } = last;
-    if (!old && state.readyState === "complete" && (wantsBlank || state.url !== "about:blank")) return { ...state, loaded: true };
-    if (Date.now() - started >= (recovering ? OPEN_RECOVER_MS : OPEN_LOAD_TIMEOUT_MS)) return { ...state, loaded: false };
+    if (!old && state.readyState === "complete" && (wantsBlank || state.url !== "about:blank")) return { ...state, loaded: true, answered };
+    if (Date.now() - started >= (recovering ? OPEN_RECOVER_MS : OPEN_LOAD_TIMEOUT_MS)) return { ...state, loaded: false, answered };
     await sleep(WAIT_POLL_MS);
   }
 }
@@ -1383,9 +1396,9 @@ async function dispatchUnchecked(
       const page = await waitForLoad(cdp, target.id, request.url, nav.loaderId && !hung ? marker : undefined, hung);
       // Nothing answered from the tab at all: mark it, so the next command
       // re-probes for 2 s instead of waiting out its budget.
-      if (hung && !page.loaded && !page.readyState) {
+      if (hung && !page.loaded && !page.answered) {
         tab.unresponsive = true;
-        return openStuckResponse(request.id, tab);
+        return openStuckResponse(request.id, tab, "新页面");
       }
       return ok(request.id, {
         ...openResult(page, request.url),
@@ -1415,9 +1428,9 @@ async function dispatchUnchecked(
       await cdp.sessionCommand(target.id, "Page.reload", { ignoreCache: false });
       if (hung) {
         const page = await waitForLoad(cdp, target.id, "about:", undefined, true);
-        if (!page.readyState) {
+        if (!page.loaded && !page.answered) {
           tab.unresponsive = true;
-          return unresponsiveResponse(request.id, tab, session);
+          return openStuckResponse(request.id, tab, "重新加载的页面");
         }
       }
       return ok(request.id, { tab: shortId, seq });
