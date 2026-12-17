@@ -6,7 +6,8 @@
  * state and seq tracking.
  */
 
-import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
 import { Script } from "node:vm";
@@ -42,6 +43,7 @@ import {
   matchTabOrigin,
   UNTRUSTED_NOTICE,
   errorResponse,
+  DAEMON_DIR,
   type SiteAdapter,
 } from "@ma-browser/shared";
 
@@ -755,6 +757,129 @@ async function uploadFiles(
     true,
   )).value!;
   return { files, uploadedFiles: done.files, uploadEvents: done.events };
+}
+
+// ---------------------------------------------------------------------------
+// Files across machines (upload bytes in, download bytes out)
+// ---------------------------------------------------------------------------
+
+const UPLOAD_DIR = path.join(DAEMON_DIR, "uploads");
+const UPLOAD_KEEP_MS = 24 * 60 * 60 * 1000;
+/** Largest download the daemon sends back inline (base64 in the JSON response). */
+const DOWNLOAD_MAX_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Write an upload's bytes (sent by a client on another machine) into a fresh
+ * directory under the daemon's own home and return their paths. Pages may
+ * read the files after the command, so they stay for a day.
+ */
+function writeUploadedBytes(fileData: Array<{ name: string; data: string }>): string[] {
+  try {
+    for (const entry of readdirSync(UPLOAD_DIR)) {
+      const dir = path.join(UPLOAD_DIR, entry);
+      if (Date.now() - statSync(dir).mtimeMs > UPLOAD_KEEP_MS) rmSync(dir, { recursive: true, force: true });
+    }
+  } catch { /* first upload */ }
+  const dir = path.join(UPLOAD_DIR, randomBytes(6).toString("hex"));
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return fileData.map(({ name, data }, i) => {
+    const safe = path.basename(String(name).replace(/[\\/]/g, "_")).replace(/^\.+$/, "") || `file-${i + 1}`;
+    const file = path.join(dir, safe);
+    writeFileSync(file, Buffer.from(String(data), "base64"), { mode: 0o600 });
+    return file;
+  });
+}
+
+interface FrameTreeNode { frame: { id: string }; childFrames?: FrameTreeNode[] }
+
+/**
+ * Click the target, wait for the download it starts in this tab to finish,
+ * and return the file with its bytes. The browser keeps its own download
+ * behavior (folder, naming); CDP only reports where the file landed.
+ */
+async function downloadViaClick(
+  cdp: BrowserPool,
+  targetId: string,
+  tab: TabState,
+  refKey: string,
+  request: Request,
+): Promise<NonNullable<ResponseData["download"]>> {
+  const conn = await cdp.connFor(targetId);
+  const { frameTree } = await cdp.sessionCommand<{ frameTree: FrameTreeNode }>(targetId, "Page.getFrameTree", {});
+  const frames = new Set<string>();
+  const walk = (node: FrameTreeNode) => { frames.add(node.frame.id); node.childFrames?.forEach(walk); };
+  walk(frameTree);
+  await conn.browserCommand("Browser.setDownloadBehavior", { behavior: "default", eventsEnabled: true });
+
+  let off = () => {};
+  let offCancel = () => {};
+  let startTimer: NodeJS.Timeout | undefined;
+  const finished = new Promise<{ url: string; filePath: string; suggested: string }>((resolve, reject) => {
+    let guid: string | undefined;
+    let url = "";
+    let suggested = "";
+    off = conn.onBrowserEvent((method, params) => {
+      if (method === "Browser.downloadWillBegin" && !guid && frames.has(String(params.frameId))) {
+        guid = String(params.guid);
+        url = String(params.url ?? "");
+        suggested = String(params.suggestedFilename ?? "");
+        clearTimeout(startTimer);
+      } else if (method === "Browser.downloadProgress" && guid && params.guid === guid) {
+        if (params.state === "completed") {
+          if (typeof params.filePath === "string") resolve({ url, filePath: params.filePath, suggested });
+          else reject(new Error("download_failed: the browser finished the download but did not report where it saved the file"));
+        } else if (params.state === "canceled") {
+          reject(new HintedError("download_failed", "download_failed: the browser canceled the download", "浏览器取消了这次下载（可能被拦截或要求另存为）。请看页面上的提示，必要时告诉用户。", ""));
+        }
+      }
+    });
+    const owner = cdpCallContext.getStore();
+    if (owner !== undefined) offCancel = onOwnerCancel(owner, () => reject(new CommandCancelledError()));
+    startTimer = setTimeout(() => reject(new HintedError(
+      "download_not_started",
+      "download_not_started: no download started in this tab within 10s of the click",
+      "点击后这个标签没有开始下载。下载可能在新标签里打开了，或者这个元素不是下载链接；先 snapshot 确认要点的元素。",
+      `ma-browser snapshot -i --tab ${tab.shortId}`,
+    )), 10_000);
+  });
+  finished.catch(() => {});
+  try {
+    const backendNodeId = await resolveTargetNode(cdp, targetId, tab, refKey, request);
+    const point = await getInteractablePoint(cdp, targetId, backendNodeId);
+    if (point.coveredBy) {
+      throw new HintedError(
+        "target_covered",
+        `target_covered: the download target is covered by <${point.coveredBy}>; nothing was clicked`,
+        "目标被遮罩、弹窗或验证码挡住了，ma-browser 不会穿透点击。请先关掉遮挡物（或请用户处理验证码），然后重新 snapshot 再下载",
+        `ma-browser snapshot -i --tab ${tab.shortId}`,
+      );
+    }
+    await mouseClick(cdp, targetId, point.x, point.y);
+    const { url, filePath, suggested } = await finished;
+    const size = statSync(filePath).size;
+    if (size > DOWNLOAD_MAX_BYTES) {
+      throw new HintedError(
+        "download_too_large",
+        `download_too_large: ${size} bytes exceed the ${DOWNLOAD_MAX_BYTES}-byte transfer limit; the file stays at ${filePath} on the browser's machine`,
+        "文件已经下载到浏览器所在的机器上，但太大，不能经 ma-browser 传回来。请用别的方式取这个文件。",
+        "",
+      );
+    }
+    const bytes = readFileSync(filePath);
+    return {
+      // The site's name: the browser may have renamed its copy ("x (1).bin").
+      name: suggested || path.basename(filePath),
+      size: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      url,
+      browserPath: filePath,
+      data: bytes.toString("base64"),
+    };
+  } finally {
+    clearTimeout(startTimer);
+    off();
+    offCancel();
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1617,6 +1742,8 @@ async function dispatchUnchecked(
       // No private timeout: the per-action budget in http-server classifies a
       // hung DOM.setFileInputFiles as kind=cdp and feeds /status health.
       try {
+        // Bytes from a client on another machine: write them here first.
+        if (request.fileData?.length) request.files = writeUploadedBytes(request.fileData);
         result = await uploadFiles(cdp, target.id, tab, refKey, request);
       } catch (error) {
         // Return a plain error response instead of an HTTP 400 wrapper.
@@ -1624,6 +1751,14 @@ async function dispatchUnchecked(
       }
       const ref = request.ref ? refInfo(request.ref) : undefined;
       return ok(request.id, { tab: shortId, seq, role: ref?.role, name: ref?.name, ...result });
+    }
+
+    case "download": {
+      if (!request.ref && !request.selector) return fail(request.id, "Missing ref or selector parameter");
+      const seq = tab.recordAction();
+      const download = await downloadViaClick(cdp, target.id, tab, refKey, request);
+      const ref = request.ref ? refInfo(request.ref) : undefined;
+      return ok(request.id, { tab: shortId, seq, role: ref?.role, name: ref?.name, download });
     }
 
     case "get": {

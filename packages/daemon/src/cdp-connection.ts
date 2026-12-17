@@ -203,6 +203,15 @@ export class CdpConnection {
   preservingTabsForSwap = false;
 
   /** Resolvers for commands queued before CDP is ready. */
+  /** Listeners for browser-level events (no sessionId), e.g. Browser.downloadProgress. */
+  private browserEventListeners = new Set<(method: string, params: JsonObject) => void>();
+
+  /** Subscribe to browser-level CDP events; returns the unsubscribe function. */
+  onBrowserEvent(listener: (method: string, params: JsonObject) => void): () => void {
+    this.browserEventListeners.add(listener);
+    return () => { this.browserEventListeners.delete(listener); };
+  }
+
   private readyWaiters: Array<{ resolve: () => void; reject: (err: Error) => void }> = [];
 
   /**
@@ -461,6 +470,11 @@ export class CdpConnection {
             this.ownedTargets.delete(targetId);
           }
         }
+        return;
+      }
+
+      if (typeof message.sessionId !== "string" && typeof message.method === "string") {
+        for (const listener of this.browserEventListeners) listener(message.method, (message.params ?? {}) as JsonObject);
         return;
       }
 

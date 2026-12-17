@@ -17,6 +17,7 @@ export type ActionType =
   | "uncheck"
   | "select"
   | "upload"
+  | "download"
   | "get"
   | "screenshot"
   | "close"
@@ -146,6 +147,8 @@ export interface Request {
   includeBase64?: boolean;
   /** 本地文件绝对路径（upload 命令使用） */
   files?: string[];
+  /** upload 经远程通道时由客户端带上的文件内容（base64），daemon 写到自己机器上再设置 */
+  fileData?: Array<{ name: string; data: string }>;
   /** upload：跳过 accept 校验；tab_release：释放别的会话持有的独占 */
   force?: boolean;
   /** 站点 adapter 名称（site_info / site_run 使用） */
@@ -422,6 +425,8 @@ export interface ResponseData {
   uploadedFiles?: Array<{ name: string; size: number; type: string }>;
   /** upload 命令：页面是否收到 input/change 事件 */
   uploadEvents?: { input: boolean; change: boolean };
+  /** download 命令：浏览器下载完成的文件；data 为 base64 内容，客户端写到自己机器上 */
+  download?: { name: string; size: number; sha256: string; url: string; browserPath: string; data?: string };
   /** 截图路径（screenshot 操作返回，daemon 实际以 `path` 键返回） */
   path?: string;
   /** 截图 data URL（screenshot 操作返回） */

@@ -83,6 +83,22 @@ export {
 } from "./daemon-client.js";
 
 export {
+  type RemoteConfig,
+  RemoteError,
+  REMOTE_UPLOAD_MAX_BYTES,
+  DEFAULT_DOWNLOAD_DIR,
+  inlineUploadFiles,
+  saveDownload,
+  listRemotes,
+  loadRemote,
+  remotesFile,
+  saveRemote,
+  selectedRemote,
+  selectedRemoteName,
+  setRemote,
+} from "./remote.js";
+
+export {
   DEFAULT_CDP_PORT,
   MANAGED_BROWSER_DIR,
   MANAGED_PID_FILE,

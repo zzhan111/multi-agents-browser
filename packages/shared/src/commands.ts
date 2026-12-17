@@ -215,6 +215,18 @@ export const COMMANDS: CommandDef[] = [
     }),
   },
   {
+    name: "download",
+    action: "download",
+    description: "Click a link or button that starts a file download, wait for the browser to finish it, and save the file on this machine (also across --remote). Returns the saved path, size and sha256.",
+    category: "interact",
+    args: z.object({
+      ref: z.string().optional().describe("Element ref from snapshot that starts the download"),
+      selector: z.string().optional().describe("CSS selector of the element that starts the download"),
+      dir: z.string().optional().describe("Absolute directory on this machine to save into (default: ~/Downloads/ma-browser)"),
+      tab: z.string().optional().describe("Tab short ID"),
+    }),
+  },
+  {
     name: "press",
     action: "press",
     description: "Press a keyboard key (e.g. Enter, Tab, Control+a)",

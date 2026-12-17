@@ -14,6 +14,8 @@ import {
   describeDaemonTimeout,
   hintedError,
   type DaemonInfo,
+  RemoteError,
+  inlineUploadFiles,
   readDaemonJson,
   httpJson,
   withErrorInfo,
@@ -54,6 +56,8 @@ export async function ensureDaemon(): Promise<void> {
 }
 
 async function startOrConnect(): Promise<void> {
+  // Over SSH every probe costs a round trip; this process already checked.
+  if (daemonReady && cachedInfo?.remote) return;
   if (daemonReady && cachedInfo) {
     // Quick re-check: is the HTTP server still reachable?
     // We no longer gate on cdpConnected — the daemon may be in a connecting
@@ -71,6 +75,26 @@ async function startOrConnect(): Promise<void> {
   }
 
   let info = await readDaemonJson();
+  if (info?.remote) {
+    // A remote daemon belongs to its own machine (the Windows tray): connect, never start one.
+    const remote = info.remote;
+    try {
+      const status = await httpJson<{ running?: boolean }>("GET", "/status", info, undefined, 10_000);
+      if (status.running) {
+        cachedInfo = info;
+        daemonReady = true;
+        return;
+      }
+    } catch (error) {
+      if (error instanceof RemoteError) throw error;
+    }
+    throw new RemoteError(
+      `remote_daemon_not_running: the daemon on ${remote.ssh} (127.0.0.1:${remote.port}) did not answer /status`,
+      `远程主机 ${remote.ssh} 上的 ma-browser daemon 没有响应（Windows 上看托盘图标）。不要从这台机器去启动它。`,
+      "",
+      "remote_daemon_not_running",
+    );
+  }
   if (info) {
     try {
       const status = await httpJson<{ running?: boolean }>("GET", "/status", info, undefined, 2000);
@@ -137,7 +161,8 @@ export async function daemonCommand(request: Request): Promise<Response> {
   }
   // Send our per-action budget so the daemon enforces the caller's policy, and
   // wait slightly longer than it so its structured 504 timeout arrives first.
-  const body: Request = { ...request, timeoutMs: request.timeoutMs ?? commandTimeoutMs(request) };
+  const sent = cachedInfo.remote ? inlineUploadFiles(request) : request;
+  const body: Request = { ...sent, timeoutMs: request.timeoutMs ?? commandTimeoutMs(request) };
   const clientTimeout = clientCommandTimeoutMs(body);
   try {
     // Failures carry a structured body (error, hint, action, code); pass it through instead of "Daemon HTTP 503: {...}".

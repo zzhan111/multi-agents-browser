@@ -15,6 +15,13 @@ import {
   errorResponse,
   hintedError,
   daemonStartRecovery,
+  httpJson,
+  DaemonTimeoutError,
+  RemoteError,
+  inlineUploadFiles,
+  saveDownload,
+  DEFAULT_DOWNLOAD_DIR,
+  selectedRemoteName,
 } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, CommandDef, Request, Response, DaemonInfo } from "@ma-browser/shared";
 import { execFile, spawn } from "node:child_process";
@@ -27,6 +34,15 @@ import { discoverSiteCatalog } from "./site-discovery.js";
 declare const __BB_BROWSER_VERSION__: string;
 
 const sessionOpenedTabs = new Set<string>();
+
+// `--remote <name>` (or MA_BROWSER_REMOTE): drive a daemon on another machine
+// over SSH (shared/remote.ts). Exported to the env so the site CLI it spawns
+// goes to the same daemon.
+{
+  const i = process.argv.indexOf("--remote");
+  if (i >= 0 && process.argv[i + 1]) process.env.MA_BROWSER_REMOTE = process.argv[i + 1];
+}
+const REMOTE = selectedRemoteName();
 
 /** Default character cap for browser_snapshot text (keeps a Wikipedia article under 40KB). */
 const MCP_SNAPSHOT_MAX_CHARS = 30_000;
@@ -46,21 +62,49 @@ const BB_SESSION_SCOPE = configuredScope === "full" || configuredScope === "read
 // ownership to the Windows tray (which binds 0.0.0.0 so WSL agents can reach
 // it). Without it, ensureDaemon() auto-spawns a daemon bound to 127.0.0.1,
 // which races the tray and breaks WSL connectivity (see daemon.json/topology).
+// A remote daemon belongs to its own machine: never spawn one here.
 const MA_BROWSER_CONNECT_ONLY =
+  REMOTE !== undefined ||
   process.env.MA_BROWSER_CONNECT_ONLY === "1" ||
   process.env.MA_BROWSER_CONNECT_ONLY === "true";
 
 let cachedDaemonInfo: DaemonInfo | null = null;
 
+let remoteError: RemoteError | undefined;
+
 async function getDaemonInfo(): Promise<DaemonInfo | null> {
   if (cachedDaemonInfo) return cachedDaemonInfo;
-  const info = await readDaemonJson();
+  let info: DaemonInfo | null;
+  try {
+    info = await readDaemonJson();
+    remoteError = undefined;
+  } catch (error) {
+    // Remote not configured or unreachable: surface it on the next command.
+    if (!(error instanceof RemoteError)) throw error;
+    remoteError = error;
+    return null;
+  }
   if (info) cachedDaemonInfo = info;
   return info;
 }
 
 function daemonBaseUrl(info: DaemonInfo): string {
-  return `http://${info.host}:${info.port}`;
+  return info.remote ? `${info.remote.ssh} (127.0.0.1:${info.port} over ssh)` : `http://${info.host}:${info.port}`;
+}
+
+/** The caller-identity headers, without auth (httpJson adds that). */
+function sessionIdentityHeaders(): Record<string, string> {
+  const { Authorization: _auth, "Content-Type": _type, ...rest } = daemonHeaders({ pid: 0, host: "", port: 0, token: "" });
+  return rest;
+}
+
+/** fetch() lookalike for a remote daemon, for code that takes one (site catalog). */
+function remoteFetch(info: DaemonInfo): typeof fetch {
+  return (async (url: string | URL) => {
+    const u = new URL(String(url));
+    const data = await httpJson("GET", u.pathname + u.search, info, undefined, 10_000, { headers: sessionIdentityHeaders() });
+    return new globalThis.Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
 }
 
 function daemonHeaders(info: DaemonInfo): Record<string, string> {
@@ -99,6 +143,14 @@ function getCliPath(): string {
 async function isDaemonRunning(): Promise<boolean> {
   const info = await getDaemonInfo();
   if (!info) return false;
+  if (info.remote) {
+    try {
+      return (await httpJson<{ running?: boolean }>("GET", "/status", info, undefined, 10_000)).running === true;
+    } catch (error) {
+      if (error instanceof RemoteError) remoteError = error;
+      return false;
+    }
+  }
   try {
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), 2000);
@@ -118,8 +170,15 @@ async function ensureDaemon(): Promise<void> {
   return daemonStarting;
 }
 
+let remoteChecked = false;
+
 async function startOrConnectDaemon(): Promise<void> {
-  if (await isDaemonRunning()) return;
+  // Over SSH every probe costs a round trip: check once, then let commands fail loudly.
+  if (REMOTE && remoteChecked && cachedDaemonInfo) return;
+  if (await isDaemonRunning()) {
+    remoteChecked = true;
+    return;
+  }
 
   // Connect-only: defer daemon ownership to the tray. Don't spawn — a
   // 127.0.0.1-bound daemon here would race the tray's 0.0.0.0 daemon and
@@ -161,6 +220,7 @@ async function sendCommand(request: Request): Promise<Response> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const info = await getDaemonInfo();
     if (!info) {
+      if (remoteError) return errorResponse(request.id, remoteError.code, remoteError.message, remoteError.hint, remoteError.action);
       // Connect-only never starts a daemon, so its next step is the service that does.
       if (MA_BROWSER_CONNECT_ONLY) {
         const start = daemonStartRecovery(true);
@@ -168,6 +228,7 @@ async function sendCommand(request: Request): Promise<Response> {
       }
       return { id: request.id, success: false, error: "No daemon.json found; the daemon did not start" };
     }
+    if (info.remote) return sendRemoteCommand(info, request);
     // Per-action budget (sent so the daemon enforces it); we wait budget +
     // grace so the daemon's structured timeout response arrives first.
     const body: Request = { ...request, timeoutMs: request.timeoutMs ?? commandTimeoutMs(request) };
@@ -232,6 +293,37 @@ async function sendCommand(request: Request): Promise<Response> {
   }
   // Loop only falls through after a connection failure on the retry attempt.
   return { id: request.id, success: false, error: "Cannot reach the daemon after re-reading daemon.json." };
+}
+
+/** One command to a daemon on another machine, over SSH (shared/remote.ts). Never resent. */
+async function sendRemoteCommand(info: DaemonInfo, request: Request): Promise<Response> {
+  let body: Request;
+  try {
+    body = { ...inlineUploadFiles(request), timeoutMs: request.timeoutMs ?? commandTimeoutMs(request) };
+  } catch (error) {
+    if (error instanceof RemoteError) return errorResponse(request.id, error.code, error.message, error.hint, error.action);
+    return { id: request.id, success: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  const clientTimeout = clientCommandTimeoutMs(body);
+  try {
+    return await httpJson<Response>("POST", "/command", info, body, clientTimeout, {
+      resolveStatuses: [400, 503, 504],
+      headers: sessionIdentityHeaders(),
+    });
+  } catch (error) {
+    if (error instanceof DaemonTimeoutError) {
+      return { id: request.id, success: false, error: await describeDaemonTimeout(info, request.action, clientTimeout) };
+    }
+    remoteChecked = false;
+    if (error instanceof RemoteError) return errorResponse(request.id, error.code, error.message, error.hint, error.action);
+    return errorResponse(
+      request.id,
+      "outcome_unknown",
+      `outcome_unknown: the SSH channel to ${info.remote!.ssh} dropped after "${request.action}" was sent (${errorCode(error)}); it may or may not have run`,
+      "这条命令可能已经执行，也可能没有。为避免重复点击或重复填写，没有自动重发。请先 snapshot 查看页面现状，确认没生效再手动重试。",
+      "browser_snapshot",
+    );
+  }
 }
 
 /**
@@ -481,6 +573,22 @@ const textInput = (cmd: CommandDef): ToolHandler => async (args) => {
 const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
   fill: textInput,
   type: textInput,
+
+  // The file comes back as bytes (the browser may be on another machine): save it here.
+  download: (cmd) => async (args) => {
+    const { dir, ...rest } = args;
+    const resp = await runCommand(buildRequest(cmd, rest));
+    if (!resp.success) return responseError(resp);
+    const download = resp.data?.download;
+    if (!download) return errorResult("download: the daemon returned no file");
+    const { data: _data, ...meta } = download;
+    try {
+      const path = saveDownload(download, typeof dir === "string" && dir ? dir : DEFAULT_DOWNLOAD_DIR);
+      return textResult({ ...resp.data, download: { ...meta, path } });
+    } catch (error) {
+      return errorResult(error instanceof Error ? error.message : String(error));
+    }
+  },
 
   snapshot: (cmd) => async (args) => {
     // A full page tree runs to hundreds of KB (Wikipedia: ~400KB); default to the
@@ -738,6 +846,7 @@ async function fetchSiteCatalog(query: CatalogQuery): Promise<AdapterCatalogResu
   return discoverSiteCatalog(query, {
     info: await getDaemonInfo(),
     connectOnly: MA_BROWSER_CONNECT_ONLY,
+    ...(cachedDaemonInfo?.remote ? { fetch: remoteFetch(cachedDaemonInfo) } : {}),
     hostOverride: process.env.BB_DAEMON_HOST,
     baseUrl: daemonBaseUrl,
     headers: daemonHeaders,
