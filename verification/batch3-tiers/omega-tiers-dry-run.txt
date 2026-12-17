@@ -1,29 +1,28 @@
+$ scripts/install/omega-tiers.sh --dry-run   (omega, real HOME, 2026-12-17)
 == orange marker
-  would: mkdir -p /home/omega/.bb-browser/browser
-  would: touch /home/omega/.bb-browser/browser/orange
-  created: /home/omega/.bb-browser/browser/orange
-  would: chmod 700 /home/omega/.bb-browser/browser/profile
+  would: create ~/.bb-browser/browser/orange
+  would: chmod 700 ~/.bb-browser/browser/profile
 == launcher, desktop entry, Hyprland borders
-  would: cp -p /home/omega/.local/bin/chromium-ma /home/omega/.local/bin/chromium-ma.bak-20261217-012303
-  would: install -D -m 755 /home/omega/Projects/ma-batch3-tiers/scripts/install/omega-tiers/chromium-ma /home/omega/.local/bin/chromium-ma
-  installed: /home/omega/.local/bin/chromium-ma
-  would: cp -p /home/omega/.local/share/applications/chromium-ma.desktop /home/omega/.local/share/applications/chromium-ma.desktop.bak-20261217-012303
-  would: install -D -m 644 /home/omega/Projects/ma-batch3-tiers/scripts/install/omega-tiers/chromium-ma.desktop /home/omega/.local/share/applications/chromium-ma.desktop
-  installed: /home/omega/.local/share/applications/chromium-ma.desktop
-  would: cp -p /home/omega/.config/hypr/browser_tiers.lua /home/omega/.config/hypr/browser_tiers.lua.bak-20261217-012303
-  would: install -D -m 644 /home/omega/Projects/ma-batch3-tiers/scripts/install/omega-tiers/browser_tiers.lua /home/omega/.config/hypr/browser_tiers.lua
-  installed: /home/omega/.config/hypr/browser_tiers.lua
+  would: update ~/.local/bin/chromium-ma
+  would: update ~/.local/share/applications/chromium-ma.desktop
+  would: update ~/.config/hypr/browser_tiers.lua
 == environment.d
-  would: cp -p /home/omega/.config/environment.d/ma-browser.conf /home/omega/.config/environment.d/ma-browser.conf.bak-20261217-012303
-  would: rm /home/omega/.config/environment.d/ma-browser.conf
-  removed: /home/omega/.config/environment.d/ma-browser.conf (MA_BROWSER_NO_LAUNCH)
-  would: systemctl --user unset-environment MA_BROWSER_NO_LAUNCH
-  unset in the systemd user manager: MA_BROWSER_NO_LAUNCH
-== magpie library: ma-browser entry
-  would: cp -p /home/omega/.config/magpie/library.json /home/omega/.config/magpie/library.json.bak-20261217-012303
-  would drop MA_BROWSER_NO_LAUNCH from the ma-browser entry
-== next steps
-  hyprctl reload config-only            # new borders
-  systemctl --user restart ma-browser-daemon   # daemon starts the orange browser
+  would: remove ~/.config/environment.d/ma-browser.conf
+  would: unset in the systemd user manager: MA_BROWSER_NO_LAUNCH
+== magpie library
+  would: drop MA_BROWSER_NO_LAUNCH from ma-browser
+  would: add ma-browser-win (~/.local/share/mise/installs/node/26.7.0/bin/node ~/.local/share/mise/installs/node/26.7.0/bin/ma-browser-mcp --remote win; agents: agy,alma,claude,claude#2,codex,copilot,crush,cursor,devin,dsh,grok,kimi,kiro-cli,omp,opencode,pi)
+== magpie skill querying-jindian-erp
+  would: update ~/.config/magpie/library/skills/querying-jindian-erp/SKILL.md
+  would: update ~/.config/magpie/library/skills/querying-jindian-erp/scripts/fetch_erp_detail.sh
+== next steps (in this order)
+  systemctl --user restart ma-browser-daemon   # the daemon starts the orange browser
   ma-browser status                     # default browser managed, not 19825
-  chromium-ma https://erp.lingxing.com  # log in to Lingxing, DingTalk docs, Slack there
+  magpie daemon restart                 # the router restarts ma-browser-mcp without MA_BROWSER_NO_LAUNCH
+  hyprctl reload config-only            # new borders (the old Work window keeps the default border until it restarts)
+  chromium-ma https://erp.lingxing.com  # log in to Lingxing, DingTalk docs, Slack and it.jd86.com/core there
+
+$ scripts/install/skill-links.sh --dry-run
+  would: relink ~/.pi/agent/skills/ma-browser -> ~/Projects/ma-batch3-tiers/skills/ma-browser (was -> ~/Projects/multi-agents-browser/skills/ma-browser)
+  would: relink ~/.claude/skills/ma-browser -> ~/Projects/ma-batch3-tiers/skills/ma-browser (was -> ../../.pi/agent/skills/ma-browser)
+  would: relink ~/Projects/pi-config-workbench/agent/skills/ma-browser -> ~/Projects/ma-batch3-tiers/skills/ma-browser (was -> ~/Projects/multi-agents-browser/skills/ma-browser)
