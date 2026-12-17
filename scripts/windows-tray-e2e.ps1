@@ -91,10 +91,12 @@ function Send-Command($body) {
 }
 function Invoke-Cli([string[]]$cliArgs) {
   $old = $env:BB_BROWSER_HOME
+  $oldInstance = $env:MA_BROWSER_TRAY_INSTANCE
   $env:BB_BROWSER_HOME = $home2
+  $env:MA_BROWSER_TRAY_INSTANCE = $instance
   $eap = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
-  try { return ((& $node $cli @cliArgs 2>&1) | ForEach-Object { "$_" } | Out-String).Trim() } finally { $env:BB_BROWSER_HOME = $old; $ErrorActionPreference = $eap }
+  try { return ((& $node $cli @cliArgs 2>&1) | ForEach-Object { "$_" } | Out-String).Trim() } finally { $env:BB_BROWSER_HOME = $old; $env:MA_BROWSER_TRAY_INSTANCE = $oldInstance; $ErrorActionPreference = $eap }
 }
 # tray.log.3 ... tray.log.1, tray.log: the whole tray log, oldest line first.
 function Get-TrayLog { @(Get-ChildItem -LiteralPath $logs -Filter 'tray.log*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object { Get-Content -LiteralPath $_.FullName -Encoding UTF8 }) }
@@ -206,7 +208,10 @@ if (`$Command) { & '$repo\scripts\windows-tray.ps1' -Command `$Command } else { 
   Check '7' 'tray shows 降级, not connected' ($degradedSeen -and -not (@($tail | Select-Object -Skip $degradedIdx) -match '状态：浏览器已连接')) $(if ($degradedIdx) { $tail[$degradedIdx - 1].Substring($tail[$degradedIdx - 1].IndexOf('状态')) })
   $modeStuck = Invoke-Cli @('mode', 'status', '--json')
   Note "mode status while stalled: $modeStuck"
-  Check '7' 'mode status names the cause and the next step, no ECONNREFUSED' ($modeStuck -notmatch 'ECONN' -and ($modeStuck -match '"connected":true' -or $modeStuck -match 'daemon reconnect'))
+  $stuck = try { $modeStuck | ConvertFrom-Json } catch { $null }
+  Check '7' 'mode status says degraded, names the cause and the next step, no ECONNREFUSED' ($stuck -and $modeStuck -cnotmatch 'ECONNREFUSED' -and $stuck.connected -eq $false -and $stuck.health -and $stuck.reason -match 'time out' -and $stuck.action -eq 'ma-browser daemon reconnect')
+  # This script runs in the ssh session, not the tray's desktop session.
+  Check '7' 'mode status sees the tray from another session' ($stuck -and $stuck.trayRunning -eq $true) "trayRunning=$($stuck.trayRunning)"
   Invoke-InUserSession '-Command reconnect'
   $recovered = Wait-Until { $s = Get-TrayStatus; $s -and $s.health.state -eq 'ok' -and @(Get-TrayLog | Select-String '重新连接完成：1/1').Count -ge 1 } 30
   Check '7' 'reconnect recovers the connection' $recovered
@@ -222,7 +227,7 @@ if (`$Command) { & '$repo\scripts\windows-tray.ps1' -Command `$Command } else { 
   $modeSwitch = Invoke-Cli @('mode', 'headed', '--json')
   Note "mode status, daemon gone: $modeGone"
   Note "mode headed, daemon gone: $modeSwitch"
-  Check '7' 'mode reports why (no daemon listening) and what next, never ECONNREFUSED' ($modeGone -notmatch 'ECONN' -and $modeSwitch -notmatch 'ECONN' -and $modeGone -match '没有在监听' -and $modeSwitch -match '没有在监听' -and $modeGone -match '"hint"')
+  Check '7' 'mode reports why (no daemon listening) and what next, never ECONNREFUSED' ($modeGone -cnotmatch 'ECONNREFUSED' -and $modeSwitch -cnotmatch 'ECONNREFUSED' -and $modeGone -match '没有在监听' -and $modeSwitch -match '没有在监听' -and $modeGone -match '"hint"')
   Check '5' 'tray brings a killed daemon back by itself' (Wait-Until { $s = Get-TrayStatus; $s -and $s.cdpConnected } 60)
 
   # ------------------------------------------------- item 6: autostart
@@ -271,7 +276,12 @@ if (`$Command) { & '$repo\scripts\windows-tray.ps1' -Command `$Command } else { 
   Get-Procs 'chrome.exe' $TestDir | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 2
   if (Test-Path "$daemonJs.orig") { Copy-Item -LiteralPath "$daemonJs.orig" -Destination $daemonJs -Force }
-  $leftovers = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($TestDir, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.ProcessId -ne $PID })
+  # The shells that launched this script (ssh bash, powershell) carry $TestDir on their command lines; skip them.
+  $allProcs = @(Get-CimInstance Win32_Process)
+  $ancestors = @{}
+  for ($p = $PID; $p -and -not $ancestors.ContainsKey($p); $p = ($allProcs | Where-Object ProcessId -eq $p | Select-Object -First 1).ParentProcessId) { $ancestors[$p] = $true }
+  $leftovers = @($allProcs | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($TestDir, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and -not $ancestors.ContainsKey($_.ProcessId) })
+  foreach ($l in $leftovers) { Note "leftover: $($l.ProcessId) $($l.Name) $($l.CommandLine)" }
   $listening = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in @($DaemonPort, $ChromePort, $ProxyPort) })
   Check 'cleanup' 'no test process or port left' ($leftovers.Count -eq 0 -and $listening.Count -eq 0) "procs=$($leftovers.Count) ports=$($listening.LocalPort -join ',')"
   $protectedAfter = Get-Protected

@@ -33,6 +33,19 @@ function Write-Utf8NoBom([string]$file, [string]$text) {
 }
 $dead = '127\.0\.0\.1:3425|localhost:3425'
 
+# Codex config.toml: a table (and its comments) runs until the next table header. A server is
+# [mcp_servers.<name>] plus subtables such as [mcp_servers.<name>.env]; a dead server goes with
+# all of them, and every other table stays as it was.
+function Remove-DeadMcpTables([string]$text, [string]$deadPattern) {
+  $pattern = '(?ms)^\[mcp_servers\.("[^"\r\n]+"|[A-Za-z0-9_-]+)(?:\.[^\]\r\n]*)?\](?:(?!^\[).)*'
+  $tables = @([regex]::Matches($text, $pattern))
+  $deadServers = @($tables | Where-Object { $_.Value -match $deadPattern } | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+  $hits = @($tables | Where-Object { $deadServers -contains $_.Groups[1].Value })
+  $new = $text
+  foreach ($h in $hits) { $new = $new.Replace($h.Value, '') }
+  return @{ Text = $new.TrimStart("`r", "`n"); Removed = @($hits | ForEach-Object { ($_.Value -split "`n")[0].Trim() }) }
+}
+
 # ---------------------------------------------------------------- 1. PATH
 $bin = Join-Path $Repo 'bin'
 if (-not (Test-Path -LiteralPath (Join-Path $bin 'ma-browser.cmd'))) { throw "$bin\ma-browser.cmd missing; pull and build $Repo first." }
@@ -49,16 +62,11 @@ else {
 $codex = Join-Path $env:USERPROFILE '.codex\config.toml'
 if (Test-Path -LiteralPath $codex) {
   $text = [IO.File]::ReadAllText($codex)
-  # A [mcp_servers.<name>] table (and its comments) runs until the next table header.
-  $pattern = '(?ms)^\[mcp_servers\.[^\]\r\n]+\](?:(?!^\[).)*'
-  $hits = @([regex]::Matches($text, $pattern) | Where-Object { $_.Value -match $dead })
-  if ($hits.Count) {
-    $names = ($hits | ForEach-Object { ($_.Value -split "`n")[0].Trim() }) -join ', '
-    Change "remove $names from $codex (backup in $BackupDir)" {
+  $result = Remove-DeadMcpTables $text $dead
+  if ($result.Removed.Count) {
+    Change "remove $($result.Removed -join ', ') from $codex (backup in $BackupDir)" {
       Backup $codex
-      $new = $text
-      foreach ($h in $hits) { $new = $new.Replace($h.Value, '') }
-      Write-Utf8NoBom $codex ($new.TrimStart("`r", "`n"))
+      Write-Utf8NoBom $codex $result.Text
     }
   } else { Say "OK    $codex has no entry for port 3425" }
 }
@@ -87,9 +95,12 @@ if (Test-Path -LiteralPath $OldDir) {
   }
   Get-ScheduledTask | ForEach-Object { $t = $_; $t.Actions | Where-Object { "$($_.Execute) $($_.Arguments) $($_.WorkingDirectory)" -match $needle } | ForEach-Object { $refs.Add("task $($t.TaskPath)$($t.TaskName)") | Out-Null } }
   $shell = New-Object -ComObject WScript.Shell
-  Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu", "$env:USERPROFILE\Desktop", 'C:\ProgramData\Microsoft\Windows\Start Menu' -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
-    $s = $shell.CreateShortcut($_.FullName)
-    if ("$($s.TargetPath) $($s.Arguments) $($s.WorkingDirectory)" -match $needle) { $refs.Add("shortcut $($_.FullName)") | Out-Null }
+  # Shortcuts, and launcher scripts (Startup folder, desktop) that name the directory in their text.
+  Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu", "$env:USERPROFILE\Desktop", 'C:\ProgramData\Microsoft\Windows\Start Menu' -Recurse -File -Include *.lnk, *.cmd, *.bat, *.vbs, *.ps1 -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.Extension -ieq '.lnk') {
+      $s = $shell.CreateShortcut($_.FullName)
+      if ("$($s.TargetPath) $($s.Arguments) $($s.WorkingDirectory)" -match $needle) { $refs.Add("shortcut $($_.FullName)") | Out-Null }
+    } elseif ([IO.File]::ReadAllText($_.FullName) -match $needle) { $refs.Add("script $($_.FullName)") | Out-Null }
   }
   $configs = @("$env:USERPROFILE\.codex\config.toml", "$env:USERPROFILE\.gemini\settings.json", "$env:USERPROFILE\.gemini\config\mcp_config.json", "$env:APPDATA\Claude\claude_desktop_config.json", "$env:USERPROFILE\.config\magpie\library.json", "$env:USERPROFILE\.claude.json")
   foreach ($c in $configs) { if ((Test-Path -LiteralPath $c) -and ([IO.File]::ReadAllText($c) -match $needle)) { $refs.Add("config $c") | Out-Null } }
@@ -99,7 +110,11 @@ if (Test-Path -LiteralPath $OldDir) {
     Say "KEEP  $OldDir is still referenced; fix these first:"
     $refs | ForEach-Object { Say "        $_" }
   } else {
-    Change "delete $OldDir (nothing references it)" { cmd /c rmdir /s /q "`"$OldDir`"" | Out-Null; if (Test-Path -LiteralPath $OldDir) { throw "could not delete $OldDir" } }
+    Change "delete $OldDir (nothing references it)" {
+      cmd /c rmdir /s /q $OldDir | Out-Null
+      # rmdir can leave files a process still holds; only a directory that is really gone counts.
+      if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $OldDir)) { throw "could not delete $OldDir (rmdir exit $LASTEXITCODE); close whatever holds it and rerun" }
+    }
   }
 } else { Say "OK    $OldDir already gone" }
 
