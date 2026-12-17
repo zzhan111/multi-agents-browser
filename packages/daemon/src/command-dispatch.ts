@@ -161,11 +161,6 @@ function openStuckResponse(id: string, tab: TabState, what: string): Response {
 /** Actions that still make sense on a crashed tab. */
 const CRASH_SAFE_ACTIONS = new Set<string>(["open", "refresh", "tab_close", "tab_select", "tab_claim", "tab_release", "close"]);
 
-function failWithHint(id: string, error: string, hint: string, action: string): Response {
-  const message = [`${error}.`, hint, action ? `Run: ${action}` : ""].filter(Boolean).join(" ");
-  return { id, success: false, error: message, hint, action };
-}
-
 // ---------------------------------------------------------------------------
 // buildDomTree script loading
 // ---------------------------------------------------------------------------
@@ -1061,7 +1056,7 @@ async function runSiteAdapter(
   const found = lookupAdapter(request.name);
   if ("notFound" in found) {
     const { error, hint, action } = found.notFound;
-    return failWithHint(request.id, error, hint, action);
+    return errorResponse(request.id, "adapter_not_found", error, hint, action);
   }
   const adapter = found.adapter;
 
@@ -1189,8 +1184,9 @@ async function dispatchUnchecked(
     }
   } else if (session?.scope === "no-eval") {
     if (isEvalLike(request)) {
-      return failWithHint(
+      return errorResponse(
         request.id,
+        "permission",
         `Action '${request.action}' requires eval permission (session scope: no-eval)`,
         "该会话不能执行页面 JavaScript（eval、site run、trace start），MCP 会话默认如此。" +
           "需要时请用户在 MCP server 的环境变量里设置 BB_SESSION_SCOPE=full，然后重启 MCP server。",
@@ -1278,7 +1274,7 @@ async function dispatchUnchecked(
     const found = lookupAdapter(request.name);
     if ("notFound" in found) {
       const { error, hint, action } = found.notFound;
-      return failWithHint(request.id, error, hint, action);
+      return errorResponse(request.id, "adapter_not_found", error, hint, action);
     }
     return ok(request.id, found.adapter as unknown as ExtResponseData);
   }
@@ -1390,7 +1386,7 @@ async function dispatchUnchecked(
         // the renderer hung, with no crash event. Probe it now so the next
         // command fails in seconds instead of waiting out its budget.
         if (!(await cdp.isResponsive(target.id))) tab.unresponsive = true;
-        return failWithHint(request.id, `Navigation to ${request.url} failed: ${nav.errorText}`, "页面没能打开，请检查网址和网络后重试。", "");
+        return errorResponse(request.id, "navigation_failed", `Navigation to ${request.url} failed: ${nav.errorText}`, "页面没能打开，请检查网址和网络后重试。");
       }
       // A same-document navigation (only the #hash changes) keeps the old window.
       const page = await waitForLoad(cdp, target.id, request.url, nav.loaderId && !hung ? marker : undefined, hung);
@@ -1904,8 +1900,9 @@ async function dispatchUnchecked(
           // that opened or claimed the tab sees them, and only with --with-body.
           const ownTab = isOwnTab(tab, session?.id);
           if (request.withBody && !ownTab) {
-            return failWithHint(
+            return errorResponse(
               request.id,
+              "permission",
               `--with-body is only allowed on tabs this session opened or claimed; tab ${shortId} is not one of them`,
               "请求体和响应体只对打开或认领该标签的会话可见。请在自己的标签里打开页面（ma-browser open <url>）再抓包。",
               "",

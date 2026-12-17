@@ -5,5 +5,6 @@
 - `item16-e2e-on-origin-main-fails.txt`: the item 16 timeout check run against origin/main's build fails on the batch 2 mixed-language hint.
 - `item1-mise-sim.txt`: mise with node 26.7.0 (npm link, as on omega), 26.13.0 and latest. Before install, the shim failed with "ma-browser is not provided by the active node@26.15.0". After `scripts/install-linux.sh`: the mise-default shell, `mise exec node@26.13.0`, and a shell with no node on PATH all run `--version`, `status` and `tab list` on the same commit, and MCP through the old `.../node/26.7.0/bin/ma-browser-mcp` path answers `browser_tab_list`.
 - `unit-tests.txt`: `pnpm test`.
+- Review round 1 (item 16): daemon errors no longer carry the hint or `Run: <action>`; `e2e-b3-hints.mjs` now also covers no-eval, `--with-body` on another session's tab, a failed navigation, `fetch` usage, `site run` 401 (text mode prints one 提示/下一步), `site` text-mode messages, MCP `site_info`/`site_run` for a missing adapter, and a real MCP `unknown_ref`. Run against eb48247's build, it fails on the no-eval hint repeated in the error (CLI and MCP).
 
 Only on omega: a real `systemctl --user enable/restart` and boot start (the orb has no user systemd bus; the e2e fakes systemctl and checks the unit with `systemd-analyze verify`), taking over the real browser, magpie's real MCP config, and status against omega's own origin/main fetch.

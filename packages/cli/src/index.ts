@@ -668,7 +668,7 @@ async function main(): Promise<void> {
       case "fetch": {
         const fetchUrl = parsed.args[0];
         if (!fetchUrl) {
-          throw usageError("fetch: <url> is required.", ["  Usage: ma-browser fetch <url> [--json] [--method POST] [--body '{...}']", "  Example: ma-browser fetch https://www.reddit.com/api/me.json --json"]);
+          throw usageError("缺少 URL 参数", ["用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}']", "示例：ma-browser fetch https://www.reddit.com/api/me.json --json"]);
         }
         // 解析 fetch 特有选项
         const methodIdx = process.argv.findIndex(a => a === "--method");

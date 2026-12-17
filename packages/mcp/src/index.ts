@@ -342,10 +342,10 @@ function formatSiteCliError(value: unknown, stderr: string, stdout: string): str
     const lines = [value.error];
 
     if ("hint" in value && typeof value.hint === "string" && value.hint) {
-      lines.push(`Hint: ${value.hint}`);
+      lines.push(`提示：${value.hint}`);
     }
     if ("action" in value && typeof value.action === "string" && value.action) {
-      lines.push(`Action: ${value.action}`);
+      lines.push(`下一步：${value.action}`);
     }
     if ("reportHint" in value && typeof value.reportHint === "string" && value.reportHint) {
       lines.push(`Report: ${value.reportHint}`);

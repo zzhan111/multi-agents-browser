@@ -4,6 +4,8 @@
 // another session opened (batch 2 printed "...or 标签 <id> 不是当前会话打开的...; if it persists...").
 // Usage: CHROMIUM=<chrome> node scripts/e2e-b3-hints.mjs [dist]
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -24,6 +26,8 @@ const h = await startHarness();
 const { cli, check, origin } = h;
 const owner = { BB_SESSION_ID: "hint-owner" };
 const other = { BB_SESSION_ID: "hint-other" };
+// A session's scope sticks to its ID, so the no-eval caller has its own.
+const noEvalSession = { BB_SESSION_ID: "hint-noeval", BB_SESSION_SCOPE: "no-eval" };
 const seen = [];
 const expectHint = (name, r, code) => {
   assert.equal(r.success, false, `${name}: ${JSON.stringify(r)}`);
@@ -33,6 +37,54 @@ const expectHint = (name, r, code) => {
   assert.ok(!r.error.includes(r.hint), `${name}: the hint is not repeated in the error`);
   seen.push(`${name} [${r.code}]: ${r.hint}`);
 };
+
+/** The CLI in text mode (no --json), as a person sees it. */
+const cliText = (env, args) => new Promise((resolve) => {
+  execFile(process.execPath, [join(h.dist, "cli.js"), ...args], {
+    env: { ...process.env, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}`, ...env },
+    timeout: 60000,
+  }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, out: `${stdout}${stderr}` }));
+});
+/** Text output: one 提示 and one 下一步 at most, no English labels, and the hint said once. */
+const expectText = (name, { code, out }, hint) => {
+  assert.notEqual(code, 0, `${name}: fails`);
+  assert.ok((out.match(/提示：/g) ?? []).length <= 1, `${name}: one 提示\n${out}`);
+  assert.ok((out.match(/下一步：/g) ?? []).length <= 1, `${name}: one 下一步\n${out}`);
+  assert.doesNotMatch(out, /\b(Usage|Example|Hint|Try|Did you mean|Run|Available):/, `${name}: no English labels\n${out}`);
+  if (hint) assert.equal(out.split(hint).length - 1, 1, `${name}: the hint appears once\n${out}`);
+  seen.push(`${name} (text): ${out.trim().split("\n").join(" | ").slice(0, 220)}`);
+};
+/** An MCP client for this harness; scope "" is the MCP default (no eval). */
+async function mcp(session, scope = "") {
+  const client = new Client({ name: "e2e", version: "0" });
+  await client.connect(new StdioClientTransport({
+    command: process.execPath,
+    args: [join(h.dist, "mcp.js")],
+    env: { ...process.env, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}`, BB_SESSION_ID: session, BB_SESSION_SCOPE: scope },
+    stderr: "ignore",
+  }));
+  return {
+    async fail(name, tool, args, code) {
+      const r = await client.callTool({ name: tool, arguments: args });
+      assert.equal(!!r.isError, true, `${name}: ${JSON.stringify(r.content)}`);
+      const text = r.content.map((c) => c.text ?? "").join("\n");
+      expectHint(name, { success: false, ...JSON.parse(text) }, code);
+    },
+    async ok(tool, args) {
+      const r = await client.callTool({ name: tool, arguments: args });
+      assert.equal(!!r.isError, false, JSON.stringify(r.content));
+      return r.content.map((c) => c.text ?? "").join("\n");
+    },
+    close: () => client.close(),
+  };
+}
+
+// An adapter that answers like a site that wants a login.
+mkdirSync(join(h.home, "sites", "e2e"), { recursive: true });
+writeFileSync(join(h.home, "sites", "e2e", "needs-login.js"), `/* @meta
+{"name":"e2e/needs-login","description":"always 401 (test)","domain":"127.0.0.1","args":{}}
+*/
+async function() { return { error: "HTTP 401" }; }`);
 
 await h.run(async () => {
   await check("item 16: CLI error hints are one language and say each thing once", async () => {
@@ -49,6 +101,27 @@ await h.run(async () => {
       ["usage", ["click"], "bad_request"],
     ];
     for (const [name, args, code] of cases) expectHint(name, await cli(owner, args, { allowFailure: true }), code);
+
+    // Paths that used to fold the hint into the error (batch 3 review).
+    expectHint("no-eval eval", await cli(noEvalSession, ["eval", "1+1", "--tab", tab], { allowFailure: true }), "permission");
+    expectHint("navigation failed", await cli(owner, ["open", "http://127.0.0.1:1/", "--tab", tab], { allowFailure: true }), "navigation_failed");
+    expectHint("fetch usage", await cli(owner, ["fetch"], { allowFailure: true }), "bad_request");
+    const login = await cli(owner, ["site", "run", "e2e/needs-login", "--tab", tab], { allowFailure: true });
+    expectHint("site run 401", login);
+    assert.match(login.hint, /确认已经登录/, JSON.stringify(login));
+    expectHint("site near miss", await cli(owner, ["site", "run", "e2e/needs"], { allowFailure: true }));
+
+    // Text mode, as a person reads it.
+    const noEval = await cli(noEvalSession, ["eval", "1+1", "--tab", tab], { allowFailure: true });
+    expectText("no-eval eval", await cliText(noEvalSession, ["eval", "1+1", "--tab", tab]), noEval.hint);
+    expectText("site run 401", await cliText(owner, ["site", "run", "e2e/needs-login", "--tab", tab]), login.hint);
+    expectText("site near miss", await cliText(owner, ["site", "run", "e2e/needs"]));
+    expectText("site info missing", await cliText(owner, ["site", "info", "nope/missing"]));
+    expectText("site run no name", await cliText(owner, ["site", "run"]));
+    expectText("site unknown subcommand", await cliText(owner, ["site", "frobnicate"]));
+    expectText("fetch usage", await cliText(owner, ["fetch"]));
+    expectText("click usage", await cliText(owner, ["click"]));
+    expectText("bad tab", await cliText(owner, ["eval", "1", "--tab", "zzzz"]));
 
     // Another session's exclusive claim.
     await cli(other, ["tab", "claim", "--id", tab]);
@@ -73,23 +146,22 @@ await h.run(async () => {
   });
 
   await check("item 16: MCP error hints are one language", async () => {
-    const client = new Client({ name: "e2e", version: "0" });
-    await client.connect(new StdioClientTransport({
-      command: process.execPath,
-      args: [join(h.dist, "mcp.js")],
-      env: { ...process.env, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}`, BB_SESSION_ID: "hint-mcp", BB_SESSION_SCOPE: "" },
-      stderr: "ignore",
-    }));
+    const tab = (await cli(owner, ["open", `${origin}/page`])).data.tab;
+    await cli({ BB_SESSION_ID: "hint-mcp" }, ["snapshot", "-i", "--tab", tab]);
+    const def = await mcp("hint-mcp");
+    const full = await mcp("hint-mcp-full", "full");
+    const withBody = await mcp("hint-mcp-intruder", "full");
     try {
-      for (const [name, tool, args] of [["mcp bad tab", "browser_snapshot", { tab: "zzzz" }], ["mcp unknown ref", "browser_click", { ref: "999", tab: "zzzz" }]]) {
-        const r = await client.callTool({ name: tool, arguments: args });
-        assert.equal(!!r.isError, true, name);
-        const text = r.content.map((c) => c.text ?? "").join("\n");
-        expectHint(name, { success: false, ...JSON.parse(text) });
-      }
+      await def.fail("mcp bad tab", "browser_snapshot", { tab: "zzzz" }, "tab_not_found");
+      await def.fail("mcp unknown ref", "browser_click", { ref: "999", tab }, "unknown_ref");
+      await def.fail("mcp no-eval", "browser_eval", { script: "1+1", tab }, "permission");
+      await def.fail("mcp site_info missing", "site_info", { name: "nope/missing" }, "adapter_not_found");
+      await full.fail("mcp site_run missing", "site_run", { name: "nope/missing" }, "adapter_not_found");
+      await withBody.fail("mcp --with-body on another session's tab", "browser_network", { networkCommand: "requests", withBody: true, tab }, "permission");
     } finally {
-      await client.close();
+      await Promise.all([def.close(), full.close(), withBody.close()]);
     }
+    await cli(owner, ["tab", "close", "--id", tab]);
     console.log(seen.map((s) => `  ${s}`).join("\n"));
   });
 });
