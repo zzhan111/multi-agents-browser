@@ -75,24 +75,12 @@ async function startOrConnect(): Promise<void> {
 
   let info = await readDaemonJson();
   if (info?.remote) {
-    // A remote daemon belongs to its own machine (the Windows tray): connect, never start one.
-    const remote = info.remote;
-    try {
-      const status = await httpJson<{ running?: boolean }>("GET", "/status", info, undefined, 10_000);
-      if (status.running) {
-        cachedInfo = info;
-        daemonReady = true;
-        return;
-      }
-    } catch (error) {
-      if (error instanceof RemoteError) throw error;
-    }
-    throw new RemoteError(
-      `remote_daemon_not_running: the daemon on ${remote.ssh} (127.0.0.1:${remote.port}) did not answer /status`,
-      `远程主机 ${remote.ssh} 上的 ma-browser daemon 没有响应（Windows 上看托盘图标）。不要从这台机器去启动它。`,
-      "",
-      "remote_daemon_not_running",
-    );
+    // A remote daemon belongs to its own machine (the Windows tray): never start
+    // one. No /status probe either: over SSH it would cost a round trip on every
+    // command. The command itself reports a daemon that is not there.
+    cachedInfo = info;
+    daemonReady = true;
+    return;
   }
   if (info) {
     try {
@@ -209,6 +197,9 @@ export async function isDaemonRunning(): Promise<boolean> {
 export async function getDaemonStatus(): Promise<Record<string, unknown> | null> {
   const info = cachedInfo ?? (await readDaemonJson());
   if (!info) return null;
+  // A remote daemon's failure (unreachable, not running) is reported as is, with
+  // a timeout that allows for a slow link, never as "not running locally".
+  if (info.remote) return await httpJson<Record<string, unknown>>("GET", "/status", info, undefined, 15_000);
   try {
     return await httpJson<Record<string, unknown>>("GET", "/status", info, undefined, 2000);
   } catch {
