@@ -507,7 +507,7 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
         headers: { Authorization: "Bearer tok", "Content-Type": "application/json", ...headers },
         body: JSON.stringify({ id: `req-${Math.random()}`, ...body }),
       });
-      return (await r.json()) as { success: boolean; data?: Json; error?: string };
+      return (await r.json()) as { success: boolean; data?: Json; error?: string; hint?: string; code?: string };
     };
 
     try {
@@ -537,7 +537,8 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
         { "X-BB-Session": "ro-agent", "X-BB-Session-Scope": "read-only" },
       );
       assert.equal(roSwitch.success, false);
-      assert.match(roSwitch.error ?? "", /只读/);
+      assert.match(roSwitch.hint ?? "", /只读/);
+      assert.equal(roSwitch.code, "permission");
 
       // Switch to headless -> zero restart!
       const toHeadless = await post({ action: "browser_mode", modeAction: "headless" });

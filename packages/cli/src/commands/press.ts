@@ -7,6 +7,7 @@
  *   - 组合键："Control+a", "Control+c", "Control+v"（用 + 分隔）
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -47,7 +48,7 @@ export async function pressCommand(
 ): Promise<void> {
   // 验证参数
   if (!keyString) {
-    throw new Error("缺少 key 参数");
+    throw hintedError("bad_request", "Missing argument: key", "用法：ma-browser press <key>，例如 ma-browser press Enter", "ma-browser --help");
   }
 
   // 确保 Daemon 运行
@@ -57,7 +58,7 @@ export async function pressCommand(
   const { key, modifiers } = parseKey(keyString);
 
   if (!key) {
-    throw new Error("无效的按键格式");
+    throw hintedError("bad_request", "Invalid key format", "按键写法如 Enter、Control+a、Shift+Tab。", "ma-browser --help");
   }
 
   // 构造请求

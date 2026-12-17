@@ -12,7 +12,7 @@ import {
 } from "../command-timeouts.js";
 import { DaemonTimeoutError, describeDaemonTimeout, httpJson } from "../daemon-client.js";
 import { COMMAND_TIMEOUT } from "../constants.js";
-import { hintProblem } from "./hint-language.js";
+import { hintProblem } from "../errors.js";
 
 describe("commandTimeoutMs", () => {
   it("keeps the 30s default for ordinary actions", () => {

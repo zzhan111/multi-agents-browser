@@ -5,22 +5,15 @@
 // Usage: CHROMIUM=<chrome> node scripts/e2e-b3-hints.mjs [dist]
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
 
-/** Same rule as packages/shared/src/__tests__/hint-language.ts. */
-function hintProblem(hint) {
-  if (!/\p{Script=Han}/u.test(hint)) return "no Chinese";
-  const prose = hint.replace(/(?:https?|chrome):\/\/\S+/g, " ").replace(/ma-browser(?: [-\w<>@:./=]+)*/g, " ");
-  const english = prose.match(/[A-Za-z][\w.-]*(?:[ ,;:]+[A-Za-z][\w.-]*){2,}/);
-  if (english) return `English prose "${english[0]}"`;
-  const sentences = hint.split(/[。；！？\n]/).map((s) => s.trim()).filter(Boolean);
-  const repeated = sentences.find((s, i) => sentences.indexOf(s) !== i);
-  return repeated ? `repeated "${repeated}"` : null;
-}
+// The wording rule itself, from this checkout's build (also when testing another dist).
+const { errorInfoProblems } = await import(new URL("../packages/shared/dist/index.js", import.meta.url).href);
 
 const h = await startHarness();
 const { cli, check, origin } = h;
@@ -33,8 +26,8 @@ const expectHint = (name, r, code) => {
   assert.equal(r.success, false, `${name}: ${JSON.stringify(r)}`);
   if (code) assert.equal(r.code, code, `${name}: ${JSON.stringify(r)}`);
   assert.ok(typeof r.hint === "string" && r.hint, `${name}: has a hint`);
-  assert.equal(hintProblem(r.hint), null, `${name}: ${r.hint}`);
-  assert.ok(!r.error.includes(r.hint), `${name}: the hint is not repeated in the error`);
+  // English error without advice, Chinese hint said once and not in the error, action a command.
+  assert.deepEqual(errorInfoProblems(r), [], `${name}: ${JSON.stringify(r)}`);
   seen.push(`${name} [${r.code}]: ${r.hint}`);
 };
 
@@ -85,6 +78,10 @@ writeFileSync(join(h.home, "sites", "e2e", "needs-login.js"), `/* @meta
 {"name":"e2e/needs-login","description":"always 401 (test)","domain":"127.0.0.1","args":{}}
 */
 async function() { return { error: "HTTP 401" }; }`);
+writeFileSync(join(h.home, "sites", "e2e", "gone.js"), `/* @meta
+{"name":"e2e/gone","description":"always 404 with its own hint (test)","domain":"127.0.0.1","args":{}}
+*/
+async function() { return { error: "HTTP 404", hint: "这条记录已经删除了，换一个 ID 再查。" }; }`);
 
 await h.run(async () => {
   await check("item 16: CLI error hints are one language and say each thing once", async () => {
@@ -107,8 +104,24 @@ await h.run(async () => {
     expectHint("navigation failed", await cli(owner, ["open", "http://127.0.0.1:1/", "--tab", tab], { allowFailure: true }), "navigation_failed");
     expectHint("fetch usage", await cli(owner, ["fetch"], { allowFailure: true }), "bad_request");
     const login = await cli(owner, ["site", "run", "e2e/needs-login", "--tab", tab], { allowFailure: true });
-    expectHint("site run 401", login);
+    expectHint("site run 401", login, "login_required");
     assert.match(login.hint, /确认已经登录/, JSON.stringify(login));
+    assert.equal(login.error, "HTTP 401", "the adapter's error, nothing appended");
+    const gone = await cli(owner, ["site", "run", "e2e/gone", "--tab", tab], { allowFailure: true });
+    expectHint("site run 404", gone, "adapter_error");
+    assert.equal(gone.hint, "这条记录已经删除了，换一个 ID 再查。", "the adapter's own hint, and no login advice");
+    assert.equal(gone.error, "HTTP 404");
+    // Review round 2: the remaining paths.
+    expectHint("fetch in a no-eval session", await cli(noEvalSession, ["fetch", `${origin}/page`, "--tab", tab], { allowFailure: true }), "permission");
+    expectHint("mode in a read-only session", await cli({ BB_SESSION_ID: "hint-ro", BB_SESSION_SCOPE: "read-only" }, ["mode", "headless"], { allowFailure: true }), "permission");
+    expectHint("get unknown attribute", await cli(owner, ["get", "foo"], { allowFailure: true }), "bad_request");
+    expectHint("click without ref", await cli(owner, ["click"], { allowFailure: true }), "bad_request");
+    expectHint("site info missing adapter", await cli(owner, ["site", "info", "nope/missing"], { allowFailure: true }), "adapter_not_found");
+    expectHint("site run missing adapter", await cli(owner, ["site", "run", "nope/missing"], { allowFailure: true }), "adapter_not_found");
+    for (const args of [["site", "search"], ["site", "info"], ["site", "run"], ["site", "generate"], ["site", "frobnicate"]]) {
+      expectHint(`${args.join(" ")} --json without arguments`, await cli(owner, args, { allowFailure: true }), "bad_request");
+    }
+    expectHint("site generate that fails its checks", await cli(owner, ["site", "generate", "e2e-nofeed", `${origin}/page`], { allowFailure: true }));
     expectHint("site near miss", await cli(owner, ["site", "run", "e2e/needs"], { allowFailure: true }));
 
     // Text mode, as a person reads it.
@@ -116,6 +129,9 @@ await h.run(async () => {
     expectText("no-eval eval", await cliText(noEvalSession, ["eval", "1+1", "--tab", tab]), noEval.hint);
     expectText("site run 401", await cliText(owner, ["site", "run", "e2e/needs-login", "--tab", tab]), login.hint);
     expectText("site near miss", await cliText(owner, ["site", "run", "e2e/needs"]));
+    expectText("site run 404", await cliText(owner, ["site", "run", "e2e/gone", "--tab", tab]), gone.hint);
+    const noMatch = await cliText(owner, ["site", "search", "zzzznomatch"]);
+    assert.equal(noMatch.out.trim().split("\n").length, 2, `site search with no match: one line and a next step\n${noMatch.out}`);
     expectText("site info missing", await cliText(owner, ["site", "info", "nope/missing"]));
     expectText("site run no name", await cliText(owner, ["site", "run"]));
     expectText("site unknown subcommand", await cliText(owner, ["site", "frobnicate"]));
@@ -162,6 +178,29 @@ await h.run(async () => {
       await Promise.all([def.close(), full.close(), withBody.close()]);
     }
     await cli(owner, ["tab", "close", "--id", tab]);
+
+    // Connect-only MCP with no daemon: the errors follow the rule and, off Windows, never mention the tray.
+    const empty = mkdtempSync(join(tmpdir(), "ma-e2e-nodaemon-"));
+    const lonely = new Client({ name: "e2e", version: "0" });
+    await lonely.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [join(h.dist, "mcp.js")],
+      env: { ...process.env, BB_BROWSER_HOME: empty, MA_BROWSER_CONNECT_ONLY: "1", BB_SESSION_ID: "hint-lonely" },
+      stderr: "ignore",
+    }));
+    try {
+      for (const [tool, args] of [["site_list", {}], ["browser_mode", { mode: "headless" }], ["browser_tab_list", {}]]) {
+        const r = await lonely.callTool({ name: tool, arguments: args });
+        const text = r.content.map((c) => c.text ?? "").join("\n");
+        assert.equal(!!r.isError, true, `${tool}: ${text}`);
+        const info = JSON.parse(text);
+        expectHint(`connect-only ${tool}`, { success: false, ...info });
+        if (process.platform !== "win32") assert.doesNotMatch(text, /托盘|tray/i, `${tool} on Linux`);
+      }
+    } finally {
+      await lonely.close();
+      rmSync(empty, { recursive: true, force: true });
+    }
     console.log(seen.map((s) => `  ${s}`).join("\n"));
   });
 });

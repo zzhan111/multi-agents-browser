@@ -7,6 +7,7 @@
  *   ma-browser open <url> --tab 123      # 在指定 tabId 的 tab 中打开
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -23,7 +24,7 @@ export async function openCommand(
 ): Promise<void> {
   // 验证 URL
   if (!url) {
-    throw new Error("缺少 URL 参数");
+    throw hintedError("bad_request", "Missing argument: URL", "缺少 URL 参数，看一下命令用法。", "ma-browser --help");
   }
 
   // 确保 Daemon 运行

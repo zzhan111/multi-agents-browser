@@ -12,6 +12,7 @@ import {
   clientCommandTimeoutMs,
   commandTimeoutMs,
   describeDaemonTimeout,
+  hintedError,
   type DaemonInfo,
   readDaemonJson,
   httpJson,
@@ -116,10 +117,11 @@ async function startOrConnect(): Promise<void> {
     }
   }
 
-  throw new Error(
-    "ma-browser: Daemon did not start in time.\n\n" +
-    "The daemon process did not become reachable.\n" +
-    "Try: ma-browser daemon status",
+  throw hintedError(
+    "daemon_unreachable",
+    "The daemon did not become reachable within 10s of starting it",
+    "daemon 没有在 10 秒内启动起来。查看它的状态和日志（~/.bb-browser/logs/daemon.log）再重试。",
+    "ma-browser status",
   );
 }
 
@@ -143,7 +145,7 @@ export async function daemonCommand(request: Request): Promise<Response> {
   } catch (error) {
     if (error instanceof DaemonTimeoutError) {
       const info = await describeDaemonTimeout(cachedInfo, request.action, clientTimeout);
-      throw Object.assign(new Error(info.error), { hint: info.hint, action: info.action, code: info.code });
+      throw hintedError(info.code ?? "timeout", info.error, info.hint, info.action);
     }
     throw error;
   }

@@ -1116,17 +1116,24 @@ async function runSiteAdapter(
     // Adapters signal failure by returning an { error } object.
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "error" in parsed) {
       const eo = parsed as { error?: unknown; hint?: unknown };
-      const base = String(eo.error ?? "adapter error");
-      const hint = eo.hint ? ` (${String(eo.hint)})` : "";
-      const login = adapter.domain
-        ? ` — make sure you are logged in to ${adapter.domain} in Chrome`
-        : "";
+      const error = String(eo.error ?? "adapter error");
       outcome.failedAdapter = adapter;
-      return fail(request.id, `${base}${hint}${login}`);
+      // Only an authentication failure gets the login advice; the adapter's own hint wins otherwise.
+      if (adapter.domain && isAuthFailure(error)) {
+        return errorResponse(request.id, "login_required", error,
+          `在 ma-browser 用的浏览器里打开 https://${adapter.domain}，确认已经登录，再重试。`, `ma-browser open https://${adapter.domain}`);
+      }
+      const hint = typeof eo.hint === "string" && eo.hint ? eo.hint : "adapter 在页面里报了错，原因见 error。";
+      return errorResponse(request.id, "adapter_error", error, hint);
     }
 
     return ok(request.id, parsed as unknown as ExtResponseData);
   });
+}
+
+/** An adapter error that means the site wants a login (401/403 and their wording). */
+export function isAuthFailure(error: string): boolean {
+  return /\b40[13]\b|unauthori[sz]ed|forbidden|not.?logged|login.?required|sign.?in required/i.test(error);
 }
 
 const compiles = (code: string): boolean => {
@@ -1283,7 +1290,7 @@ async function dispatchUnchecked(
   }
   if (request.action === "site_update") {
     const result = updateAdapters();
-    if ("error" in result) return fail(request.id, `${result.error} — manual fix: ${result.action}`);
+    if ("error" in result) return errorResponse(request.id, "site_update_failed", result.error, "没能更新社区 adapter 库，可以运行下面的命令手动安装。", result.action);
     return ok(request.id, result as unknown as ExtResponseData);
   }
 

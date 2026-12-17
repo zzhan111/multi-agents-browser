@@ -1,5 +1,6 @@
 import { clientCommandTimeoutMs } from "./command-timeouts.js";
 import { DaemonTimeoutError, httpJson, readDaemonJson } from "./daemon-client.js";
+import { hintedError } from "./errors.js";
 import { generateId, type BrowserModeInfo, type BrowserWindowModeInfo, type Request, type Response } from "./protocol.js";
 import { windowsStealth } from "./windows-stealth.js";
 
@@ -45,7 +46,7 @@ export async function browserModeDetail(
   options?: BrowserModeOptions,
 ): Promise<BrowserModeDetail> {
   if (action !== "status" && process.env.BB_SESSION_SCOPE === "read-only") {
-    throw new Error("只读会话不能切换浏览器模式。");
+    throw hintedError("permission", "A read-only session cannot switch the browser mode", "只读会话只能查看浏览器模式，不能切换。需要切换时请用户调整会话 scope（BB_SESSION_SCOPE）。", "ma-browser mode status");
   }
 
   const info = await readDaemonJson();
@@ -53,7 +54,14 @@ export async function browserModeDetail(
     if (action === "status") {
       return { browserMode: { mode: null, connected: false, trayRunning: await detectTrayRunning() } };
     }
-    throw new Error("后台未运行，请先启动 ma-browser 或等待托盘启动后台。");
+    throw hintedError(
+      "daemon_unreachable",
+      "The daemon is not running",
+      process.platform === "win32"
+        ? "daemon 没有运行。等托盘启动它，或运行下面的命令启动。"
+        : "daemon 没有运行。运行下面的命令启动它再切换。",
+      "ma-browser daemon start",
+    );
   }
 
   const request: Request = {
@@ -78,7 +86,8 @@ export async function browserModeDetail(
       },
     );
     if (!resp.success || !resp.data?.browserMode) {
-      throw new Error(resp.error || "浏览器模式切换失败。");
+      // Keep the daemon's hint, action and code.
+      throw Object.assign(new Error(resp.error || "Browser mode switch failed"), { hint: resp.hint, action: resp.action, code: resp.code });
     }
     return {
       browserMode: resp.data.browserMode,
@@ -92,7 +101,7 @@ export async function browserModeDetail(
       }
     }
     if (error instanceof DaemonTimeoutError) {
-      throw new Error("等待浏览器模式切换超时，请先查询当前模式。");
+      throw hintedError("timeout", "Timed out waiting for the browser mode switch", "模式切换没有在时限内返回，可能还在进行。先查看当前模式再决定是否重试。", "ma-browser mode status");
     }
     throw error;
   }

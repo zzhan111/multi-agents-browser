@@ -180,7 +180,8 @@ describe("Daemon multi-browser browser_mode & safety guards", () => {
           browser: String(sharedBrowser.port),
         });
         assert.equal(hideShared.success, false);
-        assert.match(hideShared.error ?? "", /共用配置目录/);
+        assert.match(hideShared.hint ?? "", /共用配置目录/, "the readonly reason reaches the hint");
+        assert.doesNotMatch(hideShared.error ?? "", /\p{Script=Han}/u);
         assert.equal(hiddenPids.has(pidShared), false);
 
         // 4. browser: "all" hides all controllable browsers and skips readonly ones

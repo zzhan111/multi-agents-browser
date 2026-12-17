@@ -8,7 +8,7 @@
  * Dependencies are injected so the fallback rules are unit-testable.
  */
 
-import { isAdapterCatalogResult, queryAdapterCatalog } from "@ma-browser/shared";
+import { hintedError, isAdapterCatalogResult, queryAdapterCatalog } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, DaemonInfo } from "@ma-browser/shared";
 
 /** Loopback daemons share this machine's adapter directories, so the local CLI may answer for them. */
@@ -53,10 +53,22 @@ export async function discoverSiteCatalog(query: CatalogQuery, deps: SiteDiscove
       return data;
     }
     if (deps.connectOnly || !isLoopbackHost(info.host)) {
-      throw new Error(`Cannot reach the daemon at ${deps.baseUrl(info)}; its adapter catalog lives on that host, so it was not read locally. Check the daemon and retry.`);
+      throw hintedError(
+        "daemon_unreachable",
+        `Cannot reach the daemon at ${deps.baseUrl(info)}; its adapter catalog lives on that host, so it was not read locally`,
+        "adapter 列表在 daemon 那台机器上，连不上 daemon 就读不到。确认 daemon 在运行，再重试。",
+        "ma-browser status",
+      );
     }
   } else if (deps.connectOnly) {
-    throw new Error("No daemon found (connect-only mode); adapter install status is unknown. Start the tray and retry.");
+    throw hintedError(
+      "daemon_unreachable",
+      "No daemon found (connect-only mode); adapter install status is unknown",
+      process.platform === "win32"
+        ? "这个 MCP 只连接、不自己启动 daemon。在托盘里启动 daemon 后再重试。"
+        : "这个 MCP 只连接、不自己启动 daemon。启动 daemon（systemctl --user start ma-browser-daemon）后再重试。",
+      process.platform === "win32" ? "" : "systemctl --user start ma-browser-daemon",
+    );
   } else if (deps.hostOverride && !isLoopbackHost(deps.hostOverride)) {
     throw new Error(`No daemon info for BB_DAEMON_HOST=${deps.hostOverride}; its adapter catalog lives on that host, so it was not read locally.`);
   }

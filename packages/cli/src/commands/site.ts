@@ -44,6 +44,7 @@ import {
   type Response,
   type SiteAdapter,
   type TabInfo,
+  errorInfoOf,
   explainError,
 } from "@ma-browser/shared";
 import { existsSync, readdirSync } from "node:fs";
@@ -81,6 +82,15 @@ interface SiteRecommendation {
 
 function exitJsonError(error: string, extra: Record<string, unknown> = {}): never {
   console.log(JSON.stringify({ success: false, ...extra, ...explainError(error, extra) }, null, 2));
+  process.exit(1);
+}
+
+/** A usage mistake: JSON under --json, otherwise the error with 用法 and 下一步 lines. */
+function exitUsage(options: SiteOptions, error: string, usage: string, next = "ma-browser site --help"): never {
+  if (options.json) exitJsonError(error, { hint: usage, action: next, code: "bad_request" });
+  console.error(`[error] ${error}`);
+  console.error(`  ${usage}`);
+  console.error(`  下一步：${next}`);
   process.exit(1);
 }
 
@@ -174,9 +184,12 @@ function siteSearch(query: string, options: SiteOptions): void {
   }
 
   if (result.adapters.length === 0) {
-    if (result.status === "no_match") console.log(`未找到匹配 "${query}" 的 adapter。`);
+    if (result.status === "no_match") {
+      console.log(`未找到匹配 "${query}" 的 adapter。`);
+      console.log(`  下一步：${result.action || "ma-browser site list"}`);
+      return;
+    }
     printCatalogStatus(result);
-    if (result.status === "no_match") console.log("  查看所有: ma-browser site list");
     return;
   }
 
@@ -258,7 +271,7 @@ async function siteGenerate(name: string, url: string, options: SiteOptions): Pr
     if (result.ok) await refreshDaemonCatalog();
   } catch (e) {
     if (options.json) {
-      console.log(JSON.stringify({ success: false, error: e instanceof Error ? e.message : String(e) }, null, 2));
+      console.log(JSON.stringify({ success: false, ...errorInfoOf(e) }, null, 2));
     } else {
       console.error(`[error] site generate: ${e instanceof Error ? e.message : e}`);
     }
@@ -266,7 +279,13 @@ async function siteGenerate(name: string, url: string, options: SiteOptions): Pr
     return;
   }
   if (options.json) {
-    console.log(JSON.stringify({ success: result.ok, ...result }, null, 2));
+    const failure = result.ok ? {} : {
+      error: `Task flow did not pass (${result.score.passed}/${result.score.total} checks)`,
+      hint: "生成的 adapter 没通过检查，没有写入任何文件。失败的检查见 score.checks；换一个网址再试。",
+      action: "",
+      code: "generate_failed",
+    };
+    console.log(JSON.stringify({ success: result.ok, ...failure, ...result }, null, 2));
     if (!result.ok) process.exitCode = 1;
     return;
   }
@@ -339,7 +358,7 @@ function siteInfo(name: string, options: SiteOptions): void {
     const suggestions = catalog.adapters.filter((a) => a.name.includes(name)).slice(0, 5).map((a) => a.name);
     const miss = adapterNotFound(catalog, name, suggestions);
     if (options.json) {
-      exitJsonError(miss.error, { status: miss.status, hint: miss.hint, action: miss.action });
+      exitJsonError(miss.error, { status: miss.status, hint: miss.hint, action: miss.action, code: "adapter_not_found" });
     }
     console.error(`[error] site info: ${miss.error}.`);
     if (miss.hint) console.error(`  提示：${miss.hint}`);
@@ -493,7 +512,7 @@ async function siteRun(
     const suggestions = catalog.adapters.filter(s => s.name.includes(name)).slice(0, 5).map(s => s.name);
     const miss = adapterNotFound(catalog, name, suggestions);
     if (options.json) {
-      exitJsonError(miss.error, { status: miss.status, suggestions, hint: miss.hint, action: miss.action });
+      exitJsonError(miss.error, { status: miss.status, suggestions, hint: miss.hint, action: miss.action, code: "adapter_not_found" });
     }
     console.error(`[error] site: ${miss.error}.`);
     if (suggestions.length > 0) {
@@ -510,9 +529,12 @@ async function siteRun(
   if ("error" in prepared) {
     const usage = Object.entries(site.args).map(([a, def]) => def.required ? `<${a}>` : `[${a}]`).join(" ");
     if (options.json) {
-      exitJsonError(`missing required argument "${prepared.missing}"`, {
+      exitJsonError(`Missing argument: ${prepared.missing}`, {
         usage: `ma-browser site ${name} ${usage}`,
         example: site.example,
+        hint: `用法：ma-browser site ${name} ${usage}`,
+        action: site.example ?? "",
+        code: "bad_request",
       });
     }
     console.error(`[error] site ${name}: missing required argument "${prepared.missing}".`);
@@ -526,19 +548,12 @@ async function siteRun(
   const response: Response = await sendCommand(request);
 
   if (!response.success) {
-    // In text mode sendCommand already appended the daemon's 提示/下一步 to the error;
-    // judge and print the bare error so a login problem shows one set of hints.
-    const error = (response.error || "site run failed").split("\n提示：")[0].split("\n下一步：")[0];
-    // A login problem gets the login advice; anything else keeps the daemon's hint and action.
-    const isAuthError = /401|403|unauthorized|forbidden|not.?logged|login.?required|sign.?in|\bauth/i.test(error);
-    const login = isAuthError && site.domain
-      ? { hint: `在 ma-browser 用的浏览器里打开 https://${site.domain}，确认已经登录，再重试。`, action: `ma-browser open https://${site.domain}` }
-      : undefined;
+    // The daemon gives the hint (login advice only on 401/403); in text mode
+    // sendCommand already appended its 提示/下一步 to the error.
     if (options.json) {
-      console.log(JSON.stringify({ id: request.id, success: false, ...explainError(error, login ?? response) }));
+      console.log(JSON.stringify({ id: request.id, success: false, ...explainError(response.error || "site run failed", response) }));
     } else {
-      console.error(`[error] site ${name}: ${login ? error : response.error || error}`);
-      if (login) console.error(`  提示：${login.hint}\n  下一步：${login.action}`);
+      console.error(`[error] site ${name}: ${response.error || "site run failed"}`);
     }
     process.exit(1);
   }
@@ -603,19 +618,11 @@ export async function siteCommand(
   switch (subCommand) {
     case "list":   siteList(options); break;
     case "search":
-      if (!args[1]) {
-        console.error("[error] site search: <query> is required.");
-        console.error("  用法：ma-browser site search <query>");
-        process.exit(1);
-      }
+      if (!args[1]) exitUsage(options, "site search: missing argument: query", "用法：ma-browser site search <query>");
       siteSearch(args[1], options);
       break;
     case "info":
-      if (!args[1]) {
-        console.error("[error] site info: <name> is required.");
-        console.error("  用法：ma-browser site info <name>");
-        process.exit(1);
-      }
+      if (!args[1]) exitUsage(options, "site info: missing argument: name", "用法：ma-browser site info <name>", "ma-browser site list");
       siteInfo(args[1], options);
       break;
     case "recommend":
@@ -624,11 +631,7 @@ export async function siteCommand(
     case "update":  siteUpdate(options); break;
     case "generate":
       if (!args[1] || !args[2]) {
-        if (options.json) exitJsonError("site generate: <name> and <url> are required.");
-        console.error("[error] site generate: <name> and <url> are required.");
-        console.error("  用法：ma-browser site generate <name> <url>");
-        console.error("  示例：ma-browser site generate ifanr https://www.ifanr.com");
-        process.exit(1);
+        exitUsage(options, "site generate: missing arguments: name and url", "用法：ma-browser site generate <name> <url>", "ma-browser site generate ifanr https://www.ifanr.com");
       }
       await siteGenerate(args[1], args[2], options);
       break;
@@ -636,22 +639,14 @@ export async function siteCommand(
       await siteHeal(args[1], options);
       break;
     case "run":
-      if (!args[1]) {
-        console.error("[error] site run: <name> is required.");
-        console.error("  用法：ma-browser site run <name> [args...]");
-        console.error("  下一步：ma-browser site list");
-        process.exit(1);
-      }
+      if (!args[1]) exitUsage(options, "site run: missing argument: name", "用法：ma-browser site run <name> [args...]", "ma-browser site list");
       await siteRun(args[1], args.slice(2), options);
       break;
     default:
       if (subCommand.includes("/")) {
         await siteRun(subCommand, args.slice(1), options);
       } else {
-        console.error(`[error] site: unknown subcommand "${subCommand}".`);
-        console.error("  可用的子命令：list、info、recommend、search、run、update、generate、heal");
-        console.error("  下一步：ma-browser site --help");
-        process.exit(1);
+        exitUsage(options, `site: unknown subcommand "${subCommand}"`, "可用的子命令：list、info、recommend、search、run、update、generate、heal。");
       }
       break;
   }

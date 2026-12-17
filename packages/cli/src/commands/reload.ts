@@ -6,6 +6,7 @@
  * 并且 chrome://extensions 页面需要打开
  */
 
+import { hintedError } from "@ma-browser/shared";
 import WebSocket from "ws";
 
 export interface ReloadOptions {
@@ -24,7 +25,7 @@ export async function reloadCommand(
     // 获取所有 targets
     const listRes = await fetch(`http://127.0.0.1:${port}/json/list`);
     if (!listRes.ok) {
-      throw new Error(`CDP 未启用。请用 --remote-debugging-port=${port} 启动 Chrome`);
+      throw hintedError("cdp_disconnected", `CDP is not enabled on port ${port}`, `浏览器没有开调试端口。用 --remote-debugging-port=${port} 启动 Chrome 再重试。`);
     }
     const list = await listRes.json() as Array<{ type: string; url: string; webSocketDebuggerUrl: string }>;
 
@@ -35,7 +36,7 @@ export async function reloadCommand(
     );
     
     if (!extPage) {
-      throw new Error("请先打开 chrome://extensions 页面");
+      throw hintedError("not_found", "No chrome://extensions page is open", "先在浏览器里打开 chrome://extensions 页面再重试。", "ma-browser open chrome://extensions");
     }
     
     // 连接到 chrome://extensions 页面
@@ -47,7 +48,7 @@ export async function reloadCommand(
         if (!resolved) {
           resolved = true;
           ws.close();
-          reject(new Error("CDP 连接超时"));
+          reject(new Error("CDP connection timed out"));
         }
       }, 10000);
       
@@ -108,7 +109,7 @@ export async function reloadCommand(
           } else if (value?.error) {
             reject(new Error(value.error));
           } else {
-            reject(new Error(`重载失败: ${JSON.stringify(value)}`));
+            reject(new Error(`Extension reload failed: ${JSON.stringify(value)}`));
           }
         }
       });
@@ -117,7 +118,7 @@ export async function reloadCommand(
         clearTimeout(timeout);
         if (!resolved) {
           resolved = true;
-          reject(new Error(`CDP 连接失败: ${err.message}`));
+          reject(new Error(`CDP connection failed: ${err.message}`));
         }
       });
     });

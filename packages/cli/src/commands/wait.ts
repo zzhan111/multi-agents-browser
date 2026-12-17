@@ -6,6 +6,7 @@
  *   ma-browser wait <css选择器> [timeoutMs] 等匹配选择器的元素出现并可见
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -29,7 +30,7 @@ export async function waitCommand(
   options: WaitOptions = {}
 ): Promise<void> {
   if (!target) {
-    throw new Error("缺少等待目标参数");
+    throw hintedError("bad_request", "Missing argument: target", "用法：ma-browser wait <ms|@ref|选择器> [超时毫秒]", "ma-browser --help");
   }
 
   // 确保 Daemon 运行
@@ -53,7 +54,7 @@ export async function waitCommand(
     if (options.timeoutMs !== undefined) {
       timeoutMs = Number(options.timeoutMs);
       if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
-        throw new Error(`无效的超时毫秒数: ${options.timeoutMs}`);
+        throw hintedError("bad_request", `Invalid timeout: ${options.timeoutMs}`, "超时要写正整数毫秒数。", "ma-browser --help");
       }
     }
     request = {

@@ -6,6 +6,7 @@
  *   ma-browser get title       获取页面标题
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, wrapUntrusted, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -32,7 +33,7 @@ export async function getCommand(
 ): Promise<void> {
   // 验证参数
   if (attribute === "text" && !ref) {
-    throw new Error("get text 需要 ref 参数，如: get text @5");
+    throw hintedError("bad_request", "Missing argument: ref", "get text 要指定元素的 ref，例如 ma-browser get text @5", "ma-browser snapshot -i");
   }
 
   // 确保 Daemon 运行

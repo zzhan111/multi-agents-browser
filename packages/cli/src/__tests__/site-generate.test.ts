@@ -229,7 +229,7 @@ test("site generate --json returns a JSON error for missing arguments", async ()
       const result = await cli(home, args);
       assert.equal(result.code, 1);
       assert.equal(result.json?.success, false);
-      assert.match(result.json.error, /required/i);
+      assert.match(result.json.error, /missing arguments/i);
     }
   } finally {
     rmSync(home, { recursive: true, force: true });

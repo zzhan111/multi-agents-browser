@@ -1,96 +1,96 @@
 
 === e2e.mjs
-PASS browser control: open, snapshot, fill, click, eval (1990ms)
-PASS snapshot: no overlay by default, visible numbered boxes with --highlight (361ms)
-PASS speed: click on a background tab returns within 5s (was ~10s) (559ms)
-PASS click: a covered element is refused, never clicked through (317ms)
-PASS sessions: each agent keeps its own current tab (922ms)
-PASS leases: an exclusive claim blocks other agents until released (482ms)
-PASS tab refs: a stale short ID errors instead of hitting another tab (175ms)
-PASS adapters: site run executes in the page with the login cookie (185ms)
-PASS adapter discovery: install status instead of a bare [] (#44) (310ms)
-PASS network: captured requests keep their response bodies (89ms)
-PASS network: --with-body is refused on another session's tab (183ms)
-PASS security: a web page cannot fetch the daemon (no token, no commands) (93ms)
-PASS screenshot: saved under BB_BROWSER_HOME (126ms)
-PASS upload: ref/selector/label targets, events, custom widgets, readable errors (1977ms)
-PASS persistence: cookies survive a daemon restart and a browser restart (1599ms)
-PASS generated adapters run immediately after generation and auto-heal a domain move (1074ms)
-PASS browsers: discover, attach and drive a second Chrome in parallel; detach (5142ms)
-PASS login-only news site: --browser generation, origin-exact tabs, and auto-heal with the login state (2384ms)
-PASS item 7/20: after re-attach, swapped buttons: the old ref still clicks the original element (1121ms)
-PASS item 7/20: after re-attach, an element replaced in place: stale_ref, nothing clicked (1101ms)
-PASS item 7/20: after re-attach with an unchanged page the old ref still clicks (1148ms)
-PASS item 7: cross-site navigation makes old refs stale; nothing is clicked (1965ms)
-PASS item 7: a re-render that replaces the element makes the ref stale; a fresh ref works (1263ms)
-PASS item 7: an unknown ref says to snapshot first (294ms)
-PASS item 8: a button under an overlay reports target_covered and nothing is clicked (1136ms)
-PASS item 9: refs from session A survive session B's snapshot of the same tab (2291ms)
-PASS item 10: snapshot and click from a fresh session refuse instead of using the first tab (2034ms)
-PASS item 10: an explicit index selects or closes a tab from a session with no current tab (1359ms)
-PASS item 11: a confirm on the user's tab stays open while the agent works elsewhere (5662ms)
-PASS item 11: an agent command cancelled at its timeout no longer counts as working on the user's tab (6799ms)
-PASS item 11: a confirm a page opens while loading in an agent tab is handled like any agent dialog (507ms)
-PASS item 12: MCP snapshot defaults to interactive+compact under 40KB; CLI -i -c applies both (4177ms)
-PASS item 13: common errors carry error, hint and action (CLI and MCP) (1798ms)
-PASS item 13: CDP disconnect is reported as disconnected, with no Windows tray advice on Linux (2524ms)
-PASS item 14: MCP tool list is honest; click/fill accept selectors; route does not pretend (3226ms)
-PASS item 15: eval runs multi-line code with return; a statement reports no return value (1399ms)
-PASS item 16: --browser does not swallow --json (site generate, tab list) (1658ms)
-PASS item 21: tab select prints the short ID and brings the tab forward; IDs like 427f stay intact (2059ms)
+PASS browser control: open, snapshot, fill, click, eval (2007ms)
+PASS snapshot: no overlay by default, visible numbered boxes with --highlight (438ms)
+PASS speed: click on a background tab returns within 5s (was ~10s) (476ms)
+PASS click: a covered element is refused, never clicked through (310ms)
+PASS sessions: each agent keeps its own current tab (872ms)
+PASS leases: an exclusive claim blocks other agents until released (503ms)
+PASS tab refs: a stale short ID errors instead of hitting another tab (200ms)
+PASS adapters: site run executes in the page with the login cookie (207ms)
+PASS adapter discovery: install status instead of a bare [] (#44) (330ms)
+PASS network: captured requests keep their response bodies (113ms)
+PASS network: --with-body is refused on another session's tab (196ms)
+PASS security: a web page cannot fetch the daemon (no token, no commands) (110ms)
+PASS screenshot: saved under BB_BROWSER_HOME (132ms)
+PASS upload: ref/selector/label targets, events, custom widgets, readable errors (2131ms)
+PASS persistence: cookies survive a daemon restart and a browser restart (1804ms)
+PASS generated adapters run immediately after generation and auto-heal a domain move (1552ms)
+PASS browsers: discover, attach and drive a second Chrome in parallel; detach (5698ms)
+PASS login-only news site: --browser generation, origin-exact tabs, and auto-heal with the login state (2698ms)
+PASS item 7/20: after re-attach, swapped buttons: the old ref still clicks the original element (1165ms)
+PASS item 7/20: after re-attach, an element replaced in place: stale_ref, nothing clicked (1210ms)
+PASS item 7/20: after re-attach with an unchanged page the old ref still clicks (1301ms)
+PASS item 7: cross-site navigation makes old refs stale; nothing is clicked (1912ms)
+PASS item 7: a re-render that replaces the element makes the ref stale; a fresh ref works (1351ms)
+PASS item 7: an unknown ref says to snapshot first (372ms)
+PASS item 8: a button under an overlay reports target_covered and nothing is clicked (1346ms)
+PASS item 9: refs from session A survive session B's snapshot of the same tab (2242ms)
+PASS item 10: snapshot and click from a fresh session refuse instead of using the first tab (2016ms)
+PASS item 10: an explicit index selects or closes a tab from a session with no current tab (1458ms)
+PASS item 11: a confirm on the user's tab stays open while the agent works elsewhere (5765ms)
+PASS item 11: an agent command cancelled at its timeout no longer counts as working on the user's tab (6796ms)
+PASS item 11: a confirm a page opens while loading in an agent tab is handled like any agent dialog (496ms)
+PASS item 12: MCP snapshot defaults to interactive+compact under 40KB; CLI -i -c applies both (4270ms)
+PASS item 13: common errors carry error, hint and action (CLI and MCP) (1943ms)
+PASS item 13: CDP disconnect is reported as disconnected, with no Windows tray advice on Linux (2527ms)
+PASS item 14: MCP tool list is honest; click/fill accept selectors; route does not pretend (3276ms)
+PASS item 15: eval runs multi-line code with return; a statement reports no return value (1322ms)
+PASS item 16: --browser does not swallow --json (site generate, tab list) (1773ms)
+PASS item 21: tab select prints the short ID and brings the tab forward; IDs like 427f stay intact (2055ms)
 PASS item 21: daemon log has no listener-leak warning after the suite (1ms)
-=== e2e.mjs: ok in 64s
+=== e2e.mjs: ok in 67s
 
 === e2e-18-leases.mjs
-PASS MCP restart: the new session is blocked, then force-releases the old session's lease (448ms)
-PASS CLI: tab release --force frees another session's lease (331ms)
-PASS TTL: the lease of an MCP server that went away lapses after 6s idle; an active holder keeps it (11526ms)
-PASS session expiry closes only the tabs that session opened (15186ms)
+PASS MCP restart: the new session is blocked, then force-releases the old session's lease (409ms)
+PASS CLI: tab release --force frees another session's lease (325ms)
+PASS TTL: the lease of an MCP server that went away lapses after 6s idle; an active holder keeps it (11434ms)
+PASS session expiry closes only the tabs that session opened (14959ms)
 === e2e-18-leases.mjs: ok in 28s
 
 === e2e-19-host-sessions.mjs
-PASS CLAUDE_CODE_SESSION_ID: two claude-code sessions keep their own current tab (476ms)
-PASS CODEX_THREAD_ID: two codex sessions keep their own current tab (483ms)
-PASS PI_SESSION_ID: two pi sessions keep their own current tab (428ms)
-PASS AMP_CURRENT_THREAD_ID: two amp sessions keep their own current tab (658ms)
-PASS AMP_THREAD_ID: two amp sessions keep their own current tab (634ms)
-PASS BB_SESSION_ID still wins over the host's session ID (219ms)
-PASS control: with no host session ID both callers share the default session (old behaviour) (323ms)
+PASS CLAUDE_CODE_SESSION_ID: two claude-code sessions keep their own current tab (527ms)
+PASS CODEX_THREAD_ID: two codex sessions keep their own current tab (432ms)
+PASS PI_SESSION_ID: two pi sessions keep their own current tab (457ms)
+PASS AMP_CURRENT_THREAD_ID: two amp sessions keep their own current tab (531ms)
+PASS AMP_THREAD_ID: two amp sessions keep their own current tab (435ms)
+PASS BB_SESSION_ID still wins over the host's session ID (236ms)
+PASS control: with no host session ID both callers share the default session (old behaviour) (430ms)
 === e2e-19-host-sessions.mjs: ok in 4s
 
 === e2e-20-detach-crash.mjs
-  crashed via chrome://crash, reported 17ms after the first attempt
-  snapshot after chrome://crash: tab_crashed in 90ms
-  get after chrome://crash: tab_crashed in 90ms
-  open after chrome://crash: http://127.0.0.1:44061/after in 224ms
-  hung tab: first 5083ms (budget 5000), next 2115ms
-  open on hung tab (same-origin, not yet known hung): http://localhost:44061/same in 2113ms
-  open on hung tab (cross-origin, not yet known hung): http://127.0.0.1:44061/cross in 2111ms
-  open on hung tab (same-origin, after tab_unresponsive): http://localhost:44061/same-2 in 103ms
-  refresh on hung tab: 115ms, then get url ok
-  refresh on unmarked hung tab: ok in 2112ms
-  refresh on a page that loops on load: tab_unresponsive in 8293ms
-  open loop-on-load after crash: tab_unresponsive in 6321ms
-  snapshot after that: tab_unresponsive in 2082ms
-  open heavy-7s from hung tab: tab_unresponsive in 8441ms
-  open chunk-loop: tab_unresponsive in 8519ms
-  snapshot after open: tab_unresponsive in 2093ms
-  refresh chunk-loop: tab_unresponsive in 6527ms
-  snapshot after refresh: tab_unresponsive in 2088ms
-PASS detach + attach: lease, refs and captured events survive; closing the tab drops them (2627ms)
-PASS crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close (3468ms)
-PASS open chrome://crash (audit steps): the next command answers within seconds, other tabs unaffected (2948ms)
-PASS hung renderer: the first command times out on its budget, later ones fail in seconds, navigating away recovers it (9636ms)
-PASS open on a hung tab returns in seconds and loads the page, same-origin or not; refresh recovers it too (17907ms)
-PASS refresh and open on a hung or crashed tab: never a success that recovered nothing, never an unmarked tab_unresponsive (39081ms)
-PASS a page that answers "loading" once and then loops: open and refresh report tab_unresponsive, not success (21471ms)
-PASS busy but alive pages are never called unresponsive, and a click waits instead of failing (24753ms)
-PASS a hung tab the session did not open: neither the timeout nor tab_unresponsive tells the agent to close it (15975ms)
-=== e2e-20-detach-crash.mjs: ok in 139s
+  crashed via chrome://crash, reported 14ms after the first attempt
+  snapshot after chrome://crash: tab_crashed in 95ms
+  get after chrome://crash: tab_crashed in 89ms
+  open after chrome://crash: http://127.0.0.1:39091/after in 222ms
+  hung tab: first 5100ms (budget 5000), next 2094ms
+  open on hung tab (same-origin, not yet known hung): http://localhost:39091/same in 2111ms
+  open on hung tab (cross-origin, not yet known hung): http://127.0.0.1:39091/cross in 2105ms
+  open on hung tab (same-origin, after tab_unresponsive): http://localhost:39091/same-2 in 111ms
+  refresh on hung tab: 104ms, then get url ok
+  refresh on unmarked hung tab: ok in 2097ms
+  refresh on a page that loops on load: tab_unresponsive in 8309ms
+  open loop-on-load after crash: tab_unresponsive in 6293ms
+  snapshot after that: tab_unresponsive in 2085ms
+  open heavy-7s from hung tab: tab_unresponsive in 8428ms
+  open chunk-loop: tab_unresponsive in 8520ms
+  snapshot after open: tab_unresponsive in 2092ms
+  refresh chunk-loop: tab_unresponsive in 6508ms
+  snapshot after refresh: tab_unresponsive in 2081ms
+PASS detach + attach: lease, refs and captured events survive; closing the tab drops them (2534ms)
+PASS crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close (3472ms)
+PASS open chrome://crash (audit steps): the next command answers within seconds, other tabs unaffected (2946ms)
+PASS hung renderer: the first command times out on its budget, later ones fail in seconds, navigating away recovers it (9593ms)
+PASS open on a hung tab returns in seconds and loads the page, same-origin or not; refresh recovers it too (17832ms)
+PASS refresh and open on a hung or crashed tab: never a success that recovered nothing, never an unmarked tab_unresponsive (38880ms)
+PASS a page that answers "loading" once and then loops: open and refresh report tab_unresponsive, not success (21440ms)
+PASS busy but alive pages are never called unresponsive, and a click waits instead of failing (24685ms)
+PASS a hung tab the session did not open: neither the timeout nor tab_unresponsive tells the agent to close it (15919ms)
+=== e2e-20-detach-crash.mjs: ok in 138s
 
 === e2e-23-headed-screenshot.mjs
-  headless, background tab: image in 120ms
-PASS headless browser: a background tab is brought forward, so its screenshot succeeds (811ms)
+  headless, background tab: image in 130ms
+PASS headless browser: a background tab is brought forward, so its screenshot succeeds (837ms)
 === e2e-23-headed-screenshot.mjs: ok in 2s
 
 === e2e-b3-hints.mjs
@@ -99,39 +99,57 @@ PASS headless browser: a background tab is brought forward, so its screenshot su
   unsupported route [unsupported]: ma-browser 还不能拦截或 mock 请求，这个命令不会生效。只读查看请求可用 network requests。
   eval throws [eval_error]: 脚本在页面里抛出了异常（或有语法错误）。多行代码可以直接写语句，用 return 返回结果。
   wait timeout [wait_timeout]: 等待的元素在超时前没有出现（不存在、被隐藏或大小为 0）。请重新 snapshot 看页面现状，或加长等待时间。
-  unknown browser [browser_not_attached]: daemon 没有接入这个浏览器（ID 写错，或还没 attach）。先列出可用的浏览器，用列表里的 ID，需要时先 attach。
-  site not found [error]: 社区 adapter 库还没有安装，里面可能有这个 adapter。
+  unknown browser [browser_not_attached]: daemon 没有接入这个浏览器（ID 写错，或还没 attach）。用下面的命令接入它，或先用 ma-browser cdp list 查看可用的浏览器。
+  site not found [adapter_not_found]: 社区 adapter 库还没有安装，里面可能有这个 adapter。
   usage [bad_request]: 用法：ma-browser click <ref>
 示例：ma-browser click @5
   no-eval eval [permission]: 该会话不能执行页面 JavaScript（eval、site run、trace start），MCP 会话默认如此。需要时请用户在 MCP server 的环境变量里设置 BB_SESSION_SCOPE=full，然后重启 MCP server。
   navigation failed [navigation_failed]: 页面没能打开，请检查网址和网络后重试。
   fetch usage [bad_request]: 用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}']
 示例：ma-browser fetch https://www.reddit.com/api/me.json --json
-  site run 401 [error]: 在 ma-browser 用的浏览器里打开 https://127.0.0.1，确认已经登录，再重试。
-  site near miss [error]: 你是不是要找：e2e/needs-login？
+  site run 401 [login_required]: 在 ma-browser 用的浏览器里打开 https://127.0.0.1，确认已经登录，再重试。
+  site run 404 [adapter_error]: 这条记录已经删除了，换一个 ID 再查。
+  fetch in a no-eval session [permission]: 该会话不能执行页面 JavaScript（eval、site run、trace start），MCP 会话默认如此。需要时请用户在 MCP server 的环境变量里设置 BB_SESSION_SCOPE=full，然后重启 MCP server。
+  mode in a read-only session [permission]: 只读会话只能查看浏览器模式，不能切换。需要切换时请用户调整会话 scope（BB_SESSION_SCOPE）。
+  get unknown attribute [bad_request]: 支持的属性：`text`、`url`、`title`。
+  click without ref [bad_request]: 用法：ma-browser click <ref>
+示例：ma-browser click @5
+  site info missing adapter [adapter_not_found]: 社区 adapter 库还没有安装，里面可能有这个 adapter。
+  site run missing adapter [adapter_not_found]: 社区 adapter 库还没有安装，里面可能有这个 adapter。
+  site search --json without arguments [bad_request]: 用法：ma-browser site search <query>
+  site info --json without arguments [bad_request]: 用法：ma-browser site info <name>
+  site run --json without arguments [bad_request]: 用法：ma-browser site run <name> [args...]
+  site generate --json without arguments [bad_request]: 用法：ma-browser site generate <name> <url>
+  site frobnicate --json without arguments [bad_request]: 可用的子命令：list、info、recommend、search、run、update、generate、heal。
+  site generate that fails its checks [generate_failed]: 生成的 adapter 没通过检查，没有写入任何文件。失败的检查见 score.checks；换一个网址再试。
+  site near miss [adapter_not_found]: 你是不是要找：e2e/needs-login？
   no-eval eval (text): 错误: Action 'eval' requires eval permission (session scope: no-eval) | 提示：该会话不能执行页面 JavaScript（eval、site run、trace start），MCP 会话默认如此。需要时请用户在 MCP server 的环境变量里设置 BB_SESSION_SCOPE=full，然后重启 MCP server。
-  site run 401 (text): [error] site e2e/needs-login: HTTP 401 — make sure you are logged in to 127.0.0.1 in Chrome |   提示：在 ma-browser 用的浏览器里打开 https://127.0.0.1，确认已经登录，再重试。 |   下一步：ma-browser open https://127.0.0.1
+  site run 401 (text): [error] site e2e/needs-login: HTTP 401 | 提示：在 ma-browser 用的浏览器里打开 https://127.0.0.1，确认已经登录，再重试。 | 下一步：ma-browser open https://127.0.0.1
   site near miss (text): [error] site: Site adapter 'e2e/needs' not found. |   提示：你是不是要找： |     ma-browser site e2e/needs-login
+  site run 404 (text): [error] site e2e/gone: HTTP 404 | 提示：这条记录已经删除了，换一个 ID 再查。
   site info missing (text): [error] site info: Site adapter 'nope/missing' not found. |   提示：社区 adapter 库还没有安装，里面可能有这个 adapter。 |   下一步：ma-browser site update
-  site run no name (text): [error] site run: <name> is required. |   用法：ma-browser site run <name> [args...] |   下一步：ma-browser site list
-  site unknown subcommand (text): [error] site: unknown subcommand "frobnicate". |   可用的子命令：list、info、recommend、search、run、update、generate、heal |   下一步：ma-browser site --help
-  fetch usage (text): 错误：缺少 URL 参数 | 提示：用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}'] | 示例：ma-browser fetch https://www.reddit.com/api/me.json --json | 下一步：ma-browser --help
-  click usage (text): 错误：缺少 ref 参数 | 提示：用法：ma-browser click <ref> | 示例：ma-browser click @5 | 下一步：ma-browser --help
+  site run no name (text): [error] site run: missing argument: name |   用法：ma-browser site run <name> [args...] |   下一步：ma-browser site list
+  site unknown subcommand (text): [error] site: unknown subcommand "frobnicate" |   可用的子命令：list、info、recommend、search、run、update、generate、heal。 |   下一步：ma-browser site --help
+  fetch usage (text): 错误：Missing argument: url | 提示：用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}'] | 示例：ma-browser fetch https://www.reddit.com/api/me.json --json | 下一步：ma-browser --help
+  click usage (text): 错误：Missing argument: ref | 提示：用法：ma-browser click <ref> | 示例：ma-browser click @5 | 下一步：ma-browser --help
   bad tab (text): 错误: Tab not found: zzzz | 提示：找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。 | 下一步：ma-browser tab list
   lease conflict [lease_conflict]: 如果那个会话已经不在了（例如 agent 重启换了会话 ID），可以强制释放；它闲置 30 分钟后也会自动释放
-  first timeout, other's tab [timeout]: 浏览器不再响应 CDP 调用。先处理页面上的对话框（ma-browser dialog accept）。标签 c841 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户。仍然不行就重启浏览器（或运行 ma-browser daemon shutdown，下一条命令会重新连接）。如果命令只是慢，可以用环境变量 BB_COMMAND_TIMEOUT_GET_MS 调大时限。
+  first timeout, other's tab [timeout]: 浏览器不再响应 CDP 调用。先处理页面上的对话框（ma-browser dialog accept）。标签 5810 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户。仍然不行就重启浏览器（或运行 ma-browser daemon shutdown，下一条命令会重新连接）。如果命令只是慢，可以用环境变量 BB_COMMAND_TIMEOUT_GET_MS 调大时限。
   then tab_unresponsive, other's tab [tab_unresponsive]: 这个标签页的渲染进程没有响应，本次命令没有发给页面。这个标签不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户
-  first timeout, own tab [timeout]: 浏览器不再响应 CDP 调用。先处理页面上的对话框（ma-browser dialog accept）。可以关掉卡住的标签：ma-browser tab close --id d377。仍然不行就重启浏览器（或运行 ma-browser daemon shutdown，下一条命令会重新连接）。如果命令只是慢，可以用环境变量 BB_COMMAND_TIMEOUT_GET_MS 调大时限。
+  first timeout, own tab [timeout]: 浏览器不再响应 CDP 调用。先处理页面上的对话框（ma-browser dialog accept）。可以关掉卡住的标签：ma-browser tab close --id 5f88。仍然不行就重启浏览器（或运行 ma-browser daemon shutdown，下一条命令会重新连接）。如果命令只是慢，可以用环境变量 BB_COMMAND_TIMEOUT_GET_MS 调大时限。
   mcp bad tab [tab_not_found]: 找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。
   mcp unknown ref [unknown_ref]: ref 来自你自己最近一次对这个标签的 snapshot；其他会话的 ref 不能用。请先重新 snapshot，再用新的 ref
   mcp no-eval [permission]: 该会话不能执行页面 JavaScript（eval、site run、trace start），MCP 会话默认如此。需要时请用户在 MCP server 的环境变量里设置 BB_SESSION_SCOPE=full，然后重启 MCP server。
   mcp site_info missing [adapter_not_found]: 社区 adapter 库还没有安装，里面可能有这个 adapter。
   mcp site_run missing [adapter_not_found]: 社区 adapter 库还没有安装，里面可能有这个 adapter。
   mcp --with-body on another session's tab [permission]: 请求体和响应体只对打开或认领该标签的会话可见。请在自己的标签里打开页面（ma-browser open <url>）再抓包。
-PASS item 16: CLI error hints are one language and say each thing once (3390ms)
-PASS item 16: first full-budget timeout on another session's hung tab, and on the caller's own (11277ms)
-PASS item 16: MCP error hints are one language (879ms)
-=== e2e-b3-hints.mjs: ok in 16s
+  connect-only site_list [daemon_unreachable]: 这个 MCP 只连接、不自己启动 daemon。启动 daemon（systemctl --user start ma-browser-daemon）后再重试。
+  connect-only browser_mode [daemon_unreachable]: daemon 没有运行。运行下面的命令启动它再切换。
+  connect-only browser_tab_list [daemon_unreachable]: 连不上 ma-browser daemon（没有启动或正在重启）。运行下面的命令启动并查看状态。
+PASS item 16: CLI error hints are one language and say each thing once (4600ms)
+PASS item 16: first full-budget timeout on another session's hung tab, and on the caller's own (11256ms)
+PASS item 16: MCP error hints are one language (1090ms)
+=== e2e-b3-hints.mjs: ok in 18s
 
 === e2e-b3-startup-logs.mjs
   | # Generated by /home/user/workspace/repo/scripts/install-linux.sh; rerun it instead of editing.
@@ -143,10 +161,10 @@ PASS item 16: MCP error hints are one language (879ms)
   | 
   | [Service]
   | Type=simple
-  | ExecStart="/home/user/tmpe2e/ma-e2e-b3-DOc4ke/home/.local/lib/ma-browser/node" "/home/user/workspace/repo/dist/daemon.js"
+  | ExecStart="/home/user/tmpe2e/ma-e2e-b3-FeseE8/home/.local/lib/ma-browser/node" "/home/user/workspace/repo/dist/daemon.js"
   | Environment="WAYLAND_DISPLAY=wayland-1"
   | Environment="DISPLAY=:0"
-  | Environment="PATH=/home/user/tmpe2e/ma-e2e-b3-DOc4ke/home/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  | Environment="PATH=/home/user/tmpe2e/ma-e2e-b3-FeseE8/home/.local/bin:/usr/local/bin:/usr/bin:/bin"
   | Restart=on-failure
   | RestartSec=2
   | RestartSteps=6
@@ -157,34 +175,34 @@ PASS item 16: MCP error hints are one language (879ms)
   | [Install]
   | WantedBy=default.target
   | 
-  Commit:         eb482475d7b15c7e0d0906804c2ee76b440623de (落后 origin/main 3 个提交)
-  ⚠️ 部署落后 3 个提交：运行中 eb48247，origin/main 是 72e5e30，以 2026-12-17T06:51:47.893Z 那次 fetch 为准。
-     更新：git -C /home/user/tmpe2e/ma-e2e-b3-DOc4ke/copy pull --ff-only && pnpm -C /home/user/tmpe2e/ma-e2e-b3-DOc4ke/copy install --frozen-lockfile && pnpm -C /home/user/tmpe2e/ma-e2e-b3-DOc4ke/copy build && ma-browser daemon shutdown
-  uncaught exception: 2026-12-17T06:51:50.109Z [error] [Daemon] Fatal uncaught exception: Error: e2e injected crash…
-  unhandled rejection: 2026-12-17T06:51:51.640Z [error] [Daemon] Fatal unhandled rejection: Error: e2e injected crash…
-  2026-12-17T06:51:56.387Z [warn] [Daemon] Command timeout [cdp] get after 3015ms (budget 3000ms) session=b3-owner tab=a598 (not opened by this session) cdpMethod=Runtime.evaluate: Command "get" timed o
-PASS item 1+2: install-linux.sh pins node, writes wrappers and the systemd unit, retires mise npm links (897ms)
-PASS item 3: status shows the running commit, and '落后 3 个提交' with the update command when origin/main is ahead (837ms)
-PASS item 8: an uncaught exception and an unhandled rejection leave an error-level stack in daemon.log; raw stderr is kept (3063ms)
-PASS item 8: a command timeout is logged at warn level with its classification, without the token (5371ms)
+  Commit:         4a7ec1e9ecfeb525ca4ef9a8af704fab1d41cf77 (落后 origin/main 3 个提交)
+  ⚠️ 部署落后 3 个提交：运行中 4a7ec1e，origin/main 是 a022d75，以 2026-12-17T09:28:15.794Z 那次 fetch 为准。
+     更新：git -C /home/user/tmpe2e/ma-e2e-b3-FeseE8/copy pull --ff-only && pnpm -C /home/user/tmpe2e/ma-e2e-b3-FeseE8/copy install --frozen-lockfile && pnpm -C /home/user/tmpe2e/ma-e2e-b3-FeseE8/copy build && ma-browser daemon shutdown
+  uncaught exception: 2026-12-17T09:28:17.945Z [error] [Daemon] Fatal uncaught exception: Error: e2e injected crash…
+  unhandled rejection: 2026-12-17T09:28:19.478Z [error] [Daemon] Fatal unhandled rejection: Error: e2e injected crash…
+  2026-12-17T09:28:24.276Z [warn] [Daemon] Command timeout [cdp] get after 3001ms (budget 3000ms) session=b3-owner tab=48f8 (not opened by this session) cdpMethod=Runtime.evaluate: Command "get" timed o
+PASS item 1+2: install-linux.sh pins node, writes wrappers and the systemd unit, retires mise npm links (1145ms)
+PASS item 3: status shows the running commit, and '落后 3 个提交' with the update command when origin/main is ahead (771ms)
+PASS item 8: an uncaught exception and an unhandled rejection leave an error-level stack in daemon.log; raw stderr is kept (3059ms)
+PASS item 8: a command timeout is logged at warn level with its classification, without the token (5401ms)
 === e2e-b3-startup-logs.mjs: ok in 19s
 
 === e2e-lifecycle.mjs
-PASS item 1: a click that timed out behind a 10 s command is never executed (18729ms)
-     click: 3087ms → Command "click" timed out after 3s [dispatch]: daemon-side work did no…; after 15 s clicks=0, queueDepth=0, next command 84ms
-PASS item 2: MCP returns outcome_unknown instead of resending a click; snapshot still retries (362ms)
+PASS item 1: a click that timed out behind a 10 s command is never executed (18749ms)
+     click: 3093ms → Command "click" timed out after 3s [dispatch]: daemon-side work did no…; after 15 s clicks=0, queueDepth=0, next command 89ms
+PASS item 2: MCP returns outcome_unknown instead of resending a click; snapshot still retries (489ms)
      click sent 1x, page clicks=1, error=outcome_unknown: the connection to the daemon dropped after …; snapshot sent 2x and succeeded
-PASS item 3: background-tab screenshots return fast and leave the tab usable (1159ms)
-     CLI shot 121ms (image), MCP shot 50ms (image), then click 91ms, fill 97ms, tab_close 23ms
-PASS item 5: wait really waits for an element, and times out with an error (9749ms)
-     selector waited 1842ms; @ref waited 1998ms; missing @ref failed after 3125ms: wait_timeout: @1 did not appear within 3s
-PASS item 6: open returns only after the page has loaded (6521ms)
-     new tab: 3235ms, readyState=complete, url=http://127.0.0.1:46121/slow; same tab via MCP: 3088ms, readyState=complete; open about:blank 99ms
+PASS item 3: background-tab screenshots return fast and leave the tab usable (1217ms)
+     CLI shot 126ms (image), MCP shot 52ms (image), then click 86ms, fill 81ms, tab_close 21ms
+PASS item 5: wait really waits for an element, and times out with an error (9683ms)
+     selector waited 1946ms; @ref waited 1984ms; missing @ref failed after 3094ms: wait_timeout: @1 did not appear within 3s
+PASS item 6: open returns only after the page has loaded (6468ms)
+     new tab: 3178ms, readyState=complete, url=http://127.0.0.1:39471/slow; same tab via MCP: 3103ms, readyState=complete; open about:blank 101ms
 === e2e-lifecycle.mjs: ok in 38s
 
 === driveby-check.mjs
 PASS localhost: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
 PASS private (LAN/intranet): page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
 PASS public, LNA allowed: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
-=== driveby-check.mjs: ok in 8s
+=== driveby-check.mjs: ok in 7s
 EXIT 0

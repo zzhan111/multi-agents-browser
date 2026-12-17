@@ -8,6 +8,7 @@
  *   - "@5" 或 "5"：使用 snapshot 返回的 ref ID
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -32,7 +33,7 @@ export async function checkCommand(
   options: CheckOptions = {}
 ): Promise<void> {
   if (!ref) {
-    throw new Error("缺少 ref 参数");
+    throw hintedError("bad_request", "Missing argument: ref", "缺少 ref 参数，看一下命令用法。", "ma-browser --help");
   }
 
   await ensureDaemonRunning();
@@ -84,7 +85,7 @@ export async function uncheckCommand(
   options: CheckOptions = {}
 ): Promise<void> {
   if (!ref) {
-    throw new Error("缺少 ref 参数");
+    throw hintedError("bad_request", "Missing argument: ref", "缺少 ref 参数，看一下命令用法。", "ma-browser --help");
   }
 
   await ensureDaemonRunning();

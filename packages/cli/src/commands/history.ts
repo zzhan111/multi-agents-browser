@@ -6,6 +6,7 @@
  *   ma-browser history domains          查看访问最多的域名
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { getHistoryDomains, searchHistory } from "../history-sqlite.js";
 import { generateId } from "@ma-browser/shared";
 
@@ -72,6 +73,6 @@ export async function historyCommand(
     }
 
     default:
-      throw new Error(`未知的 history 子命令: ${subCommand}`);
+      throw hintedError("bad_request", `Unknown history subcommand: ${subCommand}`, "history 的子命令只有 `search` 和 `domains`。", "ma-browser --help");
   }
 }

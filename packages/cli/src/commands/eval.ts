@@ -3,6 +3,7 @@
  * 用法：ma-browser eval "<js>"
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, wrapUntrusted, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -18,7 +19,7 @@ export async function evalCommand(
 ): Promise<void> {
   // 验证 script
   if (!script) {
-    throw new Error("缺少 script 参数");
+    throw hintedError("bad_request", "Missing argument: script", "缺少 script 参数，看一下命令用法。", "ma-browser --help");
   }
 
   // 确保 Daemon 运行

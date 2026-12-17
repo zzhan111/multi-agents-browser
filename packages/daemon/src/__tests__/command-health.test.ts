@@ -5,7 +5,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { CommandHealth, LAG_DEGRADED_MS, LAG_STALLED_MS, STALLED_AFTER_TIMEOUTS, recoveryHint } from "../command-health.js";
-import { hintProblem } from "./hint-language.js";
+import { hintProblem } from "@ma-browser/shared";
 import type { CommandTimeoutInfo } from "@ma-browser/shared";
 
 const info = (kind: CommandTimeoutInfo["kind"]): CommandTimeoutInfo => ({ kind, action: "eval", budgetMs: 1000, elapsedMs: 1000 });

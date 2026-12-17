@@ -47,8 +47,14 @@ export {
 export {
   type ErrorInfo,
   browserDownRecovery,
+  ERROR_ADVICE,
+  errorInfoOf,
+  errorInfoProblems,
   errorResponse,
   explainError,
+  hintProblem,
+  hintedError,
+  responseError,
   withErrorInfo,
 } from "./errors.js";
 

@@ -2,6 +2,7 @@
  * network 命令 - 网络监控和拦截
  */
 
+import { hintedError, responseError } from "@ma-browser/shared";
 import { generateId, type Request } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 
@@ -52,7 +53,7 @@ export async function networkCommand(
   }
 
   if (!response.success) {
-    throw new Error(response.error || "Network command failed");
+    throw responseError(response, "Network command failed");
   }
 
   const data = response.data;
@@ -99,6 +100,6 @@ export async function networkCommand(
     }
 
     default:
-      throw new Error(`未知的 network 子命令: ${subCommand}`);
+      throw hintedError("bad_request", `Unknown network subcommand: ${subCommand}`, "network 的子命令见 ma-browser --help。", "ma-browser --help");
   }
 }

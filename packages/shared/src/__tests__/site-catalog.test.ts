@@ -18,7 +18,7 @@ import {
   queryAdapterCatalog,
   type CatalogFs,
 } from "../site-adapters.js";
-import { hintProblem } from "./hint-language.js";
+import { hintProblem } from "../errors.js";
 
 const TWEETS = `/* @meta\n{"name":"twitter/tweets","description":"User tweets","domain":"x.com","args":{"screen_name":{"required":true},"count":{}}}\n*/\nasync function(args) { return args; }`;
 

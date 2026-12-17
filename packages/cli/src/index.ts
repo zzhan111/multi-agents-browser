@@ -34,7 +34,7 @@ import { historyCommand } from "./commands/history.js";
 import { shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
 import { getDaemonPath } from "./daemon-manager.js";
 import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
-import { BUILD_COMMIT, browserModeDetail, explainError, type BrowserModeAction, type ErrorInfo } from "@ma-browser/shared";
+import { BUILD_COMMIT, browserModeDetail, errorInfoOf, hintedError, type BrowserModeAction } from "@ma-browser/shared";
 
 declare const __BB_BROWSER_VERSION__: string;
 
@@ -254,7 +254,7 @@ function parseArgs(argv: string[]): ParsedArgs {
 
 /** A usage mistake: printed like any error, with the usage lines as the hint (JSON under --json). */
 function usageError(error: string, usage: string[] = []): Error {
-  return Object.assign(new Error(error), { hint: usage.map((l) => l.trim()).join("\n") || "参数不对。", action: "ma-browser --help", code: "bad_request" });
+  return hintedError("bad_request", error, usage.map((l) => l.trim()).join("\n") || "参数不对，看一下命令用法。", "ma-browser --help");
 }
 
 /**
@@ -308,7 +308,7 @@ async function main(): Promise<void> {
       case "mode": {
         const action = parsed.args[0] ?? "status";
         if (!["status", "headed", "headless"].includes(action) || parsed.args.length > 1) {
-          throw new Error("用法：ma-browser mode [status|headed|headless] [--browser <id|all>] [--focus]");
+          throw usageError("Invalid mode arguments", ["用法：ma-browser mode [status|headed|headless] [--browser <id|all>] [--focus]"]);
         }
         const focus = process.argv.includes("--focus");
         const nativeHeadless = process.argv.includes("--native");
@@ -359,7 +359,7 @@ async function main(): Promise<void> {
       case "open": {
         const url = parsed.args[0];
         if (!url) {
-          throw usageError("缺少 URL 参数", ["用法：ma-browser open <url> [--tab current|<tabId>]"]);
+          throw usageError("Missing argument: url", ["用法：ma-browser open <url> [--tab current|<tabId>]"]);
         }
         // 解析 --tab 参数
         const tabIndex = process.argv.findIndex(a => a === "--tab");
@@ -384,7 +384,7 @@ async function main(): Promise<void> {
       case "click": {
         const ref = parsed.args[0];
         if (!ref) {
-          throw usageError("缺少 ref 参数", ["用法：ma-browser click <ref>", "示例：ma-browser click @5"]);
+          throw usageError("Missing argument: ref", ["用法：ma-browser click <ref>", "示例：ma-browser click @5"]);
         }
         await clickCommand(ref, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -393,7 +393,7 @@ async function main(): Promise<void> {
       case "hover": {
         const ref = parsed.args[0];
         if (!ref) {
-          throw usageError("缺少 ref 参数", ["用法：ma-browser hover <ref>", "示例：ma-browser hover @5"]);
+          throw usageError("Missing argument: ref", ["用法：ma-browser hover <ref>", "示例：ma-browser hover @5"]);
         }
         await hoverCommand(ref, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -402,7 +402,7 @@ async function main(): Promise<void> {
       case "check": {
         const ref = parsed.args[0];
         if (!ref) {
-          throw usageError("缺少 ref 参数", ["用法：ma-browser check <ref>", "示例：ma-browser check @5"]);
+          throw usageError("Missing argument: ref", ["用法：ma-browser check <ref>", "示例：ma-browser check @5"]);
         }
         await checkCommand(ref, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -411,7 +411,7 @@ async function main(): Promise<void> {
       case "uncheck": {
         const ref = parsed.args[0];
         if (!ref) {
-          throw usageError("缺少 ref 参数", ["用法：ma-browser uncheck <ref>", "示例：ma-browser uncheck @5"]);
+          throw usageError("Missing argument: ref", ["用法：ma-browser uncheck <ref>", "示例：ma-browser uncheck @5"]);
         }
         await uncheckCommand(ref, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -421,10 +421,10 @@ async function main(): Promise<void> {
         const ref = parsed.args[0];
         const text = parsed.args[1];
         if (!ref) {
-          throw usageError("缺少 ref 参数", ["用法：ma-browser fill <ref> <text>", '示例：ma-browser fill @3 "hello world"']);
+          throw usageError("Missing argument: ref", ["用法：ma-browser fill <ref> <text>", '示例：ma-browser fill @3 "hello world"']);
         }
         if (text === undefined) {
-          throw usageError("缺少 text 参数", ["用法：ma-browser fill <ref> <text>", '示例：ma-browser fill @3 "hello world"']);
+          throw usageError("Missing argument: text", ["用法：ma-browser fill <ref> <text>", '示例：ma-browser fill @3 "hello world"']);
         }
         await fillCommand(ref, text, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -434,10 +434,10 @@ async function main(): Promise<void> {
         const ref = parsed.args[0];
         const text = parsed.args[1];
         if (!ref) {
-          throw usageError("缺少 ref 参数", ["用法：ma-browser type <ref> <text>", '示例：ma-browser type @3 "append text"']);
+          throw usageError("Missing argument: ref", ["用法：ma-browser type <ref> <text>", '示例：ma-browser type @3 "append text"']);
         }
         if (text === undefined) {
-          throw usageError("缺少 text 参数", ["用法：ma-browser type <ref> <text>", '示例：ma-browser type @3 "append text"']);
+          throw usageError("Missing argument: text", ["用法：ma-browser type <ref> <text>", '示例：ma-browser type @3 "append text"']);
         }
         await typeCommand(ref, text, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -447,10 +447,10 @@ async function main(): Promise<void> {
         const ref = parsed.args[0];
         const value = parsed.args[1];
         if (!ref) {
-          throw usageError("缺少 ref 参数", ["用法：ma-browser select <ref> <value>", '示例：ma-browser select @4 "option1"']);
+          throw usageError("Missing argument: ref", ["用法：ma-browser select <ref> <value>", '示例：ma-browser select @4 "option1"']);
         }
         if (value === undefined) {
-          throw usageError("缺少 value 参数", ["用法：ma-browser select <ref> <value>", '示例：ma-browser select @4 "option1"']);
+          throw usageError("Missing argument: value", ["用法：ma-browser select <ref> <value>", '示例：ma-browser select @4 "option1"']);
         }
         await selectCommand(ref, value, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -459,7 +459,7 @@ async function main(): Promise<void> {
       case "upload": {
         const [target, ...files] = parsed.args;
         if (!target || files.length === 0) {
-          throw usageError("缺少 ref/selector 或文件路径", ["用法：ma-browser upload <ref|selector> <file...> [--force]", '示例：ma-browser upload @7 C:\\Users\\me\\report.pdf', '      ma-browser upload "input[type=file]" ./a.png ./b.png']);
+          throw usageError("Missing argument: ref/selector or file path", ["用法：ma-browser upload <ref|selector> <file...> [--force]", '示例：ma-browser upload @7 C:\\Users\\me\\report.pdf', '      ma-browser upload "input[type=file]" ./a.png ./b.png']);
         }
         await uploadCommand(target, files, {
           json: parsed.flags.json,
@@ -472,7 +472,7 @@ async function main(): Promise<void> {
       case "eval": {
         const script = parsed.args[0];
         if (!script) {
-          throw usageError("缺少 script 参数", ["用法：ma-browser eval <script>", '示例：ma-browser eval "document.title"']);
+          throw usageError("Missing argument: script", ["用法：ma-browser eval <script>", '示例：ma-browser eval "document.title"']);
         }
         await evalCommand(script, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -481,10 +481,10 @@ async function main(): Promise<void> {
       case "get": {
         const attribute = parsed.args[0] as GetAttribute | undefined;
         if (!attribute) {
-          throw usageError("缺少属性参数", ["用法：ma-browser get <text|url|title> [ref]", "示例：ma-browser get text @5", "      ma-browser get url"]);
+          throw usageError("Missing argument: attribute", ["用法：ma-browser get <text|url|title> [ref]", "示例：ma-browser get text @5", "      ma-browser get url"]);
         }
         if (!["text", "url", "title"].includes(attribute)) {
-          throw usageError(`未知属性 "${attribute}"`, ["支持的属性：text, url, title"]);
+          throw usageError(`Unknown attribute "${attribute}"`, ["支持的属性：`text`、`url`、`title`。"]);
         }
         const ref = parsed.args[1];
         await getCommand(attribute, ref, { json: parsed.flags.json, tabId: globalTabId });
@@ -551,7 +551,7 @@ async function main(): Promise<void> {
       case "wait": {
         const target = parsed.args[0];
         if (!target) {
-          throw usageError("缺少等待目标参数", ["用法：ma-browser wait <ms|@ref|选择器> [超时毫秒]", "示例：ma-browser wait 2000", "      ma-browser wait @5", "      ma-browser wait \"#result\" 15000"]);
+          throw usageError("Missing argument: target", ["用法：ma-browser wait <ms|@ref|选择器> [超时毫秒]", "示例：ma-browser wait 2000", "      ma-browser wait @5", "      ma-browser wait \"#result\" 15000"]);
         }
         await waitCommand(target, { json: parsed.flags.json, tabId: globalTabId, timeoutMs: parsed.args[1] });
         break;
@@ -560,7 +560,7 @@ async function main(): Promise<void> {
       case "press": {
         const key = parsed.args[0];
         if (!key) {
-          throw usageError("缺少 key 参数", ["用法：ma-browser press <key>", "示例：ma-browser press Enter", "      ma-browser press Control+a"]);
+          throw usageError("Missing argument: key", ["用法：ma-browser press <key>", "示例：ma-browser press Enter", "      ma-browser press Control+a"]);
         }
         await pressCommand(key, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -570,7 +570,7 @@ async function main(): Promise<void> {
         const direction = parsed.args[0];
         const pixels = parsed.args[1]; // 传 string，scrollCommand 内部解析
         if (!direction) {
-          throw usageError("缺少方向参数", ["用法：ma-browser scroll <up|down|left|right> [pixels]", "示例：ma-browser scroll down", "      ma-browser scroll up 500"]);
+          throw usageError("Missing argument: direction", ["用法：ma-browser scroll <up|down|left|right> [pixels]", "示例：ma-browser scroll down", "      ma-browser scroll up 500"]);
         }
         await scrollCommand(direction, pixels, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -594,7 +594,7 @@ async function main(): Promise<void> {
       case "frame": {
         const selectorOrMain = parsed.args[0];
         if (!selectorOrMain) {
-          throw usageError("缺少 selector 参数", ["用法：ma-browser frame <selector>", '示例：ma-browser frame "iframe#editor"', "      ma-browser frame main"]);
+          throw usageError("Missing argument: selector", ["用法：ma-browser frame <selector>", '示例：ma-browser frame "iframe#editor"', "      ma-browser frame main"]);
         }
         if (selectorOrMain === "main") {
           await frameMainCommand({ json: parsed.flags.json, tabId: globalTabId });
@@ -607,7 +607,7 @@ async function main(): Promise<void> {
       case "dialog": {
         const subCommand = parsed.args[0];
         if (!subCommand) {
-          throw usageError("缺少子命令", ["用法：ma-browser dialog <accept|dismiss> [text]", "示例：ma-browser dialog accept", '      ma-browser dialog accept "my input"', "      ma-browser dialog dismiss"]);
+          throw usageError("Missing subcommand", ["用法：ma-browser dialog <accept|dismiss> [text]", "示例：ma-browser dialog accept", '      ma-browser dialog accept "my input"', "      ma-browser dialog dismiss"]);
         }
         const promptText = parsed.args[1]; // accept 时可选的 prompt 文本
         await dialogCommand(subCommand, promptText, { json: parsed.flags.json, tabId: globalTabId });
@@ -645,7 +645,7 @@ async function main(): Promise<void> {
       case "trace": {
         const subCmd = parsed.args[0] as 'start' | 'stop' | 'status' | undefined;
         if (!subCmd || !['start', 'stop', 'status'].includes(subCmd)) {
-          throw usageError("缺少或无效的子命令", ["用法：ma-browser trace <start|stop|status>", "示例：ma-browser trace start", "      ma-browser trace stop", "      ma-browser trace status"]);
+          throw usageError("Missing or invalid subcommand", ["用法：ma-browser trace <start|stop|status>", "示例：ma-browser trace start", "      ma-browser trace stop", "      ma-browser trace status"]);
         }
         await traceCommand(subCmd, { json: parsed.flags.json, tabId: globalTabId });
         break;
@@ -654,7 +654,7 @@ async function main(): Promise<void> {
       case "history": {
         const subCmd = parsed.args[0] as 'search' | 'domains' | undefined;
         if (!subCmd || !['search', 'domains'].includes(subCmd)) {
-          throw usageError("缺少或无效的子命令", ["用法：ma-browser history <search|domains> [query] [--days <n>]", "示例：ma-browser history search github", "      ma-browser history domains --days 7"]);
+          throw usageError("Missing or invalid subcommand", ["用法：ma-browser history <search|domains> [query] [--days <n>]", "示例：ma-browser history search github", "      ma-browser history domains --days 7"]);
         }
         const query = parsed.args.slice(1).join(' ');
         await historyCommand(subCmd, {
@@ -668,7 +668,7 @@ async function main(): Promise<void> {
       case "fetch": {
         const fetchUrl = parsed.args[0];
         if (!fetchUrl) {
-          throw usageError("缺少 URL 参数", ["用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}']", "示例：ma-browser fetch https://www.reddit.com/api/me.json --json"]);
+          throw usageError("Missing argument: url", ["用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}']", "示例：ma-browser fetch https://www.reddit.com/api/me.json --json"]);
         }
         // 解析 fetch 特有选项
         const methodIdx = process.argv.findIndex(a => a === "--method");
@@ -785,12 +785,12 @@ Full guide:        https://github.com/epiral/bb-sites/blob/main/SKILL.md`);
       }
 
       default: {
-        throw usageError(`未知命令 "${parsed.command}"`, ["运行 ma-browser --help 查看可用命令"]);
+        throw usageError(`Unknown command "${parsed.command}"`, ["运行 ma-browser --help 查看可用命令"]);
       }
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const info = explainError(message, error as Partial<ErrorInfo>);
+    const info = errorInfoOf(error);
 
     if (parsed.flags.json) {
       console.log(JSON.stringify({ success: false, ...info }));

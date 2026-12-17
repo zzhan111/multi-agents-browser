@@ -34,7 +34,7 @@ test("browserMode delegates to daemon browser_mode, enforces read-only scope, an
         const action = body.modeAction ?? "status";
         if (action !== "status" && session === "restricted") {
           res.writeHead(403);
-          res.end(JSON.stringify({ id: body.id, success: false, error: "只读会话不能切换浏览器模式。" }));
+          res.end(JSON.stringify({ id: body.id, success: false, error: "A read-only session cannot switch the browser mode", hint: "只读会话只能查看浏览器模式，不能切换。", action: "ma-browser mode status", code: "permission" }));
           return;
         }
         if (action === "status") {
@@ -47,7 +47,7 @@ test("browserMode delegates to daemon browser_mode, enforces read-only scope, an
         }
         if (switching) {
           res.writeHead(409);
-          res.end(JSON.stringify({ id: body.id, success: false, error: "已有浏览器模式切换请求正在执行，请稍后重试。" }));
+          res.end(JSON.stringify({ id: body.id, success: false, error: "Another browser mode switch is in progress", hint: "已有一次模式切换在执行，等它结束后再试。", action: "ma-browser mode status", code: "mode_busy" }));
           return;
         }
         if (failNext) {
@@ -107,7 +107,7 @@ test("browserMode delegates to daemon browser_mode, enforces read-only scope, an
     const seen = new Promise<void>((resolve) => { requestSeen = resolve; });
     const switchInFlight = browserMode("headed", "default", { focus: true });
     await seen;
-    await assert.rejects(browserMode("headed"), /正在执行/);
+    await assert.rejects(browserMode("headed"), (e: { message: string; hint?: string }) => /in progress/.test(e.message) && /模式切换在执行/.test(e.hint ?? ""));
     assert.deepEqual(await switchInFlight, {
       mode: "headed",
       backend: "stealth",
@@ -120,9 +120,11 @@ test("browserMode delegates to daemon browser_mode, enforces read-only scope, an
 
     failNext = true;
     await assert.rejects(browserMode("headless"), /test refusal/);
-    await assert.rejects(browserMode("headless", "restricted"), /只读/);
+    // The daemon's hint and code survive; the error stays English.
+    const readOnly = (e: { message: string; hint?: string; code?: string }) => /read-only/.test(e.message) && /只读/.test(e.hint ?? "") && e.code === "permission";
+    await assert.rejects(browserMode("headless", "restricted"), readOnly);
     process.env.BB_SESSION_SCOPE = "read-only";
-    await assert.rejects(browserMode("headless"), /只读/);
+    await assert.rejects(browserMode("headless"), readOnly);
     assert.equal((await browserMode("status")).mode, "headed");
   } finally {
     for (const s of servers) await new Promise<void>((resolve) => s.close(() => resolve()));

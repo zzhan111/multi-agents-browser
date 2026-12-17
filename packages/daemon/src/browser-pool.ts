@@ -14,6 +14,7 @@
 import path from "node:path";
 import {
   browserIdFor,
+  errorResponse,
   currentManagedBrowserDir,
   isManagedDebugger,
   discoverCdpEndpoints,
@@ -276,7 +277,7 @@ export class BrowserPool {
       await Promise.race([
         Promise.all([...this.activeCommands]),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("仍有浏览器命令执行中，已取消模式切换，请稍后重试。")), timeoutMs);
+          timer = setTimeout(() => reject(new HintedError("mode_busy", "Mode switch cancelled: browser commands were still running", "仍有浏览器命令在执行，已取消模式切换。等它们结束后再切换。", "ma-browser mode status")), timeoutMs);
         }),
       ]);
     } finally {
@@ -329,7 +330,12 @@ export class BrowserPool {
     const conn = this.find(ref);
     if (!conn || (conn === this.main && !conn.connected)) {
       const ids = this.info().filter((b) => b.connected).map((b) => b.id);
-      throw new Error(`Browser not attached: ${ref}. Attached: ${ids.join(", ") || "none"}. Try: ma-browser cdp attach ${ref}`);
+      throw new HintedError(
+        "browser_not_attached",
+        `Browser not attached: ${ref} (attached: ${ids.join(", ") || "none"})`,
+        "daemon 没有接入这个浏览器（ID 写错，或还没 attach）。用下面的命令接入它，或先用 ma-browser cdp list 查看可用的浏览器。",
+        `ma-browser cdp attach ${ref}`,
+      );
     }
     if (!conn.connected) {
       throw new Error(`Browser ${conn.browserId} is disconnected (${conn.lastError ?? "reconnecting"}); retrying in the background`);
@@ -1224,7 +1230,7 @@ export class BrowserPool {
   ): Promise<BrowserModeInfo> {
     const current = await this.getModeStatus();
     if (!current.connected || current.mode === null) {
-      throw new Error("受管浏览器连接已变化，请稍后重试。");
+      throw new HintedError("mode_busy", "Mode switch cancelled: the managed browser connection changed", "受管浏览器的连接刚刚变了，等几秒再切换。", "ma-browser mode status");
     }
     const canStealth = this.platform === "win32" && current.backend === "stealth" && !(wantNative || this.platform !== "win32");
     if (canStealth) {
@@ -1282,20 +1288,20 @@ export class BrowserPool {
     }
 
     if (action !== "headed" && action !== "headless") {
-      return fail(request.id, `无效的浏览器模式：${String(action)}`);
+      return errorResponse(request.id, "bad_request", `Invalid browser mode: ${String(action)}`, "浏览器模式只能是 headed 或 headless。", "ma-browser mode status");
     }
     if (this.modeSwitchInFlight) {
-      return fail(request.id, "已有浏览器模式切换请求正在执行，请稍后重试。");
+      return errorResponse(request.id, "mode_busy", "Another browser mode switch is in progress", "已有一次模式切换在执行，等它结束后再试。", "ma-browser mode status");
     }
     if (!targetRef && !this.main.connected) {
-      return fail(request.id, "受管浏览器尚未连接，请稍后重试。");
+      return errorResponse(request.id, "cdp_disconnected", "The managed browser is not connected yet", "受管浏览器还没连上，等几秒再切换。", "ma-browser mode status");
     }
 
     this.modeSwitchInFlight = true;
     try {
       if (!targetRef) {
         if (!(await this.isMainManaged())) {
-          return fail(request.id, "当前默认浏览器不是 ma-browser 受管浏览器，不支持切换有头/无头模式。");
+          return errorResponse(request.id, "unsupported", "The default browser is not the ma-browser managed browser; only it switches between headed and headless", "当前默认浏览器不是 ma-browser 受管浏览器，不能切换有头/无头模式。", "ma-browser mode status");
         }
         const browserMode = await this.switchManagedMain(
           action,
@@ -1311,7 +1317,7 @@ export class BrowserPool {
         const { modes, conns, pids, trayRunning: initTray } = await this.inspectAllBrowserModes();
         const controllable = modes.filter((m) => m.connected && m.canToggle);
         if (controllable.length === 0) {
-          return fail(request.id, "当前没有可切换窗口显隐的已连接浏览器。");
+          return errorResponse(request.id, "unsupported", "No connected browser can show or hide its windows", "当前没有能切换窗口显隐的已连接浏览器。", "ma-browser mode status");
         }
         const focusTarget = controllable.find((m) => m.default)?.id ?? controllable[controllable.length - 1].id;
         let changed = false;
@@ -1330,7 +1336,7 @@ export class BrowserPool {
             } else {
               const conn = conns.get(entry.id);
               const pid = pids.get(entry.id) ?? null;
-              if (!conn || !pid) throw new Error(`未定位到浏览器 ${entry.id} 的进程`);
+              if (!conn || !pid) throw new Error(`No process found for browser ${entry.id}`);
               res = await this.applyStealthToConnection(conn, pid, entry.managed, entry.mode, action, shouldFocus, trayRunning);
             }
             anySucceeded = true;
@@ -1346,11 +1352,11 @@ export class BrowserPool {
         }
 
         if (!anySucceeded) {
-          return fail(request.id, failures.join("；") || "切换全部浏览器窗口失败。");
+          return errorResponse(request.id, "mode_failed", `Mode switch failed for every browser: ${failures.join("; ") || "unknown reason"}`, "所有浏览器的模式切换都失败了，原因见 error。", "ma-browser mode status");
         }
         const { modes: updatedModes } = await this.inspectAllBrowserModes(trayRunning);
         if (failures.length > 0) {
-          return fail(request.id, `部分浏览器切换失败：${failures.join("；")}`);
+          return errorResponse(request.id, "mode_failed", `Mode switch failed for some browsers: ${failures.join("; ")}`, "部分浏览器的模式切换失败了，原因见 error；其余已经切换。", "ma-browser mode status");
         }
         const browserMode: BrowserModeInfo = {
           mode: action,
@@ -1367,10 +1373,10 @@ export class BrowserPool {
       // Specific browser target
       const conn = this.find(targetRef);
       if (!conn) {
-        return fail(request.id, `未找到浏览器：${targetRef}`);
+        return errorResponse(request.id, "browser_not_attached", `Browser not attached: ${targetRef}`, "没有这个浏览器，先列出已接入的浏览器，用列表里的 ID。", "ma-browser cdp list");
       }
       if (!conn.connected) {
-        return fail(request.id, `浏览器 ${conn.browserId} 尚未连接，请稍后重试。`);
+        return errorResponse(request.id, "cdp_disconnected", `Browser ${conn.browserId} is not connected`, "这个浏览器还没连上，等几秒再切换。", "ma-browser mode status");
       }
       const managed = await this.isConnectionManaged(conn);
       if (conn === this.main && managed) {
@@ -1387,7 +1393,7 @@ export class BrowserPool {
       const { modes, pids, trayRunning } = await this.inspectAllBrowserModes();
       const entry = modes.find((m) => m.id === conn.browserId);
       if (!entry || !entry.canStealth) {
-        return fail(request.id, entry?.readonlyReason ?? `浏览器 ${conn.browserId} 不支持窗口显隐控制。`);
+        return errorResponse(request.id, "unsupported", `Browser ${conn.browserId} cannot show or hide its windows`, entry?.readonlyReason ? `这个浏览器不能切换窗口显隐：${entry.readonlyReason}。` : "这个浏览器不能切换窗口显隐。", "ma-browser mode status");
       }
       const pid = pids.get(conn.browserId) ?? null;
       const browserMode = await this.applyStealthToConnection(
@@ -1437,7 +1443,7 @@ export class BrowserPool {
         await new Promise((r) => setTimeout(r, 50));
       }
       if (this.main.pendingStats().count > 0) {
-        throw new Error("仍有浏览器请求执行中，已取消模式切换，请稍后重试。");
+        throw new HintedError("mode_busy", "Mode switch cancelled: browser requests were still pending", "仍有浏览器请求在执行，已取消模式切换。等它们结束后再切换。", "ma-browser mode status");
       }
 
       // 2. Snapshot all live page tabs of `main` so none can be lost.
@@ -1470,7 +1476,7 @@ export class BrowserPool {
         bypassGrace: true,
       });
       if (!launched) {
-        throw new Error("切换后无法启动受管浏览器。");
+        throw new HintedError("mode_failed", "Could not launch the managed browser after the mode switch", "模式切换后没能重新启动受管浏览器。查看 daemon 日志，或重启 daemon。", "ma-browser daemon shutdown && ma-browser tab list");
       }
 
       this.main.repoint(launched.host, launched.port);
@@ -1634,6 +1640,7 @@ function ok(id: string, data: Record<string, unknown>): Response {
 }
 
 function fail(id: string, error: unknown): Response {
+  if (error instanceof HintedError) return errorResponse(id, error.code, error.message, error.hint, error.action);
   return { id, success: false, error: error instanceof Error ? error.message : String(error) };
 }
 
@@ -1647,7 +1654,7 @@ export async function dispatchCdpRequest(pool: BrowserPool, request: Request): P
       if (request.all) {
         const found = await discoverCdpEndpoints({ thorough: true });
         if (found.length === 0) {
-          return fail(request.id, "No CDP endpoints found on this machine. Start Chrome with --remote-debugging-port=9222 (and a non-default --user-data-dir), then retry");
+          return errorResponse(request.id, "not_found", "No CDP endpoints found on this machine", "本机没有开调试端口的浏览器。用 --remote-debugging-port=9222 和非默认的 --user-data-dir 启动 Chrome，再重新接入。", "ma-browser cdp attach --all");
         }
         const attached: string[] = [];
         const failed: Array<{ id: string; error: string }> = [];
@@ -1661,11 +1668,17 @@ export async function dispatchCdpRequest(pool: BrowserPool, request: Request): P
         }
         return ok(request.id, { attached, failed, browsers: pool.info() });
       }
-      if (!request.browser) return fail(request.id, "Missing browser: pass a port, host:port or URL, or all");
+      if (!request.browser) return errorResponse(request.id, "bad_request", "Missing browser to attach", "要指定端口、host:port、URL，或用 --all 接入全部。", "ma-browser cdp list");
       const addr = parseCdpAddress(request.browser);
       if (!addr) return fail(request.id, `Invalid CDP address: ${request.browser}`);
       if (!isLoopbackHost(addr.host) && !allowRemote(request)) {
-        return fail(request.id, `Refusing non-loopback CDP host ${addr.host}: anyone who can reach that port controls the browser. Pass --allow-remote (or set BB_CDP_ALLOW_REMOTE=1) if you trust it`);
+        return errorResponse(
+          request.id,
+          "permission",
+          `Refusing non-loopback CDP host ${addr.host}: anyone who can reach that port controls the browser`,
+          "默认只接入本机回环地址上的浏览器。确实信任这台主机时，加 --allow-remote（或设置 BB_CDP_ALLOW_REMOTE=1）再接入。",
+          `ma-browser cdp attach ${request.browser} --allow-remote`,
+        );
       }
       const r = await pool.attach(addr);
       return ok(request.id, { attached: r.already ? [] : [r.id], already: r.already, browser: r.id, browsers: pool.info() });

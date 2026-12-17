@@ -9,6 +9,7 @@ import {
   commandTimeoutMs,
   describeDaemonTimeout,
   wrapUntrusted,
+  errorInfoOf,
   explainError,
   browserDownRecovery,
   errorResponse,
@@ -211,13 +212,15 @@ async function sendCommand(request: Request): Promise<Response> {
           "browser_snapshot",
         );
       }
-      return {
-        id: request.id,
-        success: false,
-        error: MA_BROWSER_CONNECT_ONLY
-          ? `Cannot reach the daemon at ${daemonBaseUrl(info)}. It may be down or restarting. Its owner starts it (connect-only mode${process.platform === "win32" ? ": check the tray" : ""}); retry, and do not spawn one here.`
-          : `Cannot reach the daemon at ${daemonBaseUrl(info)}. It may be down or restarting; retry in a few seconds.`,
-      };
+      return errorResponse(
+        request.id,
+        "daemon_unreachable",
+        `Cannot reach the daemon at ${daemonBaseUrl(info)}${MA_BROWSER_CONNECT_ONLY ? " (connect-only mode)" : ""}`,
+        MA_BROWSER_CONNECT_ONLY
+          ? `连不上 daemon，它可能没启动或正在重启。这个 MCP 只连接、不自己启动 daemon，${process.platform === "win32" ? "由托盘负责启动它" : "由它的服务（systemd 单元 ma-browser-daemon）负责启动"}；等几秒再试。`
+          : "连不上 daemon，它可能没启动或正在重启。等几秒再试。",
+        "ma-browser status",
+      );
     }
   }
   // Loop only falls through after a connection failure on the retry attempt.
@@ -248,9 +251,10 @@ function connectionRefused(err: unknown): boolean {
 // Result helpers
 // ---------------------------------------------------------------------------
 
-function errorResult(message: string) {
+/** A failure from a message or anything thrown; hinted errors keep their hint, action and code. */
+function errorResult(err: unknown) {
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(explainError(message), null, 2) }],
+    content: [{ type: "text" as const, text: JSON.stringify(errorInfoOf(err), null, 2) }],
     isError: true,
   };
 }
@@ -337,28 +341,14 @@ function tryParseJson<T>(raw: string): T | null {
   return null;
 }
 
-function formatSiteCliError(value: unknown, stderr: string, stdout: string): string {
+/** The site CLI's failure as a thrown error that keeps its error, hint, action and code. */
+function siteCliError(value: unknown, stderr: string, stdout: string): Error {
   if (value && typeof value === "object" && "error" in value && typeof value.error === "string") {
-    const lines = [value.error];
-
-    if ("hint" in value && typeof value.hint === "string" && value.hint) {
-      lines.push(`提示：${value.hint}`);
-    }
-    if ("action" in value && typeof value.action === "string" && value.action) {
-      lines.push(`下一步：${value.action}`);
-    }
-    if ("reportHint" in value && typeof value.reportHint === "string" && value.reportHint) {
-      lines.push(`Report: ${value.reportHint}`);
-    }
-    if ("suggestions" in value && Array.isArray(value.suggestions) && value.suggestions.length > 0) {
-      lines.push(`Suggestions: ${value.suggestions.join(", ")}`);
-    }
-
-    return lines.join("\n");
+    const v = value as { error: string; hint?: unknown; action?: unknown; code?: unknown };
+    const str = (x: unknown) => (typeof x === "string" ? x : undefined);
+    return Object.assign(new Error(v.error), { hint: str(v.hint), action: str(v.action), code: str(v.code) });
   }
-
-  const fallback = [stderr.trim(), stdout.trim()].find(Boolean);
-  return fallback || "ma-browser site command failed";
+  return new Error([stderr.trim(), stdout.trim()].find(Boolean) || "ma-browser site command failed");
 }
 
 async function runSiteCli(args: string[]): Promise<unknown> {
@@ -387,11 +377,11 @@ async function runSiteCli(args: string[]): Promise<unknown> {
   const parsed = tryParseJson<unknown>(result.stdout);
 
   if (parsed && typeof parsed === "object" && parsed !== null && "success" in parsed && parsed.success === false) {
-    throw new Error(formatSiteCliError(parsed, result.stderr, result.stdout));
+    throw siteCliError(parsed, result.stderr, result.stdout);
   }
 
   if (!result.ok) {
-    throw new Error(formatSiteCliError(parsed, result.stderr, result.stdout));
+    throw siteCliError(parsed, result.stderr, result.stdout);
   }
 
   return parsed ?? result.stdout.trim();
@@ -679,7 +669,7 @@ server.tool(
     try {
       return textResult(await browserMode(mode ?? "status", BB_SESSION_ID, focus !== undefined ? { focus } : undefined));
     } catch (error) {
-      return errorResult(error instanceof Error ? error.message : String(error));
+      return errorResult(error);
     }
   },
 );
@@ -749,7 +739,7 @@ server.tool(
     try {
       return textResult(await fetchSiteCatalog({}));
     } catch (error) {
-      return errorResult(error instanceof Error ? error.message : String(error));
+      return errorResult(error);
     }
   }
 );
@@ -765,7 +755,7 @@ server.tool(
     try {
       return textResult(await fetchSiteCatalog({ q: query || undefined, domain: domain || undefined }));
     } catch (error) {
-      return errorResult(error instanceof Error ? error.message : String(error));
+      return errorResult(error);
     }
   }
 );
@@ -798,7 +788,7 @@ server.tool(
       const result = await runSiteCli(args);
       return textResult(result);
     } catch (error) {
-      return errorResult(error instanceof Error ? error.message : String(error));
+      return errorResult(error);
     }
   }
 );

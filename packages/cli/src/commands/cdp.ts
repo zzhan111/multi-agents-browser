@@ -8,6 +8,7 @@
  *   --allow-remote                              允许非本机 host
  */
 
+import { hintedError } from "@ma-browser/shared";
 import {
   discoverCdpEndpoints,
   generateId,
@@ -75,7 +76,7 @@ export async function cdpCommand(args: string[], options: CdpOptions = {}): Prom
     const all = process.argv.includes("--all");
     const target = args[1];
     if (!all && !target) {
-      throw new Error("用法：ma-browser cdp attach <port|host:port|url> | --all [--allow-remote]");
+      throw hintedError("bad_request", "Missing browser to attach", "用法：ma-browser cdp attach <port|host:port|url> | --all [--allow-remote]", "ma-browser cdp list");
     }
     if (target && !(await isDaemonRunning())) {
       // Cold start: make the requested browser the daemon's default instead of a managed launch.
@@ -85,10 +86,10 @@ export async function cdpCommand(args: string[], options: CdpOptions = {}): Prom
     const request: Request = { id: generateId(), action: "cdp_attach", ...(all ? { all: true } : { browser: target }), allowRemote };
     response = await sendCommand(request);
   } else if (sub === "detach") {
-    if (!args[1]) throw new Error("用法：ma-browser cdp detach <id>");
+    if (!args[1]) throw hintedError("bad_request", "Missing browser to detach", "用法：ma-browser cdp detach <id>", "ma-browser cdp list");
     response = await sendCommand({ id: generateId(), action: "cdp_detach", browser: args[1] });
   } else {
-    throw new Error(`未知的 cdp 子命令: ${sub}（可用：list, attach, detach）`);
+    throw hintedError("bad_request", `Unknown cdp subcommand: ${sub}`, "cdp 的子命令只有 `list`、`attach`、`detach`。", "ma-browser --help");
   }
 
   if (options.json) {

@@ -162,6 +162,8 @@ if [ "$systemd" = 1 ]; then
     echo "[Install]"
     echo "WantedBy=default.target"
   } > "$unit.tmp.$$"
+  # Fixed mode whatever the umask: systemd refuses world-writable unit files.
+  chmod 644 "$unit.tmp.$$"
   mv -f "$unit.tmp.$$" "$unit"
   echo "unit: $unit"
 

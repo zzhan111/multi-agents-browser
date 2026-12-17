@@ -6,6 +6,7 @@
  * pixels: 滚动像素数，默认 300
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -27,13 +28,11 @@ export async function scrollCommand(
 ): Promise<void> {
   // 验证 direction
   if (!direction) {
-    throw new Error("缺少 direction 参数");
+    throw hintedError("bad_request", "Missing argument: direction", "用法：ma-browser scroll <up|down|left|right> [pixels]", "ma-browser --help");
   }
 
   if (!VALID_DIRECTIONS.includes(direction as ScrollDirection)) {
-    throw new Error(
-      `无效的滚动方向: ${direction}，支持: ${VALID_DIRECTIONS.join(", ")}`
-    );
+    throw hintedError("bad_request", `Invalid scroll direction: ${direction}`, "滚动方向只能是 `up`、`down`、`left`、`right`。", "ma-browser --help");
   }
 
   // 解析 pixels
@@ -41,7 +40,7 @@ export async function scrollCommand(
   if (pixels !== undefined) {
     pixelValue = parseInt(pixels, 10);
     if (isNaN(pixelValue) || pixelValue <= 0) {
-      throw new Error(`无效的像素值: ${pixels}`);
+      throw hintedError("bad_request", `Invalid pixel count: ${pixels}`, "像素值要写正整数，例如 ma-browser scroll down 500", "ma-browser --help");
     }
   }
 

@@ -10,6 +10,7 @@
  *   - "@5" 或 "5"：使用 snapshot 返回的 ref ID
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -34,11 +35,11 @@ export async function typeCommand(
 ): Promise<void> {
   // 验证参数
   if (!ref) {
-    throw new Error("缺少 ref 参数");
+    throw hintedError("bad_request", "Missing argument: ref", "缺少 ref 参数，看一下命令用法。", "ma-browser --help");
   }
 
   if (text === undefined || text === null) {
-    throw new Error("缺少 text 参数");
+    throw hintedError("bad_request", "Missing argument: text", "缺少 text 参数，看一下命令用法。", "ma-browser --help");
   }
 
   // 确保 Daemon 运行

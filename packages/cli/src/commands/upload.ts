@@ -8,6 +8,7 @@
  * 相对路径按当前目录解析为绝对路径；Windows 绝对路径（C:\...）原样传递。
  */
 
+import { hintedError } from "@ma-browser/shared";
 import path from "node:path";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
@@ -30,8 +31,8 @@ export async function uploadCommand(
   files: string[],
   options: UploadOptions = {}
 ): Promise<void> {
-  if (!target) throw new Error("缺少 ref 或 selector 参数");
-  if (files.length === 0) throw new Error("缺少文件路径参数");
+  if (!target) throw hintedError("bad_request", "Missing argument: ref or selector", "缺少 ref 或选择器，看一下命令用法。", "ma-browser --help");
+  if (files.length === 0) throw hintedError("bad_request", "Missing argument: file path", "缺少要上传的文件路径，看一下命令用法。", "ma-browser --help");
 
   await ensureDaemonRunning();
 

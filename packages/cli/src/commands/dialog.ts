@@ -5,6 +5,7 @@
  *   ma-browser dialog dismiss        拒绝/关闭对话框
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -21,7 +22,7 @@ export async function dialogCommand(
 ): Promise<void> {
   // 验证子命令
   if (!subCommand || !["accept", "dismiss"].includes(subCommand)) {
-    throw new Error("请使用 'dialog accept [text]' 或 'dialog dismiss'");
+    throw hintedError("bad_request", "Missing or invalid dialog subcommand", "用法：ma-browser dialog accept [text] 或 ma-browser dialog dismiss", "ma-browser --help");
   }
 
   // 确保 Daemon 运行

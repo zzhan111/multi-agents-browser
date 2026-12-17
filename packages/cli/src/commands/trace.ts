@@ -7,6 +7,7 @@
  *   ma-browser trace status  查看录制状态
  */
 
+import { hintedError, responseError } from "@ma-browser/shared";
 import { generateId } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 
@@ -32,7 +33,7 @@ export async function traceCommand(
   }
 
   if (!response.success) {
-    throw new Error(response.error || "Trace command failed");
+    throw responseError(response, "Trace command failed");
   }
 
   const data = response.data;
@@ -105,6 +106,6 @@ export async function traceCommand(
     }
 
     default:
-      throw new Error(`未知的 trace 子命令: ${subCommand}`);
+      throw hintedError("bad_request", `Unknown trace subcommand: ${subCommand}`, "trace 的子命令只有 `start`、`stop`、`status`。", "ma-browser --help");
   }
 }

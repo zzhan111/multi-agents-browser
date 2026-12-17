@@ -11,6 +11,7 @@
  *   ma-browser tab release [--id <id>] [--force]                   释放占用（--force 释放别的会话的独占）
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response, type TabInfo } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -64,7 +65,7 @@ function parseTabSubcommand(args: string[], rawArgv?: string[]): {
     if (target !== undefined) {
       return { action: "tab_select", tabId: target };
     }
-    throw new Error("tab select 需要标签页 ID，用法：ma-browser tab select <tabId>");
+    throw hintedError("bad_request", "Missing argument: tab ID", "用法：ma-browser tab select <tabId>，ID 用 tab list 里的短 ID。", "ma-browser tab list");
   }
 
   // tab close [n | --id <tabId>]

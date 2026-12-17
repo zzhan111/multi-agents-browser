@@ -8,6 +8,7 @@
  * value：选项的 value 属性值或显示文本（label）
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -32,11 +33,11 @@ export async function selectCommand(
 ): Promise<void> {
   // 验证参数
   if (!ref) {
-    throw new Error("缺少 ref 参数");
+    throw hintedError("bad_request", "Missing argument: ref", "缺少 ref 参数，看一下命令用法。", "ma-browser --help");
   }
 
   if (value === undefined || value === null) {
-    throw new Error("缺少 value 参数");
+    throw hintedError("bad_request", "Missing argument: value", "缺少 value 参数，看一下命令用法。", "ma-browser --help");
   }
 
   // 确保 Daemon 运行

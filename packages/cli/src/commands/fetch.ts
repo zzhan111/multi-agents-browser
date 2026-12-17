@@ -11,6 +11,7 @@
  * 本质：curl，但带浏览器登录态。
  */
 
+import { hintedError, responseError } from "@ma-browser/shared";
 import { generateId, type Request, type Response, type TabInfo } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -55,7 +56,7 @@ async function ensureTabForOrigin(origin: string, hostname: string): Promise<str
 
   const newResp: Response = await sendCommand({ id: generateId(), action: "tab_new", url: origin });
   if (!newResp.success) {
-    throw new Error(`无法打开 ${origin}: ${newResp.error}`);
+    throw responseError({ ...newResp, error: `Could not open ${origin}: ${newResp.error}` }, `Could not open ${origin}`);
   }
   await new Promise((resolve) => setTimeout(resolve, 3000));
   return newResp.data?.tabId;
@@ -111,11 +112,7 @@ export async function fetchCommand(
   options: FetchOptions = {}
 ): Promise<void> {
   if (!url) {
-    throw new Error(
-      "缺少 URL 参数\n" +
-      "  用法: ma-browser fetch <url> [--json] [--method POST] [--body '{...}']\n" +
-      "  示例: ma-browser fetch https://www.reddit.com/api/me.json --json"
-    );
+    throw hintedError("bad_request", "Missing argument: url", "用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}']", "ma-browser --help");
   }
 
   await ensureDaemonRunning();
@@ -131,7 +128,7 @@ export async function fetchCommand(
       origin = parsed.origin;
       hostname = parsed.hostname;
     } catch {
-      throw new Error(`无效的 URL: ${url}`);
+      throw hintedError("bad_request", `Invalid URL: ${url}`, "网址要写完整，例如 https://example.com/api", "ma-browser --help");
     }
 
     if (!targetTabId) {
@@ -144,12 +141,12 @@ export async function fetchCommand(
   const evalResp: Response = await sendCommand(evalReq);
 
   if (!evalResp.success) {
-    throw new Error(`Fetch 失败: ${evalResp.error}`);
+    throw responseError(evalResp, "Fetch failed");
   }
 
   const rawResult = evalResp.data?.result;
   if (rawResult === undefined || rawResult === null) {
-    throw new Error("Fetch 未返回结果");
+    throw new Error("Fetch returned no result");
   }
 
   let result: { status?: number; contentType?: string; body?: unknown; error?: string };

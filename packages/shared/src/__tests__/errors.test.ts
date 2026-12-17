@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { browserDownRecovery, errorResponse, explainError, withErrorInfo } from "../errors.js";
-import { hintProblem } from "./hint-language.js";
+import { hintProblem } from "../errors.js";
 
 test("a bare daemon error gets hint, action and code; given fields win", () => {
   const disconnected = withErrorInfo({ id: "1", success: false, error: "Chrome not connected (CDP at 127.0.0.1:9222): CDP WebSocket closed unexpectedly" });
@@ -31,7 +31,7 @@ test("a disconnect is never explained as a wedged tab, and only Windows hears ab
 test("the hint checker catches the batch 2 mixed-language timeout hint", () => {
   const batch2 = "The browser stopped answering CDP calls. Dismiss any open dialog (`ma-browser dialog accept`) or 标签 a1f3 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户; if it persists, restart the browser.";
   assert.match(hintProblem(batch2) ?? "", /English prose/);
-  assert.match(hintProblem("先 snapshot。先 snapshot。") ?? "", /repeated/);
+  assert.match(hintProblem("先 snapshot。先 snapshot。") ?? "", /repeats/);
   assert.equal(hintProblem("先用 ma-browser tab close --id a1f3 关掉它，或打开 https://x.test/a b 再试。"), null, "commands and URLs are not prose");
 });
 

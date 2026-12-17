@@ -22,6 +22,7 @@ import {
   actionTimeoutEnvName,
   browserDownRecovery,
   commandTimeoutMs,
+  errorResponse,
   withErrorInfo,
   type CommandTimeoutInfo,
   type CommandTimeoutKind,
@@ -329,11 +330,7 @@ export class HttpServer {
       if (request.action === "browser_mode") {
         const modeAction = request.modeAction ?? "status";
         if (modeAction !== "status" && session.scope === "read-only") {
-          this.sendJson(res, 403, {
-            id: request.id,
-            success: false,
-            error: "只读会话不能切换浏览器模式。",
-          });
+          this.sendJson(res, 403, errorResponse(request.id, "permission", "A read-only session cannot switch the browser mode", "只读会话只能查看浏览器模式，不能切换。需要切换时请用户调整会话 scope（BB_SESSION_SCOPE）。", "ma-browser mode status"));
           return;
         }
         const finish = this.history?.record("browser_mode", request, session.id);

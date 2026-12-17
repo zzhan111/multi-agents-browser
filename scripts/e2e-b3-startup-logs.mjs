@@ -9,7 +9,7 @@
 // Usage: CHROMIUM=<chrome> node scripts/e2e-b3-startup-logs.mjs [dist]
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,6 +106,19 @@ await h.run(async () => {
         // The host's own units may draw warnings (GitHub runners do); only ours must be clean.
         const ours = `${verify.stdout}${verify.stderr}`.split("\n").filter((l) => l.includes("ma-browser-daemon"));
         assert.deepEqual(ours, [], "systemd-analyze verify reports nothing about our unit");
+      }
+
+      // Under umask 0000 the unit is still 644 (systemd rejects a world-writable unit).
+      const loose = await run("bash", ["-c", 'umask 0000; exec bash "$@"', "install", join(repo, "scripts/install-linux.sh"), "--node", process.execPath, "--no-start"], {
+        env: { HOME: home, PATH: `${fakebin}:/usr/bin:/bin`, MA_BROWSER_SYSTEMCTL: join(fakebin, "systemctl") },
+      });
+      assert.equal(loose.code, 0, loose.stdout + loose.stderr);
+      const unitPath = join(home, ".config/systemd/user/ma-browser-daemon.service");
+      assert.equal(statSync(unitPath).mode & 0o777, 0o644, "unit mode under umask 0000");
+      for (const f of ["ma-browser", "ma-browser-mcp"]) assert.equal(statSync(join(bin, f)).mode & 0o777, 0o755, f);
+      const looseVerify = await run("systemd-analyze", ["verify", unitPath]);
+      if (looseVerify.code !== "ENOENT") {
+        assert.deepEqual(`${looseVerify.stdout}${looseVerify.stderr}`.split("\n").filter((l) => l.includes("ma-browser-daemon")), [], "verify is clean under umask 0000");
       }
 
       // Rerunning with another option set rewrites the unit; NO_LAUNCH appears only when asked for.

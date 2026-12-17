@@ -5,6 +5,7 @@
  *   ma-browser frame main         返回主 frame
  */
 
+import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -23,7 +24,7 @@ export async function frameCommand(
   options: FrameOptions = {}
 ): Promise<void> {
   if (!selector) {
-    throw new Error("缺少 selector 参数");
+    throw hintedError("bad_request", "Missing argument: selector", "缺少 selector 参数，看一下命令用法。", "ma-browser --help");
   }
 
   await ensureDaemonRunning();
