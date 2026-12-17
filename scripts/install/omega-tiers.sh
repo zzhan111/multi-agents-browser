@@ -57,6 +57,11 @@ envd="$HOME/.config/environment.d/ma-browser.conf"
 if [[ -f $envd ]] && grep -q '^MA_BROWSER_NO_LAUNCH=' "$envd"; then
   backup "$envd"; run rm "$envd"; say "  removed: $envd (MA_BROWSER_NO_LAUNCH)"
 else say "  nothing to do"; fi
+# environment.d is read at login: also drop it from the running user manager.
+if systemctl --user show-environment 2>/dev/null | grep -q '^MA_BROWSER_NO_LAUNCH='; then
+  run systemctl --user unset-environment MA_BROWSER_NO_LAUNCH
+  say "  unset in the systemd user manager: MA_BROWSER_NO_LAUNCH"
+fi
 
 say "== magpie library: ma-browser entry"
 lib="$HOME/.config/magpie/library.json"
