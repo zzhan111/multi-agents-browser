@@ -201,12 +201,31 @@ export class CommandHealth {
   }
 }
 
+/**
+ * Whether a hint may tell the caller to close the tab. A tab another session
+ * opened, or the user's own (say, a page busy exporting a report), must not
+ * be closed on the strength of a timeout.
+ */
+export interface HintTab {
+  shortId: string;
+  /** Opened or claimed by the caller's session. */
+  own: boolean;
+}
+
+/** The tab-closing part of a recovery hint, by who owns the tab. */
+export function closeTabAdvice(tab?: HintTab): string {
+  if (tab?.own) return `close the wedged tab (\`ma-browser tab close --id ${tab.shortId}\`)`;
+  if (tab) return `标签 ${tab.shortId} 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户`;
+  return "close the tab only if this session opened or claimed it (`ma-browser tab close --id <tab>`); 别的标签可能是用户的页面在忙（例如导出报表），不要关闭它，稍后再试或告诉用户";
+}
+
 /** Human-readable recovery path for a non-ok state; names the Windows tray only on Windows. */
 export function recoveryHint(
   state: HealthState,
   lastKind: CommandTimeoutKind | undefined,
   eventLoopLagMs = 0,
   platform: NodeJS.Platform = process.platform,
+  tab?: HintTab,
 ): string {
   const restartBrowser = platform === "win32"
     ? "restart the managed browser (`ma-browser mode headed` from the tray)"
@@ -219,12 +238,12 @@ export function recoveryHint(
   }
   switch (lastKind) {
     case "cdp":
-      return `The browser stopped answering CDP calls. Dismiss any open dialog (\`ma-browser dialog accept\`) or close the wedged tab (\`ma-browser tab close --id <tab>\`); if it persists, ${restartBrowser}.`;
+      return `The browser stopped answering CDP calls. Dismiss any open dialog (\`ma-browser dialog accept\`) or ${closeTabAdvice(tab)}; if it persists, ${restartBrowser}.`;
     case "queue":
-      return "Commands are queued behind slow or stuck ones. Check `ma-browser status --json` → health.inflight; close the tab they target or restart the browser.";
+      return `Commands are queued behind slow or stuck ones. Check \`ma-browser status --json\` → health.inflight; ${closeTabAdvice(tab)}; or restart the browser.`;
     case "cdp_connect":
       return `The browser connection did not become ready. ${restartBrowser[0].toUpperCase()}${restartBrowser.slice(1)} and retry.`;
     default:
-      return "Commands are timing out inside the daemon. Close the target tab and retry; if it persists, `ma-browser daemon shutdown` to restart the daemon.";
+      return `Commands are timing out inside the daemon. Retry; to unblock, ${closeTabAdvice(tab)}; if it persists, \`ma-browser daemon shutdown\` to restart the daemon.`;
   }
 }

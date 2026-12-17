@@ -27,10 +27,11 @@ import {
 } from "@ma-browser/shared";
 import { BrowserPool, dispatchCdpRequest } from "./browser-pool.js";
 import { CdpConnection, cancelOwner, cdpCallContext, forgetOwner, isOwnerCancelled } from "./cdp-connection.js";
-import { CommandHealth, recoveryHint } from "./command-health.js";
+import { CommandHealth, recoveryHint, type HintTab } from "./command-health.js";
+import { isOwnTab } from "./tab-state.js";
 import type { CommandHistory } from "./command-history.js";
 import { CommandScheduler, SchedulerTimeoutError } from "./command-scheduler.js";
-import { SessionManager, expireIdleSessions, expireStaleLeases, type SessionScope } from "./session-state.js";
+import { SessionManager, expireIdleSessions, expireStaleLeases, type AgentSession, type SessionScope } from "./session-state.js";
 import { invalidateCatalog, queryCatalog } from "./site-catalog.js";
 import type { AgentRegistry } from "./agent-registry.js";
 import type { BindingStore } from "./binding-store.js";
@@ -405,10 +406,11 @@ export class HttpServer {
       } catch (err) {
         if (!(err instanceof SchedulerTimeoutError)) throw err;
         const timeout = timeoutInfo("queue");
-        const error = this.timeoutMessage(timeout, `waiting for a command slot; ${err.stats.globalInFlight} in flight, ${err.stats.queueDepth} queued`);
+        const hintTab = this.hintTab(token, request, session);
+        const error = this.timeoutMessage(timeout, `waiting for a command slot; ${err.stats.globalInFlight} in flight, ${err.stats.queueDepth} queued`, hintTab);
         this.health.timedOut(token, timeout, error, false);
         this.history?.record(action, request, session.id)?.(false);
-        this.sendJson(res, 504, { id: request.id, success: false, error, timeout, code: "timeout", hint: recoveryHint("degraded", "queue"), action: "ma-browser status --json" });
+        this.sendJson(res, 504, { id: request.id, success: false, error, timeout, code: "timeout", ...this.timeoutRecovery("queue", hintTab) });
         return;
       }
 
@@ -453,6 +455,8 @@ export class HttpServer {
           const pending = this.cdp.pendingStats(Date.now(), token);
           // A tab that answered nothing for this whole budget gets re-probed before later commands.
           this.cdp.markSilentTabs(token);
+          // Read before cancelling: cancelling drops the pending calls that name the tab.
+          const hintTab = this.hintTab(token, request, session);
           // The caller is told it timed out, so the command must not run
           // afterwards: drop it from the tab queue or stop its next CDP call.
           cancelOwner(token);
@@ -465,10 +469,10 @@ export class HttpServer {
             : orphans > 0
               ? `daemon-side work did not finish — likely queued behind ${orphans} earlier timed-out command(s) still running on the same tab`
               : "daemon-side work did not finish";
-          const error = this.timeoutMessage(info, detail);
+          const error = this.timeoutMessage(info, detail, hintTab);
           this.health.timedOut(token, info, error, true);
           finish?.(false);
-          this.sendJson(res, 504, { id: request.id, success: false, error, timeout: info, code: "timeout", hint: recoveryHint("degraded", info.kind), action: "ma-browser status --json" });
+          this.sendJson(res, 504, { id: request.id, success: false, error, timeout: info, code: "timeout", ...this.timeoutRecovery(info.kind, hintTab) });
           return;
         }
         finish?.(response.success !== false, response.data?.tab);
@@ -494,12 +498,26 @@ export class HttpServer {
     }
   }
 
+  /** The tab a timed-out command worked on, and whether the caller may close it. */
+  private hintTab(token: number, request: Request, session: AgentSession): HintTab | undefined {
+    const tab = this.cdp.commandTab(token, request.tabId, session.currentTargetId);
+    return tab ? { shortId: tab.shortId, own: isOwnTab(tab, session.id) } : undefined;
+  }
+
+  /** hint + action of a timeout: never point at closing a tab the caller does not own. */
+  private timeoutRecovery(kind: CommandTimeoutInfo["kind"], tab?: HintTab): { hint: string; action: string } {
+    return {
+      hint: recoveryHint("degraded", kind, 0, process.platform, tab),
+      action: tab && !tab.own ? "" : "ma-browser status --json",
+    };
+  }
+
   /** Readable timeout error: what timed out, where, and how to recover. */
-  private timeoutMessage(info: CommandTimeoutInfo, detail: string): string {
+  private timeoutMessage(info: CommandTimeoutInfo, detail: string, tab?: HintTab): string {
     return (
       `Command "${info.action}" timed out after ${Math.round(info.budgetMs / 1000)}s [${info.kind}]: ${detail}. ` +
       "It was cancelled and will not run afterwards. " +
-      recoveryHint("degraded", info.kind) +
+      recoveryHint("degraded", info.kind, 0, process.platform, tab) +
       ` Raise the budget with ${actionTimeoutEnvName(info.action)} if the command is just slow.`
     );
   }

@@ -300,7 +300,7 @@ export async function describeDaemonTimeout(
     const state = health?.state ? ` Daemon health: ${health.state}${health.reasons?.length ? ` (${health.reasons.join("; ")})` : ""}.` : "";
     return (
       `${head}, but /status still answers — the command is stuck in the daemon (wedged tab or browser).${state} ` +
-      (health?.hint ?? "Dismiss any open dialog or close the target tab and retry.")
+      (health?.hint ?? "Dismiss any open dialog and retry; close the target tab only if this session opened or claimed it. 别的标签可能是用户的页面在忙，不要关闭它，稍后再试或告诉用户。")
     );
   } catch {
     return (

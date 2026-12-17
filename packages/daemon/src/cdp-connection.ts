@@ -11,7 +11,7 @@ import { request as httpRequest } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import WebSocket from "ws";
 import { browserIdFor, type TraceEvent } from "@ma-browser/shared";
-import { TabStateManager } from "./tab-state.js";
+import { TabStateManager, type TabState } from "./tab-state.js";
 import { TRACE_INJECTION_SCRIPT, TRACE_PREFIX } from "./trace-inject.js";
 
 // ---------------------------------------------------------------------------
@@ -833,6 +833,17 @@ export class CdpConnection {
    * finishes within the budget and is never marked; a marked tab is
    * re-probed before each later command, so it clears as soon as it answers.
    */
+  /** The tab one of `owner`'s CDP calls is still waiting on, if any. */
+  pendingTab(owner: number): TabState | undefined {
+    for (const p of this.pending.values()) {
+      if (p.owner !== owner || !p.sessionId) continue;
+      const targetId = this.attachedTargets.get(p.sessionId);
+      const tab = targetId ? this.tabManager.getTab(targetId) : undefined;
+      if (tab) return tab;
+    }
+    return undefined;
+  }
+
   markSilentTabs(owner: number): void {
     for (const p of this.pending.values()) {
       if (p.owner !== owner || !p.sessionId) continue;

@@ -59,6 +59,11 @@ export interface SnapshotRefs {
   loaderId?: string;
 }
 
+/** The tab is the session's own: it opened it through ma-browser or holds its lease. */
+export function isOwnTab(tab: TabState, sessionId?: string): boolean {
+  return !!sessionId && (tab.openedBy === sessionId || tab.leaseOwner === sessionId);
+}
+
 export class TabState {
   targetId: string;
   shortId: string;

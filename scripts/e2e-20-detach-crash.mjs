@@ -160,6 +160,7 @@ await h.run(async () => {
     await sleep(1500); // the page is now stuck in a sync loop
     const [first, firstMs] = await timed(() => cli({ ...owner, BB_COMMAND_TIMEOUT_SNAPSHOT_MS: "5000" }, ["snapshot", "--tab", tab], { allowFailure: true }));
     assert.equal(first.code, "timeout", JSON.stringify(first));
+    assert.match(first.hint, new RegExp(`tab close --id ${tab}`), "its opener is told it may close it");
     const [second, secondMs] = await timed(() => cli(owner, ["get", "title", "--tab", tab], { allowFailure: true }));
     assert.equal(second.code, "tab_unresponsive", JSON.stringify(second));
     assert.equal(second.action, `ma-browser tab close --id ${tab}`, "its opener may close it");
@@ -192,15 +193,31 @@ await h.run(async () => {
     await cli(owner, ["tab", "close", "--id", tab]);
   });
 
-  await check("a hung tab the session did not open: tab_unresponsive without telling the agent to close it", async () => {
+  await check("a hung tab the session did not open: neither the timeout nor tab_unresponsive tells the agent to close it", async () => {
+    const noClose = (r, what) => {
+      assert.doesNotMatch(`${r.action}`, /tab close/, `${what}: action ${JSON.stringify(r)}`);
+      assert.doesNotMatch(`${r.hint}`, /tab close/, `${what}: hint`);
+      assert.match(r.hint, /不要关闭/, `${what}: hint says not to close`);
+    };
+    // The user's own tab (opened outside ma-browser), and a tab another session opened.
     const created = await (await fetch(`http://127.0.0.1:${h.cdpPort}/json/new?${origin.replace("127.0.0.1", "localhost")}/hang`, { method: "PUT" })).json();
+    await sleep(500);
+    const userTab = (await cli(owner, ["tab", "list"])).data.tabs.find((t) => created.id.toLowerCase().endsWith(t.tab.toLowerCase())).tab;
+    const otherTab = (await cli(other, ["tab", "new", `${origin.replace("127.0.0.1", "localhost")}/hang`])).data.tab;
     await sleep(1500);
-    const tab = (await cli(owner, ["tab", "list"])).data.tabs.find((t) => created.id.toLowerCase().endsWith(t.tab.toLowerCase())).tab;
-    await cli({ ...owner, BB_COMMAND_TIMEOUT_GET_MS: "3000" }, ["get", "title", "--tab", tab], { allowFailure: true });
-    const r = await cli(owner, ["get", "title", "--tab", tab], { allowFailure: true });
-    assert.equal(r.code, "tab_unresponsive", JSON.stringify(r));
-    assert.equal(r.action, "", "no close suggestion on someone else's tab");
-    assert.match(r.hint, /不要关闭/);
-    await cli(owner, ["tab", "close", "--id", tab]);
+    for (const [tab, whose] of [[userTab, "user tab"], [otherTab, "other session's tab"]]) {
+      const timedOut = await cli({ ...owner, BB_COMMAND_TIMEOUT_GET_MS: "3000" }, ["get", "title", "--tab", tab], { allowFailure: true });
+      assert.equal(timedOut.code, "timeout", JSON.stringify(timedOut));
+      assert.equal(timedOut.action, "", `${whose}: timeout action is empty`);
+      noClose(timedOut, `${whose} timeout`);
+      assert.doesNotMatch(timedOut.error, /tab close/, `${whose}: error text`);
+      const r = await cli(owner, ["get", "title", "--tab", tab], { allowFailure: true });
+      assert.equal(r.code, "tab_unresponsive", JSON.stringify(r));
+      assert.equal(r.action, "", "no close suggestion on someone else's tab");
+      noClose(r, `${whose} tab_unresponsive`);
+    }
+    // The session that opened the tab is still told it may close it.
+    assert.equal((await cli(other, ["get", "title", "--tab", otherTab], { allowFailure: true })).action, `ma-browser tab close --id ${otherTab}`);
+    for (const tab of [userTab, otherTab]) await cli(owner, ["tab", "close", "--id", tab]);
   });
 });

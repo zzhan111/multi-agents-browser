@@ -20,7 +20,7 @@ import type {
   TraceStatus,
 } from "@ma-browser/shared";
 import { HintedError, type BrowserPool, type PoolTarget } from "./browser-pool.js";
-import type { SnapshotRefs, TabState } from "./tab-state.js";
+import { isOwnTab, type SnapshotRefs, type TabState } from "./tab-state.js";
 import type { AgentSession } from "./session-state.js";
 import type { BindingStore } from "./binding-store.js";
 import type { ScratchpadManager } from "./scratchpad-manager.js";
@@ -132,7 +132,7 @@ function redactHeaders(headers: Record<string, string> | undefined): Record<stri
  * checks again later or tells the user.
  */
 function unresponsiveResponse(id: string, tab: TabState, session?: AgentSession): Response {
-  const own = !!session && (tab.openedBy === session.id || tab.leaseOwner === session.id);
+  const own = isOwnTab(tab, session?.id);
   return errorResponse(
     id,
     "tab_unresponsive",
@@ -1301,13 +1301,17 @@ async function dispatchUnchecked(
 
   // A crashed tab answers nothing; fail at once. Navigating or reloading it
   // brings it back, and closing, claiming or releasing it still works.
+  // Only the session that opened or claimed the tab is told to close it.
   if (tab.crashed && !CRASH_SAFE_ACTIONS.has(request.action)) {
+    const own = isOwnTab(tab, session?.id);
     return errorResponse(
       request.id,
       "tab_crashed",
       `Tab ${tab.shortId} crashed (tab_crashed)`,
-      "这个标签页的渲染进程崩溃了，页面已不可用；刷新或重新打开网址可恢复，不需要时直接关闭",
-      `ma-browser tab close --id ${tab.shortId}`,
+      own
+        ? "这个标签页的渲染进程崩溃了，页面已不可用；刷新或重新打开网址可恢复，不需要时直接关闭"
+        : "这个标签页的渲染进程崩溃了，页面已不可用。这个标签不是当前会话打开的，可能是用户的页面，不要关闭它；告诉用户",
+      own ? `ma-browser tab close --id ${tab.shortId}` : "",
     );
   }
 
@@ -1833,7 +1837,7 @@ async function dispatchUnchecked(
           // Request and response bodies can carry another agent's or the
           // user's private data (login forms, API responses). Only the session
           // that opened or claimed the tab sees them, and only with --with-body.
-          const ownTab = !!session && (tab.openedBy === session.id || tab.leaseOwner === session.id);
+          const ownTab = isOwnTab(tab, session?.id);
           if (request.withBody && !ownTab) {
             return failWithHint(
               request.id,

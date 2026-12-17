@@ -49,7 +49,7 @@ import {
   onOwnerCancel,
   type CdpTargetInfo,
 } from "./cdp-connection.js";
-import type { TabStateManager } from "./tab-state.js";
+import type { TabState, TabStateManager } from "./tab-state.js";
 import type { AgentSession, SessionManager } from "./session-state.js";
 import type { StateStore } from "./state-store.js";
 
@@ -488,6 +488,19 @@ export class BrowserPool {
   /** Does the tab's renderer still answer CDP? (see CdpConnection.isResponsive) */
   async isResponsive(targetId: string): Promise<boolean> {
     return (await this.connFor(targetId)).isResponsive(targetId);
+  }
+
+  /**
+   * The tab a timed-out command was working on: the one its CDP calls still
+   * wait on, else the tab it named, else the session's current tab.
+   */
+  commandTab(owner: number, tabRef?: unknown, currentTargetId?: string): TabState | undefined {
+    for (const c of this.all()) {
+      const tab = c.pendingTab(owner);
+      if (tab) return tab;
+    }
+    if (typeof tabRef === "string") return this.tabManager.getTab(this.tabManager.resolveShortId(tabRef) ?? tabRef);
+    return currentTargetId ? this.tabManager.getTab(currentTargetId) : undefined;
   }
 
   /** A command used up its budget: flag tabs that answered nothing meanwhile (see CdpConnection.markSilentTabs). */

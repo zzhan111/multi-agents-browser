@@ -91,4 +91,14 @@ describe("CommandHealth", () => {
       assert.ok(recoveryHint("degraded", kind).length > 20);
     }
   });
+
+  it("tells the caller to close a tab only when it is the caller's own", () => {
+    for (const kind of ["queue", "cdp", "dispatch"] as const) {
+      assert.match(recoveryHint("degraded", kind, 0, "linux", { shortId: "a1f3", own: true }), /tab close --id a1f3/);
+      const other = recoveryHint("degraded", kind, 0, "linux", { shortId: "a1f3", own: false });
+      assert.doesNotMatch(other, /tab close/, kind);
+      assert.match(other, /不要关闭/);
+      assert.match(recoveryHint("degraded", kind), /only if this session opened or claimed it/, "unknown tab: closing is conditional");
+    }
+  });
 });
