@@ -1,5 +1,5 @@
 ﻿param(
-  [ValidateSet('Health', 'ModeStatus', 'Switch', 'ToggleAll', 'Discover', 'Attach', 'Detach', 'RestoreExternal', 'Start')][string]$Operation,
+  [ValidateSet('Health', 'ModeStatus', 'Switch', 'ToggleAll', 'Discover', 'Attach', 'Detach', 'RestoreExternal', 'Start', 'Reconnect')][string]$Operation,
   [hashtable]$Paths,
   [string]$Target,
   [string]$Browser
@@ -8,11 +8,19 @@
 $ErrorActionPreference = 'Stop'
 try {
   if ($Operation -eq 'Start') {
-    $starter = Start-Process -FilePath $Paths.Node -ArgumentList @("`"$($Paths.Cli)`"", 'daemon', 'start') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $Paths.LogDir 'tray-start.out.log') -RedirectStandardError (Join-Path $Paths.LogDir 'tray-start.err.log')
+    $errLog = Join-Path $Paths.LogDir 'tray-start.err.log'
+    $starter = Start-Process -FilePath $Paths.Node -ArgumentList @("`"$($Paths.Cli)`"", 'daemon', 'start') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $Paths.LogDir 'tray-start.out.log') -RedirectStandardError $errLog
+    $null = $starter.Handle  # Windows PowerShell only reports ExitCode if the handle was opened early.
     try {
       # Keep this job in flight for the lifetime of *our* starter. Closing the tray leaves it running.
       while (-not $starter.WaitForExit(250)) { }
-      if ($starter.ExitCode -ne 0) { throw '启动失败，请检查 Node.js 和日志' }
+      if ($starter.ExitCode -ne 0) {
+        # First line the CLI printed, e.g. "错误：ma-browser: Daemon did not start in time."
+        $first = Get-Content -LiteralPath $errLog -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | Select-Object -First 1
+        $detail = if ($first) { $first.Trim() -replace '^错误：', '' } else { '请检查 Node.js 和日志' }
+        if ($detail.Length -gt 160) { $detail = $detail.Substring(0, 160) }
+        throw "启动失败（退出码 $($starter.ExitCode)）：$detail"
+      }
     } finally { $starter.Dispose() }
     return @{ success = $true }
   }
@@ -35,6 +43,11 @@ try {
       return @{ success = $false; error = '后台返回的托盘状态无效' }
     }
     return @{ success = $true; data = $status; retryable = -not $status.running }
+  }
+
+  if ($Operation -eq 'Reconnect') {
+    $res = Invoke-RestMethod -Method Post -Uri "$url/api/reconnect" -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec 40
+    return @{ success = $true; data = $res }
   }
 
   if ($Operation -eq 'RestoreExternal') {

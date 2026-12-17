@@ -82,15 +82,17 @@ Agents can call `ma-browser mode status|headed|headless [--focus] --json` or the
 
 To verify the left-click flow by hand: with the tray in headless mode, start `.\scripts\check-windows-tray.ps1 -Mode headed -ExpectForeground -DelaySeconds 10`, then left-click the tray icon once; the window pops up immediately and the check passes once it is in the foreground. Cover the window with another app and repeat with `-DelaySeconds 10`.
 
-Right-click → **开机自启** toggles Windows sign-in auto-start (`HKCU:\Software\Microsoft\Windows\CurrentVersion\Run\ma-browser-tray`). Right-click → **隐藏托盘图标（Ctrl+Alt+Shift+M 恢复）** enters hidden mode (hides the tray icon while keeping the daemon and browser running); press **Ctrl+Alt+Shift+M** (or re-run `windows-tray.ps1`) to restore resident tray mode.
+Right-click → **开机自启** toggles Windows sign-in auto-start: a scheduled task `ma-browser-tray` starts the tray at sign-in and checks every 5 minutes, starting it again if it is gone; a mutex keeps it to one tray. Right-click → **隐藏托盘图标（Ctrl+Alt+Shift+M 恢复）** enters hidden mode (hides the tray icon while keeping the daemon and browser running); press **Ctrl+Alt+Shift+M** (or re-run `windows-tray.ps1`) to restore resident tray mode.
 
-To start the tray at Windows sign-in from PowerShell, run this from the repository directory:
+To set it up from PowerShell (this also removes an old Run-key entry), run this from the repository directory; `-Action Report` shows the current state. Run it from a normal console or over ssh, not from a process an MSIX app (such as Amp) started, whose registry writes are lost at sign-in:
 
 ```powershell
-$trayScript = (Resolve-Path .\scripts\windows-tray.ps1).Path
-$command = "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$trayScript`""
-Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'ma-browser-tray' -Value $command
+.\scripts\windows-autostart.ps1 -Action Enable
 ```
+
+When the daemon keeps failing to start, the tray waits 15, 30, 60, then 120 seconds between attempts and stops after 5 failures in a row, showing **已停止** and the reason; fix it, then right-click → **重启后台**. When commands keep timing out the tray shows **降级**; right-click → **重新连接** reopens the browser connection without restarting the browser (CLI: `ma-browser daemon reconnect`). The tray logs to `~\.bb-browser\logs\tray.log`, rolling over at 1 MB and keeping 3 old files.
+
+Add the `bin` directory to the user PATH and `ma-browser` works in any new terminal (`scripts\windows-deploy-cleanup.ps1` does this).
 
 ### MCP (Claude Code / Cursor)
 
