@@ -10,15 +10,24 @@ const trayPath = fileURLToPath(new URL("../../../../scripts/windows-tray.ps1", i
 const workerPath = fileURLToPath(new URL("../../../../scripts/windows-tray-worker.ps1", import.meta.url));
 const modePath = fileURLToPath(new URL("../../../../scripts/windows-mode.ps1", import.meta.url));
 const checkPath = fileURLToPath(new URL("../../../../scripts/check-windows-tray.ps1", import.meta.url));
+const autostartPath = fileURLToPath(new URL("../../../../scripts/windows-autostart.ps1", import.meta.url));
+const e2ePath = fileURLToPath(new URL("../../../../scripts/windows-tray-e2e.ps1", import.meta.url));
+const cleanupPath = fileURLToPath(new URL("../../../../scripts/windows-deploy-cleanup.ps1", import.meta.url));
 const packagePath = fileURLToPath(new URL("../../../../package.json", import.meta.url));
 const tray = readFileSync(trayPath, "utf8").replace(/^\uFEFF/, "");
 const worker = readFileSync(workerPath, "utf8").replace(/^\uFEFF/, "");
+const autostart = readFileSync(autostartPath, "utf8").replace(/^\uFEFF/, "");
 const windows = process.platform === "win32";
+// Tray logic without WinForms (restart backoff, degraded state, log rollover) also runs on
+// PowerShell 7 (pwsh), which GitHub's Linux runners have; the WinForms tests stay Windows-only.
+const shell = windows ? "powershell.exe" : ["pwsh", "/usr/bin/pwsh", "/usr/local/bin/pwsh"].find((p) => {
+  try { execFileSync(p, ["-NoProfile", "-Command", "exit 0"], { stdio: "ignore", timeout: 20000 }); return true; } catch { return false; }
+});
 const psLiteral = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 function powershell(source: string): void {
   const encoded = Buffer.from(`$ErrorActionPreference = 'Stop'\n${source}`, "utf16le").toString("base64");
-  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+  execFileSync(shell ?? "powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
     timeout: 20000,
     windowsHide: true,
     stdio: "pipe",
@@ -35,12 +44,14 @@ foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.La
 `;
 
 test("tray scripts keep UTF-8 BOM and LF and ship their worker", () => {
-  for (const path of [trayPath, workerPath, modePath, checkPath]) {
+  for (const path of [trayPath, workerPath, modePath, checkPath, autostartPath, e2ePath, cleanupPath]) {
     const raw = readFileSync(path);
     assert.deepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf], path);
     assert.equal(raw.includes(0x0d), false, path);
   }
-  assert.ok(JSON.parse(readFileSync(packagePath, "utf8")).files.includes("scripts/windows-tray-worker.ps1"));
+  const files = JSON.parse(readFileSync(packagePath, "utf8")).files;
+  assert.ok(files.includes("scripts/windows-tray-worker.ps1"));
+  assert.ok(files.includes("scripts/windows-autostart.ps1"), "the tray menu runs it");
 });
 
 test("tray delegates multi-browser focus/toggle, coalesces work, restores external windows, and polls authenticated summary", () => {
@@ -195,24 +206,104 @@ if ($watch.ElapsedMilliseconds -gt 700) { throw 'exit blocked by background work
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("health failure recovery ignores stale PID and never starts on 404", { skip: !windows }, () => {
-  powershell(`${loadFunctions}
-Add-Type -AssemblyName System.Windows.Forms
+// Shared fixture for the tray's restart policy: fake clock, stubbed work queue, real log.
+const healthHarness = (logDir: string) => `${loadFunctions}
 $pending = @{}; $script:closing = $false; $script:cachedMode = $null; $script:cachedBrowsers = @()
-$script:modeVersion = 0; $script:healthFailures = 0; $script:lastStart = [DateTime]::MinValue
-$script:dynamicBrowserItems = New-Object System.Collections.Generic.List[System.Windows.Forms.ToolStripItem]
+$script:modeVersion = 0; $script:healthFailures = 0
+$script:startBackoffSeconds = @(15, 30, 60, 120); $script:maxStartAttempts = 5; $script:stableSeconds = 60
+$script:startAttempts = 0; $script:nextStartAt = [DateTime]::MinValue; $script:healthySince = $null
+$script:lastStartError = ''; $script:stopped = $false; $script:stopReason = ''; $script:degraded = $false
+$script:logDir = ${psLiteral(logDir)}; $script:logMaxBytes = 1MB; $script:logKeep = 3
 $statusItem = [pscustomobject]@{ Text = '' }; $tray = [pscustomobject]@{ Text = '' }
-$script:starts = 0
-function Request-TrayWork([string]$operation, [string]$target) { if ($operation -eq 'Start') { $script:starts++ } }
+$restartItem = [pscustomobject]@{ Visible = $false; Enabled = $true }
+$reconnectItem = [pscustomobject]@{ Visible = $false; Enabled = $true }
+$script:t0 = [DateTime]::new(2026, 1, 1, 0, 0, 0, [DateTimeKind]::Utc); $script:now = $script:t0
+function Get-TrayNow { $script:now }
+function Show-Balloon { }
+$script:starts = New-Object System.Collections.Generic.List[int]
+$script:work = New-Object System.Collections.Generic.List[string]
+function Request-TrayWork([string]$operation) {
+  $script:work.Add($operation) | Out-Null
+  if ($operation -eq 'Start') { $script:starts.Add([int]($script:now - $script:t0).TotalSeconds) | Out-Null; $pending['Start'] = $script:now }
+}
+$down = @{ success = $false; retryable = $true; error = 'timeout' }
+$up = @{ success = $true; data = @{ running = $true; cdpConnected = $true; connectedBrowserCount = 1; health = @{ state = 'ok'; reasons = @() } } }
+# One 5 s health tick; a start the tray asked for fails 10 s later, like 'daemon start' giving up.
+function Step($health) {
+  $script:now = $script:now.AddSeconds(5)
+  if ($pending.ContainsKey('Start') -and ($script:now - $pending['Start']).TotalSeconds -ge 10) {
+    $pending.Remove('Start')
+    Complete-TrayWork @{ Operation = 'Start' } @{ success = $false; error = '启动失败（退出码 1）：injected crash' }
+  }
+  Set-TrayHealth $health
+}
+`;
+
+test("a daemon that crashes on start is restarted with growing gaps, then the tray stops and says why", { skip: !shell }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ma-tray-backoff-"));
+  try {
+    powershell(`${healthHarness(dir)}
+# A 404 (older daemon answering) and one transient timeout must not start anything.
 Set-TrayHealth @{ success = $false; retryable = $false; error = '后台不支持此接口，请更新后台' }
-if ($script:starts -ne 0 -or $statusItem.Text -notmatch '不支持') { throw '404 must not start another daemon' }
-Set-TrayHealth @{ success = $false; retryable = $true; error = 'timeout' }
-if ($script:starts -ne 0) { throw 'transient failure started daemon' }
-Set-TrayHealth @{ success = $false; retryable = $true; error = 'timeout' }
-if ($script:starts -ne 1) { throw 'sustained failure did not trigger recovery' }
-Set-TrayHealth @{ success = $true; data = @{ running = $true; cdpConnected = $false; connectedBrowserCount = 2 } }
-if ($script:healthFailures -ne 0 -or $statusItem.Text -notmatch '2') { throw 'health recovery or connected count' }
+Set-TrayHealth $down
+if ($script:starts.Count -ne 0) { throw "started too early: $($script:starts -join ',')" }
+for ($i = 0; $i -lt 120; $i++) { Step $down }   # 10 minutes of a crashing daemon
+$gaps = @(for ($i = 1; $i -lt $script:starts.Count; $i++) { $script:starts[$i] - $script:starts[$i - 1] })
+if ($script:starts.Count -ne 5) { throw "expected 5 starts in 10 min, got $($script:starts -join ',')" }
+for ($i = 1; $i -lt $gaps.Count; $i++) { if ($gaps[$i] -le $gaps[$i - 1]) { throw "gaps do not grow: $($gaps -join ',')" } }
+if (-not $script:stopped -or $statusItem.Text -notmatch '^已停止：.*5 次.*injected crash') { throw "not stopped with reason: $($statusItem.Text)" }
+if (-not $restartItem.Visible) { throw 'restart item hidden while stopped' }
+$log = Get-Content -Raw -Encoding UTF8 (Join-Path ${psLiteral(dir)} 'tray.log')
+foreach ($n in 1..5) { if ($log -notmatch "自动启动后台：连续第 $n 次") { throw "restart $n not logged" } }
+if ($log -notmatch '停止自动重启') { throw 'stop not logged' }
+
+# Menu "重启后台": starts at once, clears the stop.
+Invoke-TrayRestart
+if ($script:starts.Count -ne 6 -or $script:stopped) { throw 'manual restart did not start' }
+$pending.Remove('Start')
+# Healthy for a minute: the next crash starts again right away.
+for ($i = 0; $i -lt 13; $i++) { Step $up }
+if ($script:startAttempts -ne 0 -or $statusItem.Text -ne '浏览器已连接' -or $restartItem.Visible) { throw "not reset after a stable minute: $($script:startAttempts) $($statusItem.Text)" }
+Step $down; Step $down
+if ($script:starts.Count -ne 7) { throw 'a stable daemon that dies later was not restarted at once' }
 `);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a daemon whose commands keep timing out shows as degraded with a reconnect item", { skip: !shell }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ma-tray-degraded-"));
+  try {
+    powershell(`${healthHarness(dir)}
+$stalled = @{ success = $true; data = @{ running = $true; cdpConnected = $true; connectedBrowserCount = 1; health = @{ state = 'stalled'; reasons = @('3 consecutive command timeouts') } } }
+Set-TrayHealth $stalled
+if ($statusItem.Text -notmatch '^降级：3 consecutive command timeouts' -or -not $reconnectItem.Visible) { throw "degraded not shown: $($statusItem.Text)" }
+Invoke-TrayReconnect
+if ($script:work[-1] -ne 'Reconnect' -or $script:starts.Count -ne 0) { throw 'reconnect must not restart anything' }
+Set-TrayHealth $up
+if ($statusItem.Text -ne '浏览器已连接' -or $reconnectItem.Visible) { throw "recovery not shown: $($statusItem.Text)" }
+# A daemon without the health field (older build) still reads as connected.
+Set-TrayHealth @{ success = $true; data = @{ running = $true; cdpConnected = $true; connectedBrowserCount = 2 } }
+if ($statusItem.Text -ne '已连接 2 个浏览器') { throw "old daemon: $($statusItem.Text)" }
+`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("tray log rolls over by size, keeps three old files and masks tokens", { skip: !shell }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ma-tray-log-"));
+  try {
+    powershell(`${loadFunctions}
+$script:logDir = ${psLiteral(dir)}; $script:logMaxBytes = 400; $script:logKeep = 3
+for ($i = 0; $i -lt 40; $i++) { Write-TrayLog info "line $i ................................" }
+Write-TrayLog warn 'Authorization: Bearer 0123456789abcdef0123456789abcdef token=fedcba9876543210'
+$names = @(Get-ChildItem -LiteralPath ${psLiteral(dir)} | ForEach-Object Name | Sort-Object)
+if (($names -join ',') -ne 'tray.log,tray.log.1,tray.log.2,tray.log.3') { throw "files: $($names -join ',')" }
+foreach ($f in Get-ChildItem -LiteralPath ${psLiteral(dir)}) { if ($f.Length -gt 400 + 200) { throw "$($f.Name) too big: $($f.Length)" } }
+$all = (Get-ChildItem -LiteralPath ${psLiteral(dir)} | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName }) -join ''
+if ($all -match '0123456789abcdef0123|fedcba9876543210') { throw 'token written to the log' }
+if ($all -notmatch 'Bearer <redacted>') { throw 'mask missing' }
+if ((Get-Content -Raw ${psLiteral(join(dir, "tray.log"))}) -notmatch 'line 39|redacted') { throw 'newest lines not in tray.log' }
+`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 /** Text of a top-level tray function, from its header to its closing brace. */
@@ -227,7 +318,8 @@ test("hidden tray mode registers global Ctrl+Alt+Shift+M hotkey and single-insta
   assert.ok(tray.includes("RegisterHotKey"));
   assert.ok(tray.includes("UnregisterHotKey"));
   assert.ok(tray.includes("WM_HOTKEY = 0x0312"));
-  assert.ok(tray.includes("Local\\ma-browser-tray-restore"));
+  assert.ok(tray.includes('"Local\\$($script:instance)-restore"'));
+  assert.ok(tray.includes("catch [System.Threading.AbandonedMutexException]"), "a killed tray must not block the next one");
 
   const enterFn = fnBody("Enter-HiddenMode");
   assert.ok(enterFn.includes("Ensure-RestoreHotkey"), "must verify hotkey registration before hiding");
@@ -241,11 +333,17 @@ test("hidden tray mode registers global Ctrl+Alt+Shift+M hotkey and single-insta
   assert.match(tray, /finally\s*\{[\s\S]*?\$script:hotkeyWindow\.Dispose\(\)/);
 });
 
-test("tray menu supports toggling Windows sign-in autostart", () => {
+test("sign-in autostart is one scheduled task: at sign-in and every 5 minutes, one tray at a time", () => {
   assert.ok(tray.includes("'开机自启'"));
-  assert.ok(tray.includes("HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"));
-  assert.ok(fnBody("Test-TrayAutostart").includes("windows-tray\\.ps1"));
-  assert.ok(fnBody("Set-TrayAutostart").includes("Set-ItemProperty"));
-  assert.ok(fnBody("Set-TrayAutostart").includes("Remove-ItemProperty"));
-  assert.ok(fnBody("Toggle-TrayAutostart").includes("Set-TrayAutostart"));
+  assert.ok(fnBody("Test-TrayAutostart").includes("$script:autostartScript -Action Status"));
+  assert.ok(fnBody("Set-TrayAutostart").includes("$script:autostartScript -Action $action"));
+  assert.doesNotMatch(tray, /CurrentVersion\\Run/, "the tray no longer writes the Run key");
+  assert.match(autostart, /<LogonTrigger>/);
+  assert.match(autostart, /<Interval>PT\$\(\$IntervalMinutes\)M<\/Interval>/);
+  assert.match(autostart, /\[int\]\$IntervalMinutes = 5/);
+  assert.match(autostart, /<MultipleInstancesPolicy>IgnoreNew<\/MultipleInstancesPolicy>/);
+  assert.match(autostart, /-Command ensure/);
+  assert.match(autostart, /Remove-ItemProperty -Path \$runKey -Name \$RunValueName/);
+  // ensure never un-hides a hidden tray; only a plain launch signals restore.
+  assert.match(tray, /if \(\$Command -ne 'ensure'\)/);
 });

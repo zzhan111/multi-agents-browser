@@ -1,4 +1,7 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿# -Command ensure: start a tray unless one already runs (the scheduled task's 5-minute check; never un-hides a hidden tray).
+# -Command restart|reconnect: ask the running tray to do what its menu item does.
+param([ValidateSet('ensure', 'restart', 'reconnect')][string]$Command)
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
@@ -93,6 +96,25 @@ function New-TrayIcon {
     if ($graphics) { $graphics.Dispose() }
     $bitmap.Dispose()
   }
+}
+
+function Get-TrayNow { [DateTime]::UtcNow }
+
+# tray.log next to daemon.log. Rolls over by size: tray.log -> tray.log.1 ... tray.log.$logKeep.
+function Write-TrayLog([string]$level, [string]$message) {
+  try {
+    $file = Join-Path $script:logDir 'tray.log'
+    if ((Test-Path -LiteralPath $file) -and (Get-Item -LiteralPath $file).Length -ge $script:logMaxBytes) {
+      for ($i = $script:logKeep - 1; $i -ge 1; $i--) {
+        if (Test-Path -LiteralPath "$file.$i") { Move-Item -LiteralPath "$file.$i" -Destination "$file.$($i + 1)" -Force }
+      }
+      Move-Item -LiteralPath $file -Destination "$file.1" -Force
+    }
+    # Nothing here should carry the daemon token; mask anything that looks like one anyway.
+    $safe = $message -replace '(?i)(bearer\s+|token\W{1,3})[A-Za-z0-9._~+/=-]{8,}', '$1<redacted>'
+    $line = '{0} [{1}] [tray {2}] {3}' -f (Get-Date).ToString('o'), $level, $PID, $safe
+    [IO.File]::AppendAllText($file, $line + "`n", (New-Object System.Text.UTF8Encoding $false))
+  } catch { }
 }
 
 function Show-Balloon([string]$title, [string]$text) {
@@ -242,16 +264,57 @@ function Toggle-AllBrowsers {
 }
 
 function Set-StatusText([string]$message) {
+  if ($statusItem.Text -ne $message) { Write-TrayLog info "状态：$message" }
   $statusItem.Text = $message
   $tip = "ma-browser - $message"
   $tray.Text = if ($tip.Length -gt 63) { $tip.Substring(0, 63) } else { $tip }
 }
 
+# Restart policy: a start counts until the daemon has stayed healthy for $stableSeconds.
+# Waits between consecutive starts grow (startBackoffSeconds); after maxStartAttempts the
+# tray stops restarting and says why, so a daemon that crashes on start cannot storm.
+function Get-StartDelaySeconds([int]$attempts) {
+  $i = [Math]::Min([Math]::Max($attempts - 1, 0), $script:startBackoffSeconds.Count - 1)
+  return $script:startBackoffSeconds[$i]
+}
+
+function Update-RecoveryItems {
+  if ($restartItem) {
+    $restartItem.Visible = $script:stopped -or $script:healthFailures -gt 0
+    $restartItem.Enabled = -not $pending.ContainsKey('Start')
+  }
+  if ($reconnectItem) {
+    $reconnectItem.Visible = $script:degraded
+    $reconnectItem.Enabled = -not $pending.ContainsKey('Reconnect')
+  }
+}
+
 function Set-TrayHealth($result) {
   $status = $result.data
+  $now = Get-TrayNow
   if ($result.success -and $status.running) {
+    if ($script:healthFailures -ge 2 -or $script:stopped) { Write-TrayLog info '后台恢复响应' }
     $script:healthFailures = 0
+    if ($script:stopped) { $script:stopped = $false; $script:stopReason = '' }
+    if ($null -eq $script:healthySince) { $script:healthySince = $now }
+    if ($script:startAttempts -gt 0 -and ($now - $script:healthySince).TotalSeconds -ge $script:stableSeconds) {
+      Write-TrayLog info "后台已稳定运行 $($script:stableSeconds) 秒，连续启动计数清零（此前 $($script:startAttempts) 次）"
+      $script:startAttempts = 0
+    }
     $n = $status.connectedBrowserCount
+    # A daemon that lists tabs while every command times out is not "connected".
+    $health = $status.health
+    if ($status.cdpConnected -and $health -and $health.state -in @('degraded', 'stalled')) {
+      $reason = (@($health.reasons) | Where-Object { $_ }) -join '; '
+      if (-not $script:degraded) { Write-TrayLog warn "后台降级（$($health.state)）：$reason" }
+      $script:degraded = $true
+      Update-RecoveryItems
+      Set-StatusText "降级：$reason（可点“重新连接”）"
+      return
+    }
+    if ($script:degraded) { Write-TrayLog info '后台不再降级' }
+    $script:degraded = $false
+    Update-RecoveryItems
     if (-not $status.cdpConnected) {
       $script:cachedMode = $null
       if ($n -eq 0) { $script:cachedBrowsers = @() }
@@ -261,24 +324,65 @@ function Set-TrayHealth($result) {
     } elseif ($n -gt 1) { Set-StatusText "已连接 $n 个浏览器" } else { Set-StatusText '浏览器已连接' }
     return
   }
+  $script:healthySince = $null
+  $script:degraded = $false
   $script:cachedMode = $null
   $script:cachedBrowsers = @()
   $script:modeVersion++
   Update-ModeMenu
   if (-not $result.retryable) {
     $script:healthFailures = 0
+    Update-RecoveryItems
     Set-StatusText $result.error
     return
   }
   $script:healthFailures++
+  Update-RecoveryItems
   # Allow a transient timeout. A reused PID must never veto recovery. The CLI owns startup.
   if (-not $result.missing -and $script:healthFailures -lt 2) { Set-StatusText '后台暂未响应'; return }
-  Set-StatusText '后台未响应，正在重试'
-  $now = [DateTime]::UtcNow
-  if (-not $pending.ContainsKey('Start') -and ($now - $script:lastStart).TotalSeconds -ge 15) {
-    $script:lastStart = $now
-    Request-TrayWork 'Start'
+  if ($script:healthFailures -eq 2 -or ($result.missing -and $script:healthFailures -eq 1)) { Write-TrayLog warn "后台无响应：$($result.error)" }
+  if ($script:stopped) { Set-StatusText "已停止：$($script:stopReason)"; return }
+  if ($pending.ContainsKey('Start')) { Set-StatusText '正在启动后台'; return }
+  if ($script:startAttempts -ge $script:maxStartAttempts) {
+    $script:stopped = $true
+    $script:stopReason = "后台连续启动 $($script:startAttempts) 次仍无响应"
+    if ($script:lastStartError) { $script:stopReason += "（$($script:lastStartError)）" }
+    Write-TrayLog error "停止自动重启：$($script:stopReason)。详见 daemon.log；修好后右键点“重启后台”。"
+    Update-RecoveryItems
+    Set-StatusText "已停止：$($script:stopReason)"
+    Show-Balloon 'ma-browser 已停止自动重启' "$($script:stopReason)。修好后右键点“重启后台”。"
+    return
   }
+  if ($now -lt $script:nextStartAt) {
+    Set-StatusText "后台未响应，$($script:nextStartAt.ToLocalTime().ToString('HH:mm:ss')) 第 $($script:startAttempts + 1) 次启动"
+    return
+  }
+  $script:startAttempts++
+  Write-TrayLog warn "自动启动后台：连续第 $($script:startAttempts) 次（上限 $($script:maxStartAttempts) 次）"
+  Set-StatusText "后台未响应，正在启动（第 $($script:startAttempts) 次）"
+  Request-TrayWork 'Start'
+  Update-RecoveryItems
+}
+
+# Menu "重启后台" (and `windows-tray.ps1 -Command restart`): clear the stop, start now.
+function Invoke-TrayRestart {
+  if ($pending.ContainsKey('Start')) { return }
+  Write-TrayLog info "手动重启后台（此前连续启动 $($script:startAttempts) 次$(if ($script:stopped) { '，已停止' })）"
+  $script:stopped = $false
+  $script:stopReason = ''
+  $script:startAttempts = 1
+  Set-StatusText '正在启动后台'
+  Request-TrayWork 'Start'
+  Update-RecoveryItems
+}
+
+# Menu "重新连接" (and `-Command reconnect`): new CDP sockets to the same browsers, no browser restart.
+function Invoke-TrayReconnect {
+  if ($pending.ContainsKey('Reconnect')) { return }
+  Write-TrayLog info '手动重新连接浏览器'
+  Set-StatusText '正在重新连接浏览器'
+  Request-TrayWork 'Reconnect'
+  Update-RecoveryItems
 }
 
 function Reset-CdpMenu {
@@ -354,7 +458,30 @@ function Request-CdpDetach([string]$target) {
 function Complete-TrayWork($job, $result) {
   switch ($job.Operation) {
     'Health' { Set-TrayHealth $result }
-    'Start' { if (-not $result.success) { Set-StatusText $result.error } }
+    'Start' {
+      $script:nextStartAt = (Get-TrayNow).AddSeconds((Get-StartDelaySeconds $script:startAttempts))
+      if ($result.success) {
+        $script:lastStartError = ''
+        Write-TrayLog info "第 $($script:startAttempts) 次启动命令已完成，等待后台稳定运行 $($script:stableSeconds) 秒"
+      } else {
+        $script:lastStartError = [string]$result.error
+        Write-TrayLog error "第 $($script:startAttempts) 次启动失败：$($result.error)"
+        Set-StatusText "启动失败：$($result.error)"
+      }
+      Update-RecoveryItems
+    }
+    'Reconnect' {
+      if ($result.success) {
+        $d = $result.data
+        Write-TrayLog info "重新连接完成：$($d.reconnected)/$($d.total) 个浏览器，健康状态 $($d.health.state)"
+        Show-Balloon 'ma-browser 已重新连接' "已重新连接 $($d.reconnected)/$($d.total) 个浏览器，浏览器没有重启。"
+      } else {
+        Write-TrayLog error "重新连接失败：$($result.error)"
+        Show-Balloon 'ma-browser 重新连接失败' $result.error
+      }
+      Update-RecoveryItems
+      Request-TrayWork 'Health'
+    }
     'ModeStatus' {
       if ($job.ModeVersion -eq $script:modeVersion) {
         $script:cachedMode = if ($result.success) { $result.data.browserMode }
@@ -409,29 +536,14 @@ function Complete-TrayWork($job, $result) {
   }
 }
 
-function Get-TrayAutostartCommand {
-  $scriptPath = if ($PSCommandPath) { $PSCommandPath } else { Join-Path $PSScriptRoot 'windows-tray.ps1' }
-  return "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`""
-}
-
+# Sign-in autostart is one scheduled task (start at sign-in, check every 5 minutes); see windows-autostart.ps1.
 function Test-TrayAutostart {
-  try {
-    $props = Get-ItemProperty -Path $script:autostartRegPath -Name $script:autostartRegName -ErrorAction SilentlyContinue
-    if (-not $props) { return $false }
-    $val = [string]$props.($script:autostartRegName)
-    return (-not [string]::IsNullOrWhiteSpace($val)) -and ($val -match 'windows-tray\.ps1')
-  } catch { return $false }
+  try { return [bool](& $script:autostartScript -Action Status -TaskName $script:instance) } catch { return $false }
 }
 
 function Set-TrayAutostart([bool]$enable) {
-  if ($enable) {
-    if (-not (Test-Path -LiteralPath $script:autostartRegPath)) {
-      New-Item -Path $script:autostartRegPath -Force | Out-Null
-    }
-    Set-ItemProperty -Path $script:autostartRegPath -Name $script:autostartRegName -Value (Get-TrayAutostartCommand)
-  } else {
-    Remove-ItemProperty -Path $script:autostartRegPath -Name $script:autostartRegName -ErrorAction SilentlyContinue
-  }
+  $action = if ($enable) { 'Enable' } else { 'Disable' }
+  & $script:autostartScript -Action $action -TaskName $script:instance -RunValueName $script:instance | Out-Null
 }
 
 function Toggle-TrayAutostart {
@@ -440,7 +552,7 @@ function Toggle-TrayAutostart {
     Set-TrayAutostart $target
     $autostartItem.Checked = Test-TrayAutostart
     if ($autostartItem.Checked) {
-      Show-Balloon 'ma-browser 开机自启已开启' 'Windows 登录后将自动在任务栏常驻。'
+      Show-Balloon 'ma-browser 开机自启已开启' 'Windows 登录后自动启动托盘，之后每 5 分钟检查一次，托盘不在就拉起。'
     } else {
       Show-Balloon 'ma-browser 开机自启已关闭' '下次登录将不会自动启动托盘。'
     }
@@ -475,13 +587,27 @@ function Restore-TrayIcon {
   }
 }
 
-$mutex = New-Object System.Threading.Mutex($false, 'Local\ma-browser-tray')
-if (-not $mutex.WaitOne(0)) {
-  try {
-    $restoreSignal = [System.Threading.EventWaitHandle]::OpenExisting('Local\ma-browser-tray-restore')
-    $restoreSignal.Set() | Out-Null
-    $restoreSignal.Dispose()
-  } catch { }
+# MA_BROWSER_TRAY_INSTANCE names the mutex, signals and autostart task, so an isolated
+# test tray (own BB_BROWSER_HOME and BB_DAEMON_PORT) can run beside the real one.
+$script:instance = if ($env:MA_BROWSER_TRAY_INSTANCE) { $env:MA_BROWSER_TRAY_INSTANCE } else { 'ma-browser-tray' }
+$mutex = New-Object System.Threading.Mutex($false, "Local\$($script:instance)")
+$script:abandonedMutex = $false
+try { $acquired = $mutex.WaitOne(0) }
+catch [System.Threading.AbandonedMutexException] {
+  # The previous tray was killed while holding it; the wait still grants ownership.
+  $acquired = $true
+  $script:abandonedMutex = $true
+}
+if (-not $acquired) {
+  # Another tray runs. Plain launch: show its icon again. -Command: forward to it. ensure: nothing.
+  if ($Command -ne 'ensure') {
+    $signalName = if ($Command) { "Local\$($script:instance)-$Command" } else { "Local\$($script:instance)-restore" }
+    try {
+      $signal = [System.Threading.EventWaitHandle]::OpenExisting($signalName)
+      $signal.Set() | Out-Null
+      $signal.Dispose()
+    } catch { }
+  }
   $mutex.Dispose()
   return
 }
@@ -494,6 +620,11 @@ try {
   $logDir = Join-Path $browserHome 'logs'
   New-Item -ItemType Directory -Force -Path $browserDir | Out-Null
   New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+  $script:logDir = $logDir
+  $script:logMaxBytes = if ($env:MA_BROWSER_TRAY_LOG_MAX_BYTES) { [int64]$env:MA_BROWSER_TRAY_LOG_MAX_BYTES } else { 1MB }
+  $script:logKeep = 3
+  Write-TrayLog info "托盘启动（实例 $($script:instance)，命令 '$Command'，脚本 $PSCommandPath）"
+  if ($script:abandonedMutex) { Write-TrayLog warn '上一个托盘没有正常退出（互斥锁被遗弃），本托盘已接管' }
 
   # Migrate legacy user env preference once into mode.json; default to headless under the tray.
   if (-not (Test-Path -LiteralPath $modeFile)) {
@@ -514,20 +645,34 @@ try {
   $pending = @{}
   $script:closing = $false
   $script:exiting = $false
-  $script:lastStart = [DateTime]::MinValue
+  $script:startBackoffSeconds = @(15, 30, 60, 120)
+  $script:maxStartAttempts = 5
+  $script:stableSeconds = 60
+  $script:startAttempts = 0
+  $script:nextStartAt = [DateTime]::MinValue
+  $script:healthySince = $null
+  $script:lastStartError = ''
+  $script:stopped = $false
+  $script:stopReason = ''
+  $script:degraded = $false
   $script:healthFailures = $script:modeVersion = $script:cdpVersion = 0
   $script:cachedMode = $null
   $script:cachedBrowsers = @()
   $script:dynamicBrowserItems = New-Object System.Collections.Generic.List[System.Windows.Forms.ToolStripItem]
   $script:trayHidden = $false
-  $script:autostartRegPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-  $script:autostartRegName = 'ma-browser-tray'
+  $script:autostartScript = Join-Path $PSScriptRoot 'windows-autostart.ps1'
   $script:hotkeyModifiers = [MaTrayHotkeyWindow]::MOD_CONTROL -bor [MaTrayHotkeyWindow]::MOD_ALT -bor [MaTrayHotkeyWindow]::MOD_SHIFT -bor [MaTrayHotkeyWindow]::MOD_NOREPEAT
   $script:hotkeyKey = [MaTrayHotkeyWindow]::VK_M
 
   $menu = New-Object System.Windows.Forms.ContextMenuStrip
   $statusItem = $menu.Items.Add('正在启动')
   $statusItem.Enabled = $false
+  $reconnectItem = $menu.Items.Add('重新连接（不重启浏览器）')
+  $reconnectItem.Visible = $false
+  $reconnectItem.Add_Click({ Invoke-TrayReconnect })
+  $restartItem = $menu.Items.Add('重启后台')
+  $restartItem.Visible = $false
+  $restartItem.Add_Click({ Invoke-TrayRestart })
   $menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator)) | Out-Null
 
   $showAllItem = $menu.Items.Add('显示全部浏览器')
@@ -542,13 +687,14 @@ try {
 
   $sepMgmt = New-Object System.Windows.Forms.ToolStripSeparator
   $menu.Items.Add($sepMgmt) | Out-Null
-  $menu.Add_Opening({ $autostartItem.Checked = Test-TrayAutostart; if (-not $pending.ContainsKey('Switch') -and -not $pending.ContainsKey('ToggleAll')) { Request-TrayWork 'ModeStatus' } })
+  $menu.Add_Opening({ if (-not $pending.ContainsKey('Switch') -and -not $pending.ContainsKey('ToggleAll')) { Request-TrayWork 'ModeStatus' } })
 
   $cdpMenu = New-Object System.Windows.Forms.ToolStripMenuItem('管理与接管 Chrome')
   $cdpMenu.DropDownItems.Add('正在扫描…').Enabled = $false
   $cdpMenu.Add_DropDownOpening({ Request-TrayWork 'Discover' })
   $menu.Items.Add($cdpMenu) | Out-Null
   $autostartItem = $menu.Items.Add('开机自启')
+  $autostartItem.Checked = Test-TrayAutostart
   $autostartItem.Add_Click({ Toggle-TrayAutostart })
   $hideTrayItem = $menu.Items.Add('隐藏托盘图标（Ctrl+Alt+Shift+M 恢复）')
   $hideTrayItem.Add_Click({ Enter-HiddenMode })
@@ -573,7 +719,15 @@ try {
     param($sender, $e)
     if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Toggle-AllBrowsers }
   })
-  $restoreEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'Local\ma-browser-tray-restore')
+  $restoreEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, "Local\$($script:instance)-restore")
+  $restartEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, "Local\$($script:instance)-restart")
+  $reconnectEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, "Local\$($script:instance)-reconnect")
+  $commandTimer = New-Object System.Windows.Forms.Timer
+  $commandTimer.Interval = 500
+  $commandTimer.Add_Tick({
+    if ($restartEvent.WaitOne(0)) { Invoke-TrayRestart }
+    if ($reconnectEvent.WaitOne(0)) { Invoke-TrayReconnect }
+  })
   $restorePollTimer = New-Object System.Windows.Forms.Timer
   $restorePollTimer.Interval = 300
   $restorePollTimer.Add_Tick({
@@ -591,9 +745,14 @@ try {
   $tray.Visible = $true
   Request-TrayWork 'Health'
   $timer.Start()
+  $commandTimer.Start()
   [System.Windows.Forms.Application]::Run()
 } finally {
   $script:closing = $true
+  Write-TrayLog info '托盘退出'
+  if ($commandTimer) { $commandTimer.Dispose() }
+  if ($restartEvent) { $restartEvent.Dispose() }
+  if ($reconnectEvent) { $reconnectEvent.Dispose() }
   if ($timer) { $timer.Dispose() }
   if ($completionTimer) { $completionTimer.Dispose() }
   if ($restorePollTimer) { $restorePollTimer.Stop(); $restorePollTimer.Dispose() }

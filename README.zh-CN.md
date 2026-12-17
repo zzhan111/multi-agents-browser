@@ -80,15 +80,17 @@ Agent 可调用 `ma-browser mode status|headed|headless [--focus] --json` 或 MC
 
 手工验证左键流程：托盘处于无头模式时，先运行 `.\scripts\check-windows-tray.ps1 -Mode headed -ExpectForeground -DelaySeconds 10`，再左键点击托盘图标，窗口即时弹出置前后检查通过。用其他程序盖住窗口后以 `-DelaySeconds 10` 重复一次。
 
-右键 →「开机自启」可直接切换 Windows 登录自启（写入 `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run\ma-browser-tray`）。右键 →「隐藏托盘图标（Ctrl+Alt+Shift+M 恢复）」可进入隐藏模式（隐藏任务栏托盘图标，后台和浏览器继续运行）；按全局快捷键 **Ctrl+Alt+Shift+M**（或再次运行 `windows-tray.ps1`）即可恢复为任务栏常驻模式。
+右键 →「开机自启」可切换 Windows 登录自启：注册计划任务 `ma-browser-tray`，登录时启动托盘，之后每 5 分钟检查一次，托盘不在就拉起；互斥锁保证同时只有一个托盘。右键 →「隐藏托盘图标（Ctrl+Alt+Shift+M 恢复）」可进入隐藏模式（隐藏任务栏托盘图标，后台和浏览器继续运行）；按全局快捷键 **Ctrl+Alt+Shift+M**（或再次运行 `windows-tray.ps1`）即可恢复为任务栏常驻模式。
 
-也可以直接在仓库目录用 PowerShell 配置 Windows 登录自启：
+也可以在仓库目录用 PowerShell 配置（同时删掉旧的 Run 自启项）；`-Action Report` 查看当前状态。请在普通终端或经 ssh 运行，不要在 MSIX 应用（如 Amp）拉起的进程里运行，那里的注册表写入登录后不生效：
 
 ```powershell
-$trayScript = (Resolve-Path .\scripts\windows-tray.ps1).Path
-$command = "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$trayScript`""
-Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'ma-browser-tray' -Value $command
+.\scripts\windows-autostart.ps1 -Action Enable
 ```
+
+后台反复启动失败时，托盘按 15、30、60、120 秒逐次拉长重试间隔，连续 5 次失败后停止重试，显示「已停止」和原因；修好后右键点「重启后台」。命令持续超时时托盘显示「降级」，右键「重新连接」只重连浏览器连接，不重启浏览器（命令行：`ma-browser daemon reconnect`）。托盘日志在 `~\.bb-browser\logs\tray.log`，满 1 MB 滚动，保留 3 份旧文件。
+
+把 `bin` 目录加进用户 PATH 后，新开的终端里可以直接运行 `ma-browser`（`scripts\windows-deploy-cleanup.ps1` 会做这一步）。
 
 ### MCP 接入（Claude Code / Cursor）
 
