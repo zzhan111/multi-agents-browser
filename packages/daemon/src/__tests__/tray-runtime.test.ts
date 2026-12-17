@@ -185,11 +185,21 @@ test("tray-status reports a half-dead socket and /api/reconnect recovers it on a
   assert.equal(degraded.cdpConnected, true, "the socket still looks open");
   assert.notEqual(degraded.health.state, "ok");
   assert.match(degraded.health.reasons.join(" "), /timeout/);
+  // `ma-browser mode` must not call a stalled browser "connected" either.
+  const modeStatus = () => request("/command", { id: "m", action: "browser_mode", modeAction: "status" });
+  const stalledMode = (await modeStatus()).data.browserMode;
+  assert.equal(stalledMode.connected, false, JSON.stringify(stalledMode));
+  assert.notEqual(stalledMode.health, undefined);
+  assert.match(stalledMode.reason, /time out/);
+  assert.equal(stalledMode.action, "ma-browser daemon reconnect");
 
   const reconnect = await request("/api/reconnect", {});
   assert.deepEqual([reconnect.reconnected, reconnect.total, reconnect.health.state], [1, 1, "ok"]);
   assert.equal(connections, connectionsBefore + 1, "one new socket to the same browser");
   assert.equal((await request("/api/tray-status")).health.state, "ok");
+  const recovered = (await modeStatus()).data.browserMode;
+  assert.equal(recovered.connected, true, JSON.stringify(recovered));
+  assert.equal(recovered.action, undefined);
   const after = await evalOnce();
   assert.equal(after.success, true, JSON.stringify(after));
   assert.equal(after.tab, first.tab, "short tab ID survives the reconnect");

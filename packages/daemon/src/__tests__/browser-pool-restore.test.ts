@@ -22,9 +22,11 @@ type Json = Record<string, unknown>;
 const ATTACHED_FILE = "attached-browsers.json";
 
 /** Minimal CDP browser with one page, listening on `port` (0 = any free port). */
-function startFakeCdpBrowser(port = 0): Promise<{ port: number; close: () => Promise<void> }> {
+function startFakeCdpBrowser(port = 0): Promise<{ port: number; close: () => Promise<void>; refuse: (on: boolean) => void }> {
+  let refusing = false;
   return new Promise((resolve, reject) => {
     const server: Server = createServer((_req, res) => {
+      if (refusing) { res.statusCode = 503; res.end(); return; }
       const { port: p } = server.address() as AddressInfo;
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify({
@@ -51,6 +53,7 @@ function startFakeCdpBrowser(port = 0): Promise<{ port: number; close: () => Pro
     server.listen(port, "127.0.0.1", () => {
       resolve({
         port: (server.address() as AddressInfo).port,
+        refuse: (on) => { refusing = on; },
         close: () => new Promise((done) => {
           for (const c of wss.clients) c.terminate();
           wss.close(() => server.close(() => done()));
@@ -133,6 +136,24 @@ describe("BrowserPool saved attachments (#51)", () => {
       assert.deepEqual(savedIds().sort(), [String(offline), String(browser.port)].sort());
       pool.detach(String(browser.port));
       assert.deepEqual(savedIds(), [String(offline)]);
+    } finally {
+      pool.disconnectAll();
+      await browser.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an attached browser whose manual reconnect fails goes back to its background reconnect", async () => {
+    const browser = await startFakeCdpBrowser();
+    const id = String(browser.port);
+    const { dir, pool } = setup([]);
+    try {
+      await pool.attach({ host: "127.0.0.1", port: browser.port });
+      browser.refuse(true);
+      assert.equal(await pool.reconnectAll(), 0);
+      assert.equal(pool.find(id)?.connected, false);
+      browser.refuse(false);
+      await waitFor(() => pool.find(id)?.connected === true, 8000);
     } finally {
       pool.disconnectAll();
       await browser.close();

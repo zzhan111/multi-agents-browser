@@ -327,11 +327,11 @@ async function main(): Promise<void> {
           ));
         } else {
           const label =
-            result.mode === "headed"
+            (result.mode === "headed"
               ? "有头（显示窗口）"
               : result.mode === "headless"
                 ? "无头（后台隐藏）"
-                : "未连接";
+                : "未连接") + (result.health ? "，降级（命令持续超时）" : "");
           if (action === "status") {
             console.log(`浏览器模式：${label}；托盘：${result.trayRunning ? "运行中" : "未运行"}`);
             if (result.reason) console.log(`原因：${result.reason}`);

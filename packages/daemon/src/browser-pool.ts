@@ -223,8 +223,8 @@ export class BrowserPool {
         ok++;
       } catch (err) {
         console.error(`[Daemon] Reconnect to browser ${conn.browserId} failed: ${err instanceof Error ? err.message : String(err)}`);
-        // Hand the main browser back to the background bring-up loop.
-        if (conn === this.main) conn.onUnexpectedClose?.();
+        // Hand the browser back to its background loop: bring-up for main, reconnect for attached ones.
+        conn.onUnexpectedClose?.();
       }
     }
     return ok;
