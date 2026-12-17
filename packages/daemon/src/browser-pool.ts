@@ -728,8 +728,18 @@ export class BrowserPool {
    * lives until `stopIsolated`, its own exit, or daemon shutdown.
    */
   async startIsolated(headed: boolean): Promise<{ id: string; instance: IsolatedBrowser }> {
-    if (this.stopped) throw new Error("The daemon is shutting down");
-    const instance = await launchIsolatedBrowser({ headed });
+    if (this.stopped) throw new Error("isolated_start: the daemon is shutting down");
+    let instance: IsolatedBrowser;
+    try {
+      instance = await launchIsolatedBrowser({ headed });
+    } catch (err) {
+      throw new HintedError(
+        "isolated_launch_failed",
+        `isolated_start: ${err instanceof Error ? err.message : String(err)}`,
+        "没能启动一次性浏览器：本机没找到 Chrome/Chromium，或者它没在 25 秒内打开调试端口。装好 Chromium 或设置 MA_BROWSER_EXECUTABLE 后重试。",
+        "ma-browser isolated start",
+      );
+    }
     const id = browserIdFor(instance.host, instance.port);
     this.isolated.set(id, instance);
     instance.child.once("exit", () => {
@@ -752,13 +762,19 @@ export class BrowserPool {
     const instance = id ? this.isolated.get(id) : undefined;
     if (!id || !instance) {
       const known = [...this.isolated.keys()];
-      throw new Error(`Not an isolated browser started by this daemon: ${ref}. Running: ${known.join(", ") || "none"}`);
+      throw new HintedError(
+        "not_isolated",
+        `isolated_stop: ${ref} is not an isolated browser started by this daemon (running: ${known.join(", ") || "none"})`,
+        "isolated stop 只关闭 isolated start 起的一次性浏览器，不会关闭其他浏览器。用 status 查看各浏览器的 ID。",
+        "ma-browser status",
+      );
     }
     this.isolated.delete(id);
-    if (this.extra.has(id) || this.attaching.has(id)) this.detach(id);
+    // Forget its tabs before detaching: detach would park them for a re-attach that never comes.
     for (const tab of this.tabManager.allTabs()) {
       if (tab.browserId === id) this.tabManager.removeTab(tab.targetId);
     }
+    if (this.extra.has(id) || this.attaching.has(id)) this.detach(id);
     await stopIsolatedBrowser(instance);
     console.error(`[Daemon] Stopped isolated browser ${id}; removed ${instance.dir}`);
     return id;

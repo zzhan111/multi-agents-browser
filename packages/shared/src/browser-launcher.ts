@@ -70,7 +70,8 @@ export function orangeTierEnabled(): boolean {
 
 export function currentManagedBrowserDir(): string {
   const home = process.env.BB_BROWSER_HOME || DAEMON_DIR;
-  return path.join(home, "browser");
+  // Absolute, so owner files and comparisons agree whatever the cwd.
+  return path.resolve(home, "browser");
 }
 
 export function readManagedPort(): number | null {
@@ -373,16 +374,27 @@ export async function launchManagedBrowser(
 
   // Authenticate the listening endpoint against the child's announcement before
   // publishing its identity. Windows applies stealth on verified daemon connect.
+  const publish = async (v: { host: string; port: number; debuggerUrl: string }) => {
+    if (anyPort) {
+      _managedLaunchPort = v.port;
+      await writeFile(path.join(browserDir, "cdp-port"), String(v.port), "utf8");
+    }
+    const file = path.join(browserDir, "debugger-url");
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    await writeFile(tmp, v.debuggerUrl, { mode: 0o600 });
+    await rename(tmp, file);
+  };
   const verified = await spawned.verified(launchPort, 25_000);
-  if (!verified) return null;
-  if (anyPort) {
-    _managedLaunchPort = verified.port;
-    await writeFile(path.join(browserDir, "cdp-port"), String(verified.port), "utf8");
+  if (!verified) {
+    // A slow cold start: keep watching for the rest of the grace window and
+    // publish the browser once it answers, so the next bring-up attempt finds
+    // it instead of starting a second Chromium on the same profile.
+    if (!spawned.exited()) {
+      void spawned.verified(launchPort, LAUNCH_GRACE_MS - 25_000).then((v) => (v ? publish(v) : undefined)).catch(() => {});
+    }
+    return null;
   }
-  const file = path.join(browserDir, "debugger-url");
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  await writeFile(tmp, verified.debuggerUrl, { mode: 0o600 });
-  await rename(tmp, file);
+  await publish(verified);
   return { host: verified.host, port: verified.port };
 }
 

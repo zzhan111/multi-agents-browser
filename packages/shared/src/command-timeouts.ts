@@ -45,6 +45,8 @@ export const ACTION_TIMEOUTS: Readonly<Record<string, number>> = {
   site_update: SLOW_TIMEOUT,
   download: SLOW_TIMEOUT,
   browser_mode: SLOW_TIMEOUT,
+  // Launching a browser can take up to 25 s on a cold start.
+  isolated_start: SLOW_TIMEOUT,
   site_run: LONG_TIMEOUT,
 };
 
