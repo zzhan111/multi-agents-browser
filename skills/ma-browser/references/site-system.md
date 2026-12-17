@@ -85,9 +85,9 @@ adapter 返回 `{error: "...", hint: "..."}` 时，系统自动检测登录相�
 
 <!-- 证据来源：site.ts:406-427 错误处理逻辑 -->
 
-## 36 平台完整列表
+## 常用平台
 
-<!-- 证据来源：README.md "36 platforms, 103 commands"，具体 adapter 数量以 ma-browser site list 实际输出为准 -->
+社区库目前有约 50 个平台、145 个 adapter（2026-12 的 `ma-browser site list`）。下面只列常用的，完整列表以 `ma-browser site list` 为准。
 
 ### 搜索引擎
 
@@ -97,7 +97,6 @@ adapter 返回 `{error: "...", hint: "..."}` 时，系统自动检测登录相�
 | Baidu | `site baidu/search "query"` | 百度搜索 |
 | Bing | `site bing/search "query"` | 必应搜索 |
 | DuckDuckGo | `site duckduckgo/search "query"` | DuckDuckGo 搜索 |
-| Sogou WeChat | `site sogou/wechat "query"` | 搜狗微信文章搜索 |
 
 ### 社交媒体
 
@@ -107,7 +106,6 @@ adapter 返回 `{error: "...", hint: "..."}` 时，系统自动检测登录相�
 | Twitter/X | `site twitter/user <handle>` | 用户信息 |
 | Reddit | `site reddit/thread <url>` | 帖子详情 |
 | Reddit | `site reddit/search "query"` | 搜索 |
-| Weibo | `site weibo/search "query"` | 微博搜索 |
 | Weibo | `site weibo/hot` | 微博热搜 |
 | Xiaohongshu | `site xiaohongshu/search "query"` | 小红书搜索 |
 | Jike | `site jike/feed` | 即刻动态 |
@@ -119,7 +117,6 @@ adapter 返回 `{error: "...", hint: "..."}` 时，系统自动检测登录相�
 
 | 平台 | 命令示例 | 说明 |
 |------|---------|------|
-| BBC | `site bbc/headlines` | BBC 头条 |
 | Reuters | `site reuters/search "query"` | 路透社搜索 |
 | 36kr | `site 36kr/newsflash` | 36氪快讯 |
 | Toutiao | `site toutiao/hot` | 今日头条热榜 |
@@ -138,7 +135,6 @@ adapter 返回 `{error: "...", hint: "..."}` 时，系统自动检测登录相�
 | cnblogs | `site cnblogs/search "query"` | 博客园搜索 |
 | V2EX | `site v2ex/hot` | V2EX 热帖 |
 | Dev.to | `site devto/search "query"` | Dev.to 搜索 |
-| npm | `site npm/package <name>` | npm 包信息 |
 | PyPI | `site pypi/package <name>` | PyPI 包信息 |
 | arXiv | `site arxiv/search "query"` | 论文搜索 |
 
@@ -166,7 +162,6 @@ adapter 返回 `{error: "...", hint: "..."}` 时，系统自动检测登录相�
 | 平台 | 命令示例 | 说明 |
 |------|---------|------|
 | Eastmoney | `site eastmoney/stock "茅台"` | 股票查询 |
-| Yahoo Finance | `site yahoo-finance/stock <ticker>` | 股票行情 |
 
 ### 求职招聘
 
@@ -197,7 +192,6 @@ adapter 返回 `{error: "...", hint: "..."}` 时，系统自动检测登录相�
 |------|---------|------|
 | Youdao | `site youdao/translate "text"` | 有道翻译 |
 | GSMArena | `site gsmarena/search "phone"` | 手机参数 |
-| Product Hunt | `site producthunt/trending` | 热门产品 |
 | Ctrip | `site ctrip/search "destination"` | 携程搜索 |
 
 ## 常用场景示例
@@ -227,7 +221,6 @@ ma-browser site github/repo anthropics/claude-code
 ma-browser site github/issues owner/repo
 
 # 查包信息
-ma-browser site npm/package ma-browser
 ma-browser site pypi/package requests
 
 # 搜索技术问题

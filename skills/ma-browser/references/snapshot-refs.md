@@ -33,44 +33,43 @@ ma-browser snapshot -i --json
 
 ## 快照输出格式
 
+输出包在 `<untrusted-page-content>` 里，先是标题和 URL，再是元素。`snapshot -i`（只列可交互元素）：
+
 ```
-页面: Example Site - 首页
-URL: https://example.com
+标题: Example Site - 首页
+URL: https://example.com/login
 
-@1 [header]
-  @2 [nav]
-    @3 [a] "首页"
-    @4 [a] "产品"
-    @5 [a] "关于"
-  @6 [button] "登录"
-
-@7 [main]
-  @8 [h1] "欢迎"
-  @9 [form]
-    @10 [input type="email"] placeholder="邮箱"
-    @11 [input type="password"] placeholder="密码"
-    @12 [button type="submit"] "登录"
-
-@13 [footer]
-  @14 [a] "隐私政策"
+textbox [ref=0] "邮箱"
+textbox [ref=1] "密码"
+checkbox [ref=2]
+label [ref=3] "记住我"
+combobox [ref=4] "中文 English"
+button [ref=5] [file accept=".pdf"]
+button [ref=6] "登录"
+link [ref=7] "隐私政策"
 ```
+
+`snapshot -i -c`（精简）把 ref 写在前面：
+
+```
+@0 textbox "邮箱"
+@6 button "登录"
+```
+
+`snapshot`（不加 `-i`）输出缩进的完整树，每行是 `- 角色 [ref=N] "名字" <标签>`，没有 ref 的结构节点也在里面。命令里都写 `@N`，比如 `[ref=6]` 写成 `ma-browser click @6`。ref 从 0 开始编号。
+
+`--json` 的 `data.snapshotData` 有 `snapshot`（上面的文本）和 `refs`（ref 到元素的对应表）。
 
 ## 使用 Ref
 
 有了 ref 后直接操作：
 
 ```bash
-# 点击登录按钮
-ma-browser click @6
-
 # 填写邮箱
-ma-browser fill @10 "user@example.com"
+ma-browser fill @0 "user@example.com"
 
-# 填写密码
-ma-browser fill @11 "password123"
-
-# 提交表单
-ma-browser click @12
+# 点击登录
+ma-browser click @6
 ```
 
 ## Ref 生命周期
@@ -80,14 +79,14 @@ ma-browser click @12
 ```bash
 # 获取初始快照
 ma-browser snapshot -i
-# @1 [button] "下一页"
+# button [ref=1] "下一页"
 
 # 点击触发页面变化
 ma-browser click @1
 
 # 必须重新获取快照！
 ma-browser snapshot -i
-# @1 [h1] "第二页"  ← 现在是不同的元素
+# 新页面的 ref 重新编号；用旧 ref 会报 stale_ref，不会点到别的元素
 ```
 
 ### Ref 失效的场景
@@ -139,33 +138,19 @@ ma-browser snapshot -i          # 获取新内容的 ref
 ## Ref 格式说明
 
 ```
-@1 [tag type="value"] "文本内容" placeholder="提示"
-│   │   │             │          │
-│   │   │             │          └─ 其他属性
-│   │   │             └─ 可见文本
-│   │   └─ 关键属性
-│   └─ HTML 标签
-└─ 唯一 ref ID
+button [ref=6] "登录"
+│       │       └─ 名字（可见文本、aria-label 或 placeholder，长的会截短）
+│       └─ ref，命令里写 @6
+└─ 角色（button、link、textbox、checkbox、combobox、label…）
 ```
 
-### 常见模式
-
-```
-@1 [button] "提交"                    # 按钮
-@2 [input type="email"]               # 邮箱输入框
-@3 [input type="password"]            # 密码输入框
-@4 [a href="/page"] "链接文字"         # 链接
-@5 [select]                           # 下拉框
-@6 [textarea] placeholder="请输入"     # 文本域
-@7 [checkbox] checked                 # 已勾选的复选框
-@8 [radio] selected                   # 已选中的单选框
-```
+file input 多一个标记：`button [ref=5] [file accept=".pdf" multiple]`。
 
 ## 常见问题
 
-### "Ref not found" 错误
+### `stale_ref` / `unknown_ref` 错误
 
-页面已变化，ref 失效了：
+`stale_ref`：页面跳转或重新渲染，ref 失效了。`unknown_ref`：ref 不在你最近一次的 snapshot 里（别的会话的 ref 也用不了）。两种都没有执行任何操作：
 
 ```bash
 # 重新获取快照
