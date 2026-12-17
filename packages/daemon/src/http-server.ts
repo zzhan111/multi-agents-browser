@@ -15,7 +15,7 @@ import { createServer, type Server, type IncomingMessage, type ServerResponse } 
 import { chmodSync, closeSync, fstatSync, mkdirSync, openSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { isIP } from "node:net";
-import type { Request } from "@ma-browser/shared";
+import type { Request, Response } from "@ma-browser/shared";
 import {
   BUILD_COMMIT,
   DAEMON_PORT,
@@ -311,7 +311,7 @@ export class HttpServer {
       // A status poll observes the browser, not the caller's tab session. Preserve
       // explicit scope negotiation below when a client supplies a scope header.
       if (request.action === "browser_mode" && (request.modeAction ?? "status") === "status" && !req.headers["x-bb-session-scope"]) {
-        this.sendJson(res, 200, await this.cdp.handleBrowserMode(request));
+        this.sendJson(res, 200, this.withCommandHealth(await this.cdp.handleBrowserMode(request)));
         return;
       }
 
@@ -339,7 +339,8 @@ export class HttpServer {
           return;
         }
         const finish = this.history?.record("browser_mode", request, session.id);
-        const response = await this.cdp.handleBrowserMode(request, this.sessions);
+        let response = await this.cdp.handleBrowserMode(request, this.sessions);
+        if (modeAction === "status") response = this.withCommandHealth(response);
         finish?.(response.success !== false);
         this.sendJson(res, 200, response);
         return;
@@ -579,6 +580,31 @@ export class HttpServer {
   }
 
   // ---------------------------------------------------------------------------
+  /**
+   * A browser whose socket is open while every command times out is not
+   * "connected": mode status says so, with the same reasons as the tray's 降级.
+   */
+  private withCommandHealth(response: Response): Response {
+    const mode = response.data?.browserMode;
+    if (!response.success || !mode?.connected) return response;
+    const { state, reasons } = this.health.snapshot({ cdpConnected: this.cdp.connectedBrowserCount > 0 });
+    if (state !== "degraded" && state !== "stalled") return response;
+    return {
+      ...response,
+      data: {
+        ...response.data,
+        browserMode: {
+          ...mode,
+          connected: false,
+          health: state,
+          reason: `CDP socket is open but commands time out: ${reasons.join("; ")}`,
+          hint: "浏览器还连着，但命令一直超时。不用重启浏览器，重新连接即可，托盘菜单的「重新连接」做的也是这件事。",
+          action: "ma-browser daemon reconnect",
+        },
+      },
+    };
+  }
+
   // POST /api/reconnect — the tray's "重新连接": new CDP sockets, same browsers
   // ---------------------------------------------------------------------------
 

@@ -205,6 +205,8 @@ export interface BrowserModeInfo {
   changed?: boolean;
   restarted?: boolean;
   windowFocused?: boolean;
+  /** 浏览器连着但命令持续超时：此时 connected 为 false，reason/hint/action 说明怎么恢复 */
+  health?: "degraded" | "stalled";
   /** 查不到模式时的原因（后台没在监听、后台不回应） */
   reason?: string;
   /** 查不到模式时给人看的说明 */
