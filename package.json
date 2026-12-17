@@ -14,6 +14,7 @@
     "scripts/windows-tray.ps1",
     "scripts/windows-tray-worker.ps1",
     "scripts/windows-autostart.ps1",
+    "bin/ma-browser.cmd",
     "packages/shared/buildDomTree.js",
     "README.md",
     "LICENSE"
