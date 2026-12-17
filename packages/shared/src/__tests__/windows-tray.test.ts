@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const trayPath = fileURLToPath(new URL("../../../../scripts/windows-tray.ps1", import.meta.url));
@@ -27,7 +27,12 @@ const psLiteral = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 function powershell(source: string): void {
   const encoded = Buffer.from(`$ErrorActionPreference = 'Stop'\n${source}`, "utf16le").toString("base64");
-  execFileSync(shell ?? "powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], {
+  execFileSync(shell ?? "powershell.exe", [
+    "-NoProfile", "-NonInteractive",
+    // A fresh Windows user has the Restricted policy, which refuses to dot-source the tray script.
+    ...(windows ? ["-ExecutionPolicy", "Bypass"] : []),
+    "-EncodedCommand", encoded,
+  ], {
     timeout: 20000,
     windowsHide: true,
     stdio: "pipe",
@@ -52,6 +57,23 @@ test("tray scripts keep UTF-8 BOM and LF and ship their worker", () => {
   const files = JSON.parse(readFileSync(packagePath, "utf8")).files;
   assert.ok(files.includes("scripts/windows-tray-worker.ps1"));
   assert.ok(files.includes("scripts/windows-autostart.ps1"), "the tray menu runs it");
+  assert.ok(files.includes("bin/ma-browser.cmd"), "the Windows PATH entry");
+  // The tray shows "启动失败：<worker error>", so the worker must not say 启动失败 itself.
+  assert.doesNotMatch(worker, /throw "启动失败/);
+  assert.match(tray, /Set-StatusText "启动失败：\$\(\$result\.error\)"/);
+});
+
+test("no PowerShell script uses typographic quotes, which PowerShell reads as string delimiters", () => {
+  // Windows PowerShell 5.1 ends a "..." string at “ or ” (and a '...' string at ‘ or ’), so
+  // Chinese text like 点“重启后台” silently breaks the script. Use 「」 instead.
+  const dir = dirname(trayPath);
+  const scripts = readdirSync(dir).filter((n) => n.endsWith(".ps1")).map((n) => join(dir, n));
+  assert.ok(scripts.length >= 7);
+  for (const path of scripts) {
+    readFileSync(path, "utf8").split("\n").forEach((line, i) => {
+      assert.doesNotMatch(line, /[\u2018\u2019\u201A\u201B\u201C\u201D\u201E]/, `${path}:${i + 1}`);
+    });
+  }
 });
 
 test("tray delegates multi-browser focus/toggle, coalesces work, restores external windows, and polls authenticated summary", () => {
@@ -233,7 +255,7 @@ function Step($health) {
   $script:now = $script:now.AddSeconds(5)
   if ($pending.ContainsKey('Start') -and ($script:now - $pending['Start']).TotalSeconds -ge 10) {
     $pending.Remove('Start')
-    Complete-TrayWork @{ Operation = 'Start' } @{ success = $false; error = '启动失败（退出码 1）：injected crash' }
+    Complete-TrayWork @{ Operation = 'Start' } @{ success = $false; error = '退出码 1，injected crash' }
   }
   Set-TrayHealth $health
 }
@@ -261,6 +283,11 @@ if ($log -notmatch '停止自动重启') { throw 'stop not logged' }
 Invoke-TrayRestart
 if ($script:starts.Count -ne 6 -or $script:stopped) { throw 'manual restart did not start' }
 $pending.Remove('Start')
+# Answering but degraded (or without a browser) for minutes does not clear the count.
+$limping = @{ success = $true; data = @{ running = $true; cdpConnected = $true; connectedBrowserCount = 1; health = @{ state = 'stalled'; reasons = @('timeouts') } } }
+for ($i = 0; $i -lt 30; $i++) { Step $limping }
+for ($i = 0; $i -lt 30; $i++) { Step @{ success = $true; data = @{ running = $true; cdpConnected = $false; connectedBrowserCount = 0 } } }
+if ($script:startAttempts -ne 1) { throw "count cleared while not healthy: $($script:startAttempts)" }
 # Healthy for a minute: the next crash starts again right away.
 for ($i = 0; $i -lt 13; $i++) { Step $up }
 if ($script:startAttempts -ne 0 -or $statusItem.Text -ne '浏览器已连接' -or $restartItem.Visible) { throw "not reset after a stable minute: $($script:startAttempts) $($statusItem.Text)" }
@@ -295,14 +322,58 @@ test("tray log rolls over by size, keeps three old files and masks tokens", { sk
 $script:logDir = ${psLiteral(dir)}; $script:logMaxBytes = 400; $script:logKeep = 3
 for ($i = 0; $i -lt 40; $i++) { Write-TrayLog info "line $i ................................" }
 Write-TrayLog warn 'Authorization: Bearer 0123456789abcdef0123456789abcdef token=fedcba9876543210'
+Write-TrayLog warn '{"token": "aaaabbbbccccdddd1111"}'
+Write-TrayLog warn '{ "host":  "127.0.0.1", "token":  "eeeeffff00002222" }'
+Write-TrayLog warn (@{ host = '127.0.0.1'; token = 'gggghhhh33334444' } | ConvertTo-Json)
+Write-TrayLog warn (@{ token = 'iiiijjjj55556666' } | ConvertTo-Json -Compress)
 $names = @(Get-ChildItem -LiteralPath ${psLiteral(dir)} | ForEach-Object Name | Sort-Object)
 if (($names -join ',') -ne 'tray.log,tray.log.1,tray.log.2,tray.log.3') { throw "files: $($names -join ',')" }
 foreach ($f in Get-ChildItem -LiteralPath ${psLiteral(dir)}) { if ($f.Length -gt 400 + 200) { throw "$($f.Name) too big: $($f.Length)" } }
 $all = (Get-ChildItem -LiteralPath ${psLiteral(dir)} | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName }) -join ''
-if ($all -match '0123456789abcdef0123|fedcba9876543210') { throw 'token written to the log' }
+if ($all -match '0123456789abcdef0123|fedcba9876543210|aaaabbbb|eeeeffff|gggghhhh|iiiijjjj') { throw "token written to the log: $all" }
 if ($all -notmatch 'Bearer <redacted>') { throw 'mask missing' }
 if ((Get-Content -Raw ${psLiteral(join(dir, "tray.log"))}) -notmatch 'line 39|redacted') { throw 'newest lines not in tray.log' }
 `);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("deploy cleanup drops a dead Codex MCP server with its subtables and keeps the rest", { skip: !shell }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ma-cleanup-"));
+  try {
+    const before = [
+      'model = "o4"',
+      "",
+      "[mcp_servers.magpie]",
+      'url = "http://127.0.0.1:3425/mcp/magpie/hub/codex"',
+      "",
+      "[mcp_servers.magpie.env]",
+      'MAGPIE_TOKEN = "x"',
+      "",
+      "[mcp_servers.\"other-tool\"]",
+      'command = "other"',
+      "",
+      "[mcp_servers.\"other-tool\".env]",
+      'A = "1"',
+      "",
+      "[profiles.fast]",
+      'model = "o4-mini"',
+      "",
+    ].join("\n");
+    const toml = join(dir, "config.toml");
+    writeFileSync(toml, before);
+    powershell(`
+$ast = [System.Management.Automation.Language.Parser]::ParseFile(${psLiteral(cleanupPath)}, [ref]$null, [ref]$null)
+$fn = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Remove-DeadMcpTables' }, $false) | Select-Object -First 1
+. ([scriptblock]::Create($fn.Extent.Text))
+$r = Remove-DeadMcpTables ([IO.File]::ReadAllText(${psLiteral(toml)})) '127\\.0\\.0\\.1:3425'
+[IO.File]::WriteAllText(${psLiteral(toml)}, $r.Text)
+if (($r.Removed -join '|') -ne '[mcp_servers.magpie]|[mcp_servers.magpie.env]') { throw "removed: $($r.Removed -join '|')" }
+`);
+    const after = readFileSync(toml, "utf8");
+    assert.doesNotMatch(after, /magpie|3425|MAGPIE_TOKEN/);
+    for (const kept of ['model = "o4"', '[mcp_servers."other-tool"]', '[mcp_servers."other-tool".env]', 'A = "1"', "[profiles.fast]"]) {
+      assert.ok(after.includes(kept), `${kept} lost:\n${after}`);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -320,6 +391,11 @@ test("hidden tray mode registers global Ctrl+Alt+Shift+M hotkey and single-insta
   assert.ok(tray.includes("WM_HOTKEY = 0x0312"));
   assert.ok(tray.includes('"Local\\$($script:instance)-restore"'));
   assert.ok(tray.includes("catch [System.Threading.AbandonedMutexException]"), "a killed tray must not block the next one");
+  // `ma-browser mode` over ssh runs in another session, where Local\ names are invisible.
+  assert.ok(tray.includes('"Global\\$($script:instance)"'), "the tray must hold a cross-session marker");
+  const stealth = readFileSync(fileURLToPath(new URL("../windows-stealth.ts", import.meta.url)), "utf8");
+  assert.match(stealth, /IsTrayRunning\(\$env:MA_BROWSER_TRAY_INSTANCE\)/);
+  assert.match(stealth, /"Global\\\\"/);
 
   const enterFn = fnBody("Enter-HiddenMode");
   assert.ok(enterFn.includes("Ensure-RestoreHotkey"), "must verify hotkey registration before hiding");

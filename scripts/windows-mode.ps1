@@ -8,11 +8,15 @@ $browserHome = if ($env:BB_BROWSER_HOME) { $env:BB_BROWSER_HOME } else { Join-Pa
 $daemonFile = Join-Path $browserHome 'daemon.json'
 
 function Test-Tray {
-  try {
-    $tray = [System.Threading.Mutex]::OpenExisting('Local\ma-browser-tray')
-    $tray.Dispose()
-    return $true
-  } catch { return $false }
+  $instance = if ($env:MA_BROWSER_TRAY_INSTANCE) { $env:MA_BROWSER_TRAY_INSTANCE } else { 'ma-browser-tray' }
+  foreach ($scope in @('Local', 'Global')) {
+    try {
+      $tray = [System.Threading.Mutex]::OpenExisting("$scope\$instance")
+      $tray.Dispose()
+      return $true
+    } catch { }
+  }
+  return $false
 }
 
 try {

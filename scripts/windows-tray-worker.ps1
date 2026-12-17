@@ -19,7 +19,7 @@ try {
         $first = Get-Content -LiteralPath $errLog -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | Select-Object -First 1
         $detail = if ($first) { $first.Trim() -replace '^错误：', '' } else { '请检查 Node.js 和日志' }
         if ($detail.Length -gt 160) { $detail = $detail.Substring(0, 160) }
-        throw "启动失败（退出码 $($starter.ExitCode)）：$detail"
+        throw "退出码 $($starter.ExitCode)，$detail"  # The tray adds the "启动失败：" prefix.
       }
     } finally { $starter.Dispose() }
     return @{ success = $true }
