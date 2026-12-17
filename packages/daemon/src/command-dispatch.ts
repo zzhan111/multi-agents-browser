@@ -738,9 +738,11 @@ async function uploadFiles(
   const target = await resolveUploadTarget(cdp, targetId, tab, refKey, request);
   const found = await callOn<string>(target.objectId, FIND_FILE_INPUT_FN, false);
   if (found.type === "string" || !found.objectId) {
-    throw new Error(
-      `${target.label} (${found.value ?? "element"}) is not a file input and contains none. ` +
-        "Custom upload widgets often hide the real <input type=file>; target it with a selector such as \"input[type=file]\".",
+    throw new HintedError(
+      "not_file_input",
+      `${target.label} (${found.value ?? "element"}) is not a file input and contains none`,
+      "这个元素不是文件输入框，里面也没有。自定义上传控件常把真正的 <input type=file> 藏起来，改用选择器指向它。",
+      "ma-browser upload \"input[type=file]\" <file>",
     );
   }
   const inputId = found.objectId;
@@ -1856,7 +1858,14 @@ async function dispatchUnchecked(
       if (request.progress == null) return fail(request.id, "Missing progress parameter");
       if (!bindingStore) return fail(request.id, "Binding store not available");
       const updated = bindingStore.updateProgress(tab.bbTabId, request.progress);
-      if (!updated) return fail(request.id, `Tab ${shortId} has no persistent binding — claim it with an intent first`);
+      if (!updated) {
+        return fail(request.id, new HintedError(
+          "not_bound",
+          `Tab ${shortId} has no persistent binding`,
+          "这个标签还没绑定任务。先带上 intent 认领它，再更新进度。",
+          `ma-browser tab claim --id ${shortId} --intent <text>`,
+        ));
+      }
       return ok(request.id, { tab: shortId, bbTabId: tab.bbTabId, progress: request.progress });
     }
 

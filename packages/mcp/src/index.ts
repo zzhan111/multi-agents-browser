@@ -13,6 +13,8 @@ import {
   explainError,
   browserDownRecovery,
   errorResponse,
+  hintedError,
+  daemonStartRecovery,
 } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, CommandDef, Request, Response, DaemonInfo } from "@ma-browser/shared";
 import { execFile, spawn } from "node:child_process";
@@ -159,7 +161,12 @@ async function sendCommand(request: Request): Promise<Response> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const info = await getDaemonInfo();
     if (!info) {
-      return { id: request.id, success: false, error: "No daemon.json found. Is the daemon running?" };
+      // Connect-only never starts a daemon, so its next step is the service that does.
+      if (MA_BROWSER_CONNECT_ONLY) {
+        const start = daemonStartRecovery(true);
+        return errorResponse(request.id, "daemon_unreachable", "No daemon.json found (connect-only mode)", start.hint, start.action);
+      }
+      return { id: request.id, success: false, error: "No daemon.json found; the daemon did not start" };
     }
     // Per-action budget (sent so the daemon enforces it); we wait budget +
     // grace so the daemon's structured timeout response arrives first.
@@ -342,13 +349,20 @@ function tryParseJson<T>(raw: string): T | null {
 }
 
 /** The site CLI's failure as a thrown error that keeps its error, hint, action and code. */
-function siteCliError(value: unknown, stderr: string, stdout: string): Error {
+function siteCliError(value: unknown, args: string[]): Error {
   if (value && typeof value === "object" && "error" in value && typeof value.error === "string") {
     const v = value as { error: string; hint?: unknown; action?: unknown; code?: unknown };
     const str = (x: unknown) => (typeof x === "string" ? x : undefined);
     return Object.assign(new Error(v.error), { hint: str(v.hint), action: str(v.action), code: str(v.code) });
   }
-  return new Error([stderr.trim(), stdout.trim()].find(Boolean) || "ma-browser site command failed");
+  // No structured answer: its raw output may be in any language, so point at it instead of passing it on.
+  const quote = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`);
+  return hintedError(
+    "site_cli_failed",
+    `ma-browser site ${args[0] ?? ""} failed without a JSON result`,
+    "site 命令失败了，也没有返回结构化结果。在终端里运行下面的命令，看它的完整输出。",
+    ["ma-browser", "site", ...args.filter((a) => a !== "--json")].map(quote).join(" "),
+  );
 }
 
 async function runSiteCli(args: string[]): Promise<unknown> {
@@ -377,11 +391,11 @@ async function runSiteCli(args: string[]): Promise<unknown> {
   const parsed = tryParseJson<unknown>(result.stdout);
 
   if (parsed && typeof parsed === "object" && parsed !== null && "success" in parsed && parsed.success === false) {
-    throw siteCliError(parsed, result.stderr, result.stdout);
+    throw siteCliError(parsed, args);
   }
 
   if (!result.ok) {
-    throw siteCliError(parsed, result.stderr, result.stdout);
+    throw siteCliError(parsed, args);
   }
 
   return parsed ?? result.stdout.trim();

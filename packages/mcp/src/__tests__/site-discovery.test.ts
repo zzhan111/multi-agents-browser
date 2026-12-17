@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadAdapterCatalog, queryAdapterCatalog, type DaemonInfo } from "@ma-browser/shared";
-import { discoverSiteCatalog, STALE_DAEMON_HINT, type SiteDiscoveryDeps } from "../site-discovery.js";
+import { discoverSiteCatalog, type SiteDiscoveryDeps } from "../site-discovery.js";
 
 const local: DaemonInfo = { host: "127.0.0.1", port: 1234, pid: 1, token: "t" };
 const offline = async () => { throw new TypeError("fetch failed"); };
@@ -68,7 +68,7 @@ test("remote, connect-only, HTTP errors and stale daemons never fall back to loc
     );
   }
   const preIssue44 = (async () => new Response(JSON.stringify({ adapters: [], total: 0, cacheAge: 0 }))) as typeof fetch;
-  await assert.rejects(discoverSiteCatalog({}, deps({ ...counting, fetch: preIssue44 })), { message: STALE_DAEMON_HINT });
+  await assert.rejects(discoverSiteCatalog({}, deps({ ...counting, fetch: preIssue44 })), { code: "version_mismatch" });
   assert.equal(fallbacks, 0);
 
   await assert.rejects(discoverSiteCatalog({}, deps({ info: null, localCatalog: async () => [] })), /without install status/);

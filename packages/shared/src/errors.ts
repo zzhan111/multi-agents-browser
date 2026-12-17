@@ -61,6 +61,24 @@ export function browserDownRecovery(platform: NodeJS.Platform = process.platform
   };
 }
 
+/**
+ * How to start a daemon that is not running. A connect-only MCP must not start
+ * its own: the tray (Windows) or the systemd unit (elsewhere) owns it.
+ */
+export function daemonStartRecovery(
+  connectOnly = ["1", "true"].includes(process.env.MA_BROWSER_CONNECT_ONLY ?? ""),
+  platform: NodeJS.Platform = process.platform,
+): { hint: string; action: string } {
+  if (platform === "win32") {
+    return connectOnly
+      ? { hint: "这个 MCP 只连接、不自己启动 daemon。在托盘里启动 daemon 后再重试。", action: "" }
+      : { hint: "daemon 没有运行。等托盘启动它，或运行下面的命令启动。", action: "ma-browser daemon start" };
+  }
+  return connectOnly
+    ? { hint: "这个 MCP 只连接、不自己启动 daemon。用下面的命令启动 daemon 后再重试。", action: "systemctl --user start ma-browser-daemon" }
+    : { hint: "daemon 没有运行。运行下面的命令启动它，再重试。", action: "ma-browser daemon start" };
+}
+
 const RULES: Array<{ test: RegExp; code: string; hint: string; action: string }> = [
   {
     test: /Chrome not connected|CDP not connected|CDP WebSocket closed|is disconnected|CDP connection timed out|ECONNREFUSED .*:\d+\/json/i,
@@ -71,8 +89,8 @@ const RULES: Array<{ test: RegExp; code: string; hint: string; action: string }>
     test: /Cannot reach the daemon|No daemon\.json|daemon is unresponsive|ECONNREFUSED|socket hang up/i,
     code: "daemon_unreachable",
     hint: process.platform === "win32"
-      ? "连不上 ma-browser daemon（没有启动、正在重启，或由托盘管理）。运行下面的命令启动并查看状态。"
-      : "连不上 ma-browser daemon（没有启动或正在重启）。运行下面的命令启动并查看状态。",
+      ? "连不上 ma-browser daemon（没有启动、正在重启，或由托盘管理）。先用下面的命令查看状态，再按状态里的提示启动它。"
+      : "连不上 ma-browser daemon（没有启动或正在重启）。先用下面的命令查看状态，再按状态里的提示启动它。",
     action: "ma-browser status",
   },
   {
@@ -173,23 +191,45 @@ export function errorInfoProblems(info: { error?: string; hint?: string; action?
     if (p) problems.push(`hint ${p}: ${hint}`);
     if (error.includes(hint)) problems.push(`hint repeated in the error: ${error}`);
   }
-  if (/\p{Script=Han}/u.test(action)) problems.push(`action is not a command: ${action}`);
+  if (action && !ACTION_COMMAND.test(action)) problems.push(`action is not one runnable command: ${action}`);
   return problems;
 }
 
-/** Advice that belongs in hint or action, not in error. */
-export const ERROR_ADVICE = /\b(?:Try|Run|Hint|Usage|Example|Fix|Report|Suggestions|Did you mean)\s*:|\b(?:make sure|manual fix|please|then retry|retry in|and retry)\b/;
+/**
+ * Advice that belongs in hint or action, not in error: labels such as "Try:",
+ * phrases such as "make sure", and an imperative verb opening a clause
+ * ("Start Chrome with", "; stop the daemon instead", "(use --force ...)").
+ */
+export const ERROR_ADVICE = new RegExp(
+  [
+    String.raw`(?:^|[.;(—]\s*)(?:try|run|hint|usage|example|fix|report|suggestions?|did you mean|next|see)\s*:`,
+    String.raw`\b(?:make sure|ensure|manual fix|please|instead|then retry|retry in|and retry|you (?:can|may|should|must|need))\b`,
+    String.raw`(?:^|[;(—]|[.:,] |\b(?:or|then) )\s*(?:try|run|re-?run|use|start|stop|restart|claim|add|upload|update|target|set|pass|check|open|install|reinstall|wait|reload|retry|remove|close|select|specify|provide|log ?in|sign in|call|enable|disable|kill|launch|relaunch|reconnect|attach|detach|create|delete|rename|choose|pick|switch|ask|contact|refer|consult|fetch|pull|rebuild|upgrade|give|dismiss|release|take|wrap|quote|escape|lower|raise|increase|reduce)(?= )(?! *[:=(]| \S+(?: \S+)? (?:was|were|is|are|failed)\b| (?:of|failed|is|are|was|were|has|had|error|errors|timed|returned|did|does|not)\b)`,
+  ].join("|"),
+  "i",
+);
+
+/** One command line (a known program, then arguments) or one MCP tool name; no prose, no second line. */
+const ACTION_COMMAND = /^(?:(?:[A-Z_]+=\S+ )*(?:ma-browser|ma-browser-mcp|git|pnpm|npm|node|systemctl|journalctl|mise|cd|bash|sh|powershell|schtasks|ssh)(?: [^\n\p{Script=Han}]*)?|(?:browser|site)_[a-z_]+)$/u;
+
+const COMMAND = String.raw`(?:ma-browser(?:-mcp)?|git|pnpm|npm|systemctl|journalctl|node|mise)`;
+/** A command line: the program, up to two subcommand words, then only flags, flag values and non-word arguments. */
+const COMMAND_LINE = new RegExp(
+  String.raw`\b${COMMAND}(?: [a-z][a-z-]*){0,2}(?: (?:--?[\w-]+(?:=[^\s，。；、）]+)?(?: (?!-)[^\s，。；、）]+)?|[^\s，。；、）]*[^\sA-Za-z，。；、）][^\s，。；、）]*))*`,
+  "g",
+);
 
 /** Why a hint is not plain Chinese said once: no Chinese, English prose, or a sentence twice. */
 export function hintProblem(hint: string): string | null {
   if (!/\p{Script=Han}/u.test(hint)) return "has no Chinese";
   const prose = hint
-    .replace(/`[^`]*`/g, " ")
-    .replace(/(?:https?|chrome):\/\/\S+/g, " ")
-    .replace(/(?:ma-browser|git|pnpm|systemctl|node)(?: [-\w<>@:./=~$]+)*/g, " ");
-  const english = prose.match(/[A-Za-z][\w.-]*(?:[ ,;:]+[A-Za-z][\w.-]*){2,}/);
+    .replace(/(?:https?|chrome|file):\/\/\S+/g, " ")
+    // `name` or `a command` is quoted code; `several English words` is still prose.
+    .replace(/`([^`]*)`/g, (quoted, inner: string) => (/\s/.test(inner) && inner.replace(COMMAND_LINE, "").trim() ? inner : " "))
+    .replace(COMMAND_LINE, " ");
+  const english = prose.match(/[A-Za-z][\w.'-]*(?:[ ,;:]+[A-Za-z][\w.'-]*){2,}/);
   if (english) return `has English prose "${english[0]}"`;
-  const sentences = hint.split(/[。；！？\n]/).map((s) => s.trim()).filter(Boolean);
+  const sentences = hint.split(/[。；！？，\n]/).map((s) => s.trim()).filter((s) => s.length > 3);
   const repeated = sentences.find((s, i) => sentences.indexOf(s) !== i);
   return repeated ? `repeats "${repeated}"` : null;
 }

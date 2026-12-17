@@ -5,7 +5,7 @@
 // Usage: CHROMIUM=<chrome> node scripts/e2e-b3-hints.mjs [dist]
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -139,6 +139,42 @@ await h.run(async () => {
     expectText("click usage", await cliText(owner, ["click"]));
     expectText("bad tab", await cliText(owner, ["eval", "1", "--tab", "zzzz"]));
 
+    // Review round 3: errors whose advice used to sit in the error text.
+    const closed = await (await import("./lib/e2e-sessions-harness.mjs")).freePort();
+    expectHint("cdp attach closed port", await cli(owner, ["cdp", "attach", String(closed)], { allowFailure: true }), "cdp_unreachable");
+    const browsers = (await cli(owner, ["cdp", "list"])).data.browsers;
+    const main = browsers.find((b) => b.default) ?? browsers[0];
+    expectHint("cdp detach default browser", await cli(owner, ["cdp", "detach", String(main.id)], { allowFailure: true }), "default_browser");
+    const up = (await cli(owner, ["open", `${origin}/upload`])).data.tab;
+    const files = mkdtempSync(join(tmpdir(), "ma-e2e-up-"));
+    const [png, pdf] = [join(files, "a.png"), join(files, "b.pdf")];
+    writeFileSync(png, "png");
+    writeFileSync(pdf, "pdf");
+    expectHint("upload not a file input", await cli(owner, ["upload", "#notfile", png, "--tab", up], { allowFailure: true }), "not_file_input");
+    expectHint("upload two files to a single input", await cli(owner, ["upload", "#one", png, png, "--tab", up], { allowFailure: true }), "upload_rejected");
+    expectHint("upload outside accept", await cli(owner, ["upload", "#one", pdf, "--tab", up], { allowFailure: true }), "upload_rejected");
+    rmSync(files, { recursive: true, force: true });
+    await cli(owner, ["tab", "close", "--id", up]);
+    // A package that exists, a bad package name, a broken generated package, a failing community update.
+    expectHint("site generate existing package", await cli(owner, ["site", "generate", "e2e", `${origin}/page`], { allowFailure: true }), "package_exists");
+    expectHint("site generate bad name", await cli(owner, ["site", "generate", "bad name!", `${origin}/page`], { allowFailure: true }), "bad_request");
+    const badName = await cliText(owner, ["site", "generate", "bad name!", `${origin}/page`]);
+    expectText("site generate bad name", badName);
+    assert.match(badName.out, /提示：包名只能用/, badName.out);
+    mkdirSync(join(h.home, "sites", "e2e-broken"), { recursive: true });
+    writeFileSync(join(h.home, "sites", "e2e-broken", "_package.json"), "{}");
+    const heal = await cli(owner, ["site", "heal", "e2e-broken"], { allowFailure: true });
+    expectHint("site heal broken package", heal, "heal_failed");
+    assert.equal(heal.results[0].status, "broken", JSON.stringify(heal));
+    mkdirSync(join(h.home, "bb-sites", ".git"), { recursive: true });
+    expectHint("site update that fails", await cli(owner, ["site", "update"], { allowFailure: true }), "site_update_failed");
+    expectText("site update that fails", await cliText(owner, ["site", "update"]));
+    // --jq without --json: a bad expression is reported as text, with a matching hint.
+    const jq = await cliText(owner, ["site", "recommend", "--jq", "..["]);
+    expectText("site recommend --jq invalid", jq);
+    assert.doesNotMatch(jq.out, /^\{/m, jq.out);
+    assert.match(jq.out, /提示：jq 表达式/, jq.out);
+
     // Another session's exclusive claim.
     await cli(other, ["tab", "claim", "--id", tab]);
     expectHint("lease conflict", await cli(owner, ["tab", "release", "--id", tab], { allowFailure: true }), "lease_conflict");
@@ -174,6 +210,9 @@ await h.run(async () => {
       await def.fail("mcp site_info missing", "site_info", { name: "nope/missing" }, "adapter_not_found");
       await full.fail("mcp site_run missing", "site_run", { name: "nope/missing" }, "adapter_not_found");
       await withBody.fail("mcp --with-body on another session's tab", "browser_network", { networkCommand: "requests", withBody: true, tab }, "permission");
+      await full.ok("browser_tab_claim", { tab, force: true });
+      await full.fail("mcp task_update on a tab claimed without intent", "browser_task_update", { tab, progress: "x" }, "not_bound");
+      await full.ok("browser_tab_release", { tab });
     } finally {
       await Promise.all([def.close(), full.close(), withBody.close()]);
     }
@@ -196,10 +235,35 @@ await h.run(async () => {
         const info = JSON.parse(text);
         expectHint(`connect-only ${tool}`, { success: false, ...info });
         if (process.platform !== "win32") assert.doesNotMatch(text, /托盘|tray/i, `${tool} on Linux`);
+        // The hint says to start the service; the action is the command that starts it, not one that only looks.
+        if (process.platform !== "win32") assert.equal(info.action, "systemctl --user start ma-browser-daemon", `${tool}: ${text}`);
       }
     } finally {
       await lonely.close();
       rmSync(empty, { recursive: true, force: true });
+    }
+    // A site CLI that fails without JSON (Chinese text on stderr): the MCP error stays English, the raw text stays out.
+    const brokenDist = mkdtempSync(join(tmpdir(), "ma-e2e-brokencli-"));
+    cpSync(h.dist, brokenDist, { recursive: true });
+    writeFileSync(join(brokenDist, "cli.js"), `process.stderr.write("历史记录读不了：数据库被锁住了\\n"); process.exit(1);\n`);
+    const broken = new Client({ name: "e2e", version: "0" });
+    await broken.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [join(brokenDist, "mcp.js")],
+      env: { ...process.env, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}`, BB_SESSION_ID: "hint-broken" },
+      stderr: "ignore",
+    }));
+    try {
+      const r = await broken.callTool({ name: "site_recommend", arguments: {} });
+      const text = r.content.map((c) => c.text ?? "").join("\n");
+      assert.equal(!!r.isError, true, text);
+      const info = JSON.parse(text);
+      expectHint("mcp site_recommend with a non-JSON CLI failure", { success: false, ...info }, "site_cli_failed");
+      assert.doesNotMatch(text, /数据库被锁住/, "the raw stderr is not passed on as the error");
+      assert.equal(info.action, "ma-browser site recommend");
+    } finally {
+      await broken.close();
+      rmSync(brokenDist, { recursive: true, force: true });
     }
     console.log(seen.map((s) => `  ${s}`).join("\n"));
   });

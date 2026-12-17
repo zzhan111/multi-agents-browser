@@ -133,7 +133,7 @@ export async function daemonCommand(request: Request): Promise<Response> {
     cachedInfo = await readDaemonJson();
   }
   if (!cachedInfo) {
-    throw new Error("No daemon.json found. Is the daemon running?");
+    throw new Error("No daemon.json found; the daemon is not running");
   }
   // Send our per-action budget so the daemon enforces the caller's policy, and
   // wait slightly longer than it so its structured 504 timeout arrives first.

@@ -219,6 +219,8 @@ test("BB_CDP_DISCOVERY=0 disables scanning", async () => {
 });
 
 test("explainCdpFailure tells a closed port from a non-CDP service", async () => {
-  assert.match(await explainCdpFailure("127.0.0.1", await closedPort()), /Nothing is listening.*--remote-debugging-port/);
-  assert.match(await explainCdpFailure("127.0.0.1", await fakeCdp("plain-http")), /is open but is not a Chrome DevTools endpoint/);
+  const closed = await explainCdpFailure("127.0.0.1", await closedPort());
+  assert.match(closed.error, /Nothing is listening/);
+  assert.match(closed.hint, /--remote-debugging-port/);
+  assert.match((await explainCdpFailure("127.0.0.1", await fakeCdp("plain-http"))).error, /is open but is not a Chrome DevTools endpoint/);
 });

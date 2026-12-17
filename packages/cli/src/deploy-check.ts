@@ -44,14 +44,17 @@ function git(repo: string, args: string[]): string {
 
 const short = (sha: string) => sha.slice(0, 7);
 
-/** The ma-browser git checkout this CLI was built in, or undefined (npm install, no git). */
+/** git is not installed or not on PATH. */
+const NO_GIT = "no-git";
+
+/** The ma-browser git checkout this CLI was built in, undefined (npm install, no git checkout), or NO_GIT. */
 export function sourceRepo(from = dirname(fileURLToPath(import.meta.url))): string | undefined {
   try {
     const top = git(from, ["rev-parse", "--show-toplevel"]);
     const pkg = JSON.parse(readFileSync(join(top, "package.json"), "utf8")) as { name?: string };
     return pkg.name === "ma-browser" ? top : undefined;
-  } catch {
-    return undefined;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? NO_GIT : undefined;
   }
 }
 
@@ -64,8 +67,15 @@ export function restartCommand(platform: NodeJS.Platform = process.platform, env
   return "ma-browser daemon shutdown";
 }
 
+/** Quote a path for the shell the update command runs in (POSIX sh, or PowerShell on Windows). */
+export function shellQuote(value: string, platform: NodeJS.Platform = process.platform): string {
+  if (/^[\w@%+=:,./\\-]+$/.test(value)) return value;
+  return platform === "win32" ? `'${value.replace(/'/g, "''")}'` : `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 export function updateCommand(repo: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
-  const steps = [`git -C ${repo} pull --ff-only`, `pnpm -C ${repo} install --frozen-lockfile`, `pnpm -C ${repo} build`];
+  const r = shellQuote(repo, platform);
+  const steps = [`git -C ${r} pull --ff-only`, `pnpm -C ${r} install --frozen-lockfile`, `pnpm -C ${r} build`];
   // Windows PowerShell 5 has no &&; the tray restarts the daemon there.
   if (platform === "win32") return steps.join("; ");
   return [...steps, restartCommand(platform, env)].join(" && ");
@@ -87,13 +97,14 @@ export function checkDeploy(
 ): DeployCheck {
   const running = daemonCommit || "unknown";
   const base: DeployCheck = { running, cli };
+  if (repo === NO_GIT) return { ...base, unknown: "找不到 git 命令（没装，或不在 PATH 上），没法和 origin/main 比较" };
   if (!repo) return { ...base, unknown: "这份 ma-browser 不是从 git 仓库构建的，没法和 origin/main 比较" };
   if (running === "unknown") return { ...base, repo, unknown: "daemon 没有报告它运行的提交（旧版本，或不是用 pnpm build 构建的）" };
   let upstreamCommit: string;
   try {
     upstreamCommit = git(repo, ["rev-parse", "--verify", `${UPSTREAM}^{commit}`]);
   } catch {
-    return { ...base, repo, unknown: `仓库里没有 ${UPSTREAM}，先运行 git -C ${repo} fetch origin` };
+    return { ...base, repo, unknown: `仓库里没有 ${UPSTREAM}，先运行 git -C ${shellQuote(repo, platform)} fetch origin` };
   }
   const known: DeployCheck = { ...base, repo, upstream: UPSTREAM, upstreamCommit, fetchedAt: fetchedAt(repo) };
   let ahead: number;
@@ -101,7 +112,7 @@ export function checkDeploy(
   try {
     [ahead, behind] = git(repo, ["rev-list", "--left-right", "--count", `${running}...${upstreamCommit}`]).split(/\s+/).map(Number);
   } catch {
-    return { ...known, unknown: `仓库里找不到运行中的提交 ${short(running)}，先运行 git -C ${repo} fetch origin` };
+    return { ...known, unknown: `仓库里找不到运行中的提交 ${short(running)}，先运行 git -C ${shellQuote(repo, platform)} fetch origin` };
   }
   const result: DeployCheck = { ...known, behind, ahead };
   if (behind > 0) {

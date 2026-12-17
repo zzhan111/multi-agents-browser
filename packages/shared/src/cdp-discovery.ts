@@ -154,8 +154,8 @@ export async function inspectCdp(host: string, port: number, timeoutMs = PROBE_T
   return results.find((r) => r !== null) ?? null;
 }
 
-/** A readable reason why `host:port` can't be attached, with the next step. */
-export async function explainCdpFailure(host: string, port: number): Promise<string> {
+/** Why `host:port` can't be attached (error), what to do about it (hint) and the command to look around (action). */
+export async function explainCdpFailure(host: string, port: number): Promise<{ error: string; hint: string; action: string }> {
   const target = `${host}:${port}`;
   const open = await new Promise<"open" | "refused" | "timeout">((resolve) => {
     const socket = connect({ host: host.replace(/^\[|\]$/g, ""), port });
@@ -164,13 +164,22 @@ export async function explainCdpFailure(host: string, port: number): Promise<str
     socket.once("connect", () => done("open"));
     socket.once("error", () => done("refused"));
   });
+  const action = "ma-browser cdp list";
   if (open === "refused") {
-    return `Nothing is listening on ${target}. Start Chrome with --remote-debugging-port=${port} ` +
-      `(Chrome 136+ also requires a non-default --user-data-dir), or run: ma-browser cdp list`;
+    return {
+      error: `Nothing is listening on ${target}`,
+      hint: `这个端口上没有浏览器。用 --remote-debugging-port=${port} 启动 Chrome（Chrome 136 起还要加非默认的 --user-data-dir），或者从下面的命令列出的浏览器里选一个。`,
+      action,
+    };
   }
-  if (open === "timeout") return `Connection to ${target} timed out. Check the host/firewall, or run: ma-browser cdp list`;
-  return `Port ${port} is open but is not a Chrome DevTools endpoint (no browser websocket at /json/version). ` +
-    `Pick another port from: ma-browser cdp list`;
+  if (open === "timeout") {
+    return { error: `Connection to ${target} timed out`, hint: "连这个地址超时了。检查主机和防火墙，或者从下面的命令列出的浏览器里选一个。", action };
+  }
+  return {
+    error: `Port ${port} is open but is not a Chrome DevTools endpoint (no browser websocket at /json/version)`,
+    hint: "这个端口开着，但不是浏览器的调试端口。从下面的命令列出的浏览器里换一个端口。",
+    action,
+  };
 }
 
 // ---------------------------------------------------------------------------

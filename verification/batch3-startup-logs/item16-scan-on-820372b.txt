@@ -1,0 +1,17 @@
+'cli/src/commands/site.ts:229 error gives advice ("; check"): Package may have been written, but the daemon catalog could not be refreshed; check daemon status and run si
+'daemon/src/browser-pool.ts:604 error gives advice (". Check"): Connection to X:X timed out. Check the host/firewall, or run: ma-browser cdp list
+'daemon/src/browser-pool.ts:604 error gives advice (". Pick"): Port X is open but is not a Chrome DevTools endpoint (no browser websocket at /json/version). Pick another po
+'daemon/src/browser-pool.ts:604 error gives advice (". Start"): Nothing is listening on X:X. Start Chrome with --remote-debugging-port=X (Chrome 136+ also requires a non-de
+'daemon/src/command-dispatch.ts:1859 error gives advice ("— claim"): Tab X has no persistent binding — claim it with an intent first
+'daemon/src/command-dispatch.ts:742 error gives advice ("; target"): X (element) is not a file input and contains none. Custom upload widgets often hide the real <input type=fi
+'daemon/src/file-upload.ts:84 error gives advice (": pass"): Missing files parameter: pass at least one local file path
+'daemon/src/file-upload.ts:87 error gives advice ("; add"): File input does not accept multiple files (got X); add the multiple attribute or upload one file
+'daemon/src/index.ts:254 error gives advice (". Install"): Cannot connect to Chrome CDP at X:X, and could not launch a managed browser. Install Chrome/Edge/Brave, or
+'mcp/src/site-discovery.ts:52 error gives advice (". Restart"): The daemon answered without install status — it predates this MCP server. Restart the daemon (ma-browser d
+'mcp/src/site-discovery.ts:77 error gives advice ("; update"): The ma-browser CLI returned an adapter list without install status; update it to match this MCP server.
+'shared/src/news-generator.ts:298 error gives advice (": use"): Invalid news package name: use letters, numbers, _ or -, with optional dot-separated segments
+`daemon/src/browser-pool.ts:633 error gives advice ("; stop"): Browser X is the daemon
+`daemon/src/browser-pool.ts:666 error gives advice ("; stop"): Browser X is the daemon
+`daemon/src/file-upload.ts:101 error gives advice ("(use"): File X does not match the input
+`shared/src/news-generator.ts:319 error gives advice ("; use"): News package 
+`shared/src/news-generator.ts:340 error gives advice ("; use"): News package 

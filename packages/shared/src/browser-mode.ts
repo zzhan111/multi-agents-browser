@@ -1,6 +1,6 @@
 import { clientCommandTimeoutMs } from "./command-timeouts.js";
 import { DaemonTimeoutError, httpJson, readDaemonJson } from "./daemon-client.js";
-import { hintedError } from "./errors.js";
+import { daemonStartRecovery, hintedError } from "./errors.js";
 import { generateId, type BrowserModeInfo, type BrowserWindowModeInfo, type Request, type Response } from "./protocol.js";
 import { windowsStealth } from "./windows-stealth.js";
 
@@ -54,14 +54,8 @@ export async function browserModeDetail(
     if (action === "status") {
       return { browserMode: { mode: null, connected: false, trayRunning: await detectTrayRunning() } };
     }
-    throw hintedError(
-      "daemon_unreachable",
-      "The daemon is not running",
-      process.platform === "win32"
-        ? "daemon 没有运行。等托盘启动它，或运行下面的命令启动。"
-        : "daemon 没有运行。运行下面的命令启动它再切换。",
-      "ma-browser daemon start",
-    );
+    const start = daemonStartRecovery();
+    throw hintedError("daemon_unreachable", "The daemon is not running", start.hint, start.action);
   }
 
   const request: Request = {

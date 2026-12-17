@@ -13,6 +13,8 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -108,17 +110,50 @@ await h.run(async () => {
         assert.deepEqual(ours, [], "systemd-analyze verify reports nothing about our unit");
       }
 
-      // Under umask 0000 the unit is still 644 (systemd rejects a world-writable unit).
+      // Under umask 0000, in a fresh home: the unit is 644 and every directory the script makes is 755
+      // (systemd rejects a world-writable unit, and units in a world-writable directory).
+      const looseHome = join(scratch, "loose-home");
+      mkdirSync(looseHome);
       const loose = await run("bash", ["-c", 'umask 0000; exec bash "$@"', "install", join(repo, "scripts/install-linux.sh"), "--node", process.execPath, "--no-start"], {
-        env: { HOME: home, PATH: `${fakebin}:/usr/bin:/bin`, MA_BROWSER_SYSTEMCTL: join(fakebin, "systemctl") },
+        env: { HOME: looseHome, PATH: `${fakebin}:/usr/bin:/bin`, MA_BROWSER_SYSTEMCTL: join(fakebin, "systemctl") },
       });
       assert.equal(loose.code, 0, loose.stdout + loose.stderr);
-      const unitPath = join(home, ".config/systemd/user/ma-browser-daemon.service");
+      const unitPath = join(looseHome, ".config/systemd/user/ma-browser-daemon.service");
       assert.equal(statSync(unitPath).mode & 0o777, 0o644, "unit mode under umask 0000");
-      for (const f of ["ma-browser", "ma-browser-mcp"]) assert.equal(statSync(join(bin, f)).mode & 0o777, 0o755, f);
+      for (const d of [".config", ".config/systemd", ".config/systemd/user", ".local", ".local/bin", ".local/lib", ".local/lib/ma-browser"]) {
+        assert.equal(statSync(join(looseHome, d)).mode & 0o777, 0o755, `${d} under umask 0000`);
+      }
+      for (const f of ["ma-browser", "ma-browser-mcp"]) assert.equal(statSync(join(looseHome, ".local/bin", f)).mode & 0o777, 0o755, f);
       const looseVerify = await run("systemd-analyze", ["verify", unitPath]);
       if (looseVerify.code !== "ENOENT") {
         assert.deepEqual(`${looseVerify.stdout}${looseVerify.stderr}`.split("\n").filter((l) => l.includes("ma-browser-daemon")), [], "verify is clean under umask 0000");
+      }
+
+      // mise's shims before ~/.local/bin: the kept MCP link gives mise a ma-browser-mcp shim that only
+      // works under node 26.7.0, so the script names the problem and the fix. In the right order it is quiet.
+      const shims = join(home, ".local/share/mise/shims");
+      mkdirSync(shims, { recursive: true });
+      writeFileSync(join(shims, "ma-browser-mcp"), "#!/bin/sh\necho 'mise ERROR ma-browser-mcp is not provided by the active node@26.13.0' >&2; exit 1\n");
+      chmodSync(join(shims, "ma-browser-mcp"), 0o755);
+      const order = (path) => run("bash", [join(repo, "scripts/install-linux.sh"), "--node", process.execPath, "--no-systemd"], { env: { HOME: home, PATH: path } });
+      const wrong = await order(`${shims}:${bin}:${fakebin}:/usr/bin:/bin`);
+      assert.equal(wrong.code, 0, wrong.stderr);
+      assert.match(wrong.stderr, new RegExp(`ma-browser-mcp resolves to ${shims}/ma-browser-mcp, which comes before ${bin}`), wrong.stderr);
+      assert.ok(wrong.stderr.includes(`export PATH="${bin}:$PATH"`), wrong.stderr);
+      const right = await order(`${bin}:${shims}:${fakebin}:/usr/bin:/bin`);
+      assert.equal(right.code, 0, right.stderr);
+      assert.doesNotMatch(right.stderr, /warning/, right.stderr);
+      // The absolute path magpie names works with mise's shims first and with no node on PATH.
+      const magpie = new Client({ name: "e2e", version: "0" });
+      await magpie.connect(new StdioClientTransport({
+        command: join(ver, "bin/ma-browser-mcp"),
+        env: { HOME: home, PATH: `${shims}:/nonexistent`, BB_BROWSER_HOME: join(scratch, "magpie-home"), MA_BROWSER_CONNECT_ONLY: "1" },
+        stderr: "ignore",
+      }));
+      try {
+        assert.ok((await magpie.listTools()).tools.some((t) => t.name === "browser_tab_list"), "the MCP answers through the absolute path");
+      } finally {
+        await magpie.close();
       }
 
       // Rerunning with another option set rewrites the unit; NO_LAUNCH appears only when asked for.
@@ -132,7 +167,8 @@ await h.run(async () => {
       const built = commitOf(dist);
       assert.match(built, /^[0-9a-f]{40}$/, "the release build records its commit");
       // A test copy: this build's commit, plus origin/main 3 commits ahead of it.
-      const copy = join(scratch, "copy");
+      // A space in the path: the update command must quote it.
+      const copy = join(scratch, "test copy");
       const git = (...args) => execFileSync("git", ["-C", copy, "-c", "user.name=e2e", "-c", "user.email=e2e@test", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }).trim();
       mkdirSync(copy);
       git("init", "-q");
@@ -160,7 +196,11 @@ await h.run(async () => {
         assert.equal(behind.json.deploy.behind, 3);
         assert.match(behind.text, new RegExp(`Commit: +${built}`));
         assert.match(behind.text, /部署落后 3 个提交/);
-        assert.ok(behind.text.includes(`更新：git -C ${copy} pull --ff-only && pnpm -C ${copy} install --frozen-lockfile && pnpm -C ${copy} build && ma-browser daemon shutdown`), behind.text);
+        const q = `'${copy}'`;
+        assert.ok(behind.text.includes(`更新：git -C ${q} pull --ff-only && pnpm -C ${q} install --frozen-lockfile && pnpm -C ${q} build && ma-browser daemon shutdown`), behind.text);
+        // With no git on PATH, status says git is missing, not that this is no git checkout.
+        const noGit = JSON.parse((await run(process.execPath, [join(copy, "dist/cli.js"), "status", "--json"], { env: { ...env, PATH: "/nonexistent" } })).stdout);
+        assert.match(noGit.deploy.unknown, /找不到 git 命令/, JSON.stringify(noGit.deploy));
 
         git("update-ref", "refs/remotes/origin/main", built);
         const current = await status();

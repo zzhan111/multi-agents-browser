@@ -16,6 +16,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { hintedError } from "./errors.js";
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -293,9 +294,23 @@ export interface GenerateResult {
   tried: { feedUrl: string; passed: number }[];
 }
 
+function packageExists(name: string): Error {
+  return hintedError(
+    "package_exists",
+    `News package '${name}' already exists`,
+    "这个包已经有了，没有覆盖。已有的生成包用 site heal 检查和重新生成。",
+    `ma-browser site heal ${name}`,
+  );
+}
+
 function assertPackageName(name: string): void {
   if (typeof name !== "string" || !/^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*$/u.test(name)) {
-    throw new Error("Invalid news package name: use letters, numbers, _ or -, with optional dot-separated segments");
+    throw hintedError(
+      "bad_request",
+      `Invalid news package name: ${JSON.stringify(name)}`,
+      "包名只能用字母、数字、_ 和 -，可以用点分段（例如 ifanr 或 tech.ifanr）。",
+      "ma-browser site generate ifanr https://www.ifanr.com",
+    );
   }
 }
 
@@ -316,7 +331,7 @@ export async function generateNewsPackage(opts: {
 async function generateNewsPackageInternal(opts: Parameters<typeof generateNewsPackage>[0], replacing: boolean): Promise<GenerateResult> {
   assertPackageName(opts.name);
   const dir = join(opts.sitesDir, opts.name);
-  if (!replacing && existsSync(dir)) throw new Error(`News package '${opts.name}' already exists; use site heal for generated packages`);
+  if (!replacing && existsSync(dir)) throw packageExists(opts.name);
   const fetcher = opts.fetcher ?? fetch;
   const base = new URL(opts.base).origin + "/";
   const tried: GenerateResult["tried"] = [];
@@ -337,7 +352,7 @@ async function generateNewsPackageInternal(opts: Parameters<typeof generateNewsP
     try { mkdirSync(dir); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-        throw new Error(`News package '${opts.name}' already exists; use site heal for generated packages`);
+        throw packageExists(opts.name);
       }
       throw error;
     }

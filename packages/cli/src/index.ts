@@ -792,7 +792,8 @@ Full guide:        https://github.com/epiral/bb-sites/blob/main/SKILL.md`);
     const message = error instanceof Error ? error.message : String(error);
     const info = errorInfoOf(error);
 
-    if (parsed.flags.json) {
+    // --jq turns on JSON output for the data; an error is printed as JSON only when --json was asked for.
+    if (parsed.flags.json && (!parsed.flags.jq || process.argv.includes("--json"))) {
       console.log(JSON.stringify({ success: false, ...info }));
     } else {
       console.error(`错误：${message}`);

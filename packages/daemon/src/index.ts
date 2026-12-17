@@ -29,7 +29,7 @@ import {
 } from "@ma-browser/shared";
 import { HttpServer, installLogInterceptor, logError, type DaemonRuntimeStatus } from "./http-server.js";
 import { CdpConnection } from "./cdp-connection.js";
-import { BrowserPool } from "./browser-pool.js";
+import { BrowserPool, HintedError } from "./browser-pool.js";
 import { TabStateManager } from "./tab-state.js";
 import { CommandHistory } from "./command-history.js";
 import { StateStore } from "./state-store.js";
@@ -250,12 +250,12 @@ async function discoverCdpPort(
 
   // Throwing here is non-fatal: bringUpCdp() catches it and retries, so the
   // daemon self-heals once a browser becomes available.
-  throw new Error(
-    launch
-      ? `Cannot connect to Chrome CDP at ${options.cdpHost}:${options.cdpPort}, and could not launch a ` +
-        `managed browser. Install Chrome/Edge/Brave, or start your browser with ` +
-        `--remote-debugging-port=${options.cdpPort}.`
-      : "No default browser yet; commands use the attached browser(s) meanwhile",
+  if (!launch) throw new Error("No default browser yet; commands use the attached browser(s) meanwhile");
+  throw new HintedError(
+    "cdp_unreachable",
+    `Cannot connect to Chrome CDP at ${options.cdpHost}:${options.cdpPort}, and could not launch a managed browser`,
+    `没有可调试的浏览器，也没能启动受管浏览器。安装 Chrome、Edge 或 Brave，或者用 --remote-debugging-port=${options.cdpPort} 启动你的浏览器。`,
+    "ma-browser cdp list",
   );
 }
 
@@ -493,7 +493,7 @@ async function bringUpCdpLoop(
       console.error(`[Daemon] CDP connected, monitoring ${cdp.tabManager.tabCount} tab(s)`);
       return;
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const msg = error instanceof HintedError ? `${error.message}（${error.hint}）` : error instanceof Error ? error.message : String(error);
       runtimeStatus.needsBrowserConsent = false;
       // Capped exponential backoff: 1s, 2s, 4s … max 15s.
       const delayMs = Math.min(15000, 1000 * 2 ** Math.min(attempt - 1, 4));

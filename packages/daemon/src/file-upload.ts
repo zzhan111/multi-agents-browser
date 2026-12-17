@@ -5,6 +5,7 @@
 
 import { statSync } from "node:fs";
 import path from "node:path";
+import { HintedError } from "./browser-pool.js";
 
 const MIME_BY_EXT: Record<string, string> = {
   pdf: "application/pdf", txt: "text/plain", csv: "text/csv", md: "text/markdown",
@@ -81,10 +82,17 @@ export function validateUploadFiles(
 ): string[] {
   const platform = options.platform ?? process.platform;
   const stat = options.stat ?? ((p: string) => statSync(p));
-  if (!files || files.length === 0) throw new Error("Missing files parameter: pass at least one local file path");
+  if (!files || files.length === 0) {
+    throw new HintedError("bad_request", "Missing files parameter", "至少要给一个本机文件的绝对路径。", "ma-browser --help");
+  }
   if (input.disabled) throw new Error("File input is disabled");
   if (files.length > 1 && !input.multiple) {
-    throw new Error(`File input does not accept multiple files (got ${files.length}); add the multiple attribute or upload one file`);
+    throw new HintedError(
+      "upload_rejected",
+      `File input does not accept multiple files (got ${files.length})`,
+      "这个文件输入框一次只收一个文件。分开上传，一次传一个文件。",
+      "",
+    );
   }
   return files.map((file) => {
     if (!isAbsoluteUploadPath(file, platform)) {
@@ -98,7 +106,12 @@ export function validateUploadFiles(
     }
     if (!isFile) throw new Error(`Not a regular file: ${file}`);
     if (!options.force && !acceptMatches(input.accept, file)) {
-      throw new Error(`File ${file} does not match the input's accept="${input.accept}" (use --force to upload anyway)`);
+      throw new HintedError(
+        "upload_rejected",
+        `File ${file} does not match the input's accept="${input.accept}"`,
+        "文件类型不符合输入框的 accept 限制。先确认文件没选错；确实要传时，在命令后面加 --force。",
+        "",
+      );
     }
     return pathFor(platform).normalize(file);
   });

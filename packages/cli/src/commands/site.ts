@@ -46,6 +46,7 @@ import {
   type TabInfo,
   errorInfoOf,
   explainError,
+  hintedError,
 } from "@ma-browser/shared";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -204,8 +205,10 @@ function siteUpdate(options: SiteOptions = {}): void {
   if (!options.json) console.log(`更新社区 site adapter 库: ${COMMUNITY_REPO}`);
   const result = updateCommunityAdapters();
   if ("error" in result) {
-    if (options.json) exitJsonError(result.error, { action: result.action, updateMode: result.updateMode });
-    console.error(result.error);
+    const hint = "没能更新社区 adapter 库，可以运行下面的命令手动安装。";
+    if (options.json) exitJsonError(result.error, { hint, action: result.action, code: "site_update_failed", updateMode: result.updateMode });
+    console.error(`[error] ${result.error}`);
+    console.error(`  提示：${hint}`);
     console.error(`  下一步：${result.action}`);
     process.exit(1);
   }
@@ -226,7 +229,12 @@ async function refreshDaemonCatalog(): Promise<void> {
   } catch {
     const local = !isWsl() && ["127.0.0.1", "localhost", "::1"].includes(daemon.host);
     if (local && !isProcessAlive(daemon.pid)) return;
-    throw new Error("Package may have been written, but the daemon catalog could not be refreshed; check daemon status and run site heal");
+    throw hintedError(
+      "catalog_refresh_failed",
+      "The package may have been written, but the daemon's adapter catalog could not be refreshed",
+      "包可能已经写好了，但 daemon 的 adapter 列表没刷新。先查看 daemon 状态，再运行 site heal。",
+      "ma-browser status",
+    );
   }
 }
 
@@ -270,10 +278,13 @@ async function siteGenerate(name: string, url: string, options: SiteOptions): Pr
     result = await withProbeFetcher(options, (fetcher) => generateNewsPackage({ name, base: url, sitesDir: LOCAL_SITES_DIR, fetcher }));
     if (result.ok) await refreshDaemonCatalog();
   } catch (e) {
+    const info = errorInfoOf(e);
     if (options.json) {
-      console.log(JSON.stringify({ success: false, ...errorInfoOf(e) }, null, 2));
+      console.log(JSON.stringify({ success: false, ...info }, null, 2));
     } else {
-      console.error(`[error] site generate: ${e instanceof Error ? e.message : e}`);
+      console.error(`[error] site generate: ${info.error}`);
+      console.error(`  提示：${info.hint}`);
+      if (info.action) console.error(`  下一步：${info.action}`);
     }
     process.exitCode = 1;
     return;
@@ -329,14 +340,20 @@ async function siteHeal(name: string | undefined, options: SiteOptions): Promise
     const reason = e instanceof Error ? e.message : String(e);
     for (const n of names.slice(results.length)) results.push({ name: n, status: "broken" as const, reason });
   }
-  let refreshError: string | undefined;
+  let refreshError: ReturnType<typeof errorInfoOf> | undefined;
   if (results.some((r) => r.status !== "broken")) {
     try { await refreshDaemonCatalog(); }
-    catch (e) { refreshError = e instanceof Error ? e.message : String(e); }
+    catch (e) { refreshError = errorInfoOf(e); }
   }
-  const failed = Boolean(refreshError) || results.some((r) => r.status === "broken");
+  const broken = results.filter((r) => r.status === "broken");
+  const failure = refreshError ?? (broken.length ? {
+    error: `${broken.length} of ${results.length} generated packages are broken: ${broken.map((r) => r.name).join(", ")}`,
+    hint: "有生成的包检查失败，原因见 results 里每一项的 reason。站点改版太大时，删掉这个包后重新 site generate。",
+    action: "ma-browser site generate <name> <url>",
+    code: "heal_failed",
+  } : undefined);
   if (options.json) {
-    console.log(JSON.stringify({ success: !failed, results, ...(refreshError ? { error: refreshError } : {}) }, null, 2));
+    console.log(JSON.stringify({ success: !failure, ...failure, results }, null, 2));
   } else if (results.length === 0) {
     console.log("没有生成的包。先运行: ma-browser site generate <name> <url>");
   } else {
@@ -346,8 +363,12 @@ async function siteHeal(name: string | undefined, options: SiteOptions): Promise
       else console.error(`${r.name}: broken — ${r.reason}`);
     }
   }
-  if (refreshError && !options.json) console.error(`[error] site heal: ${refreshError}`);
-  if (failed) process.exitCode = 1;
+  if (refreshError && !options.json) {
+    console.error(`[error] site heal: ${refreshError.error}`);
+    console.error(`  提示：${refreshError.hint}`);
+    if (refreshError.action) console.error(`  下一步：${refreshError.action}`);
+  }
+  if (failure) process.exitCode = 1;
 }
 
 function siteInfo(name: string, options: SiteOptions): void {

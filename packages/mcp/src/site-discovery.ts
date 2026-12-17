@@ -8,7 +8,7 @@
  * Dependencies are injected so the fallback rules are unit-testable.
  */
 
-import { hintedError, isAdapterCatalogResult, queryAdapterCatalog } from "@ma-browser/shared";
+import { daemonStartRecovery, hintedError, isAdapterCatalogResult, queryAdapterCatalog } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, DaemonInfo } from "@ma-browser/shared";
 
 /** Loopback daemons share this machine's adapter directories, so the local CLI may answer for them. */
@@ -17,8 +17,15 @@ export function isLoopbackHost(host: string): boolean {
   return h === "127.0.0.1" || h === "localhost" || h === "::1" || h === "[::1]";
 }
 
-export const STALE_DAEMON_HINT =
-  "The daemon answered without install status — it predates this MCP server. Restart the daemon (ma-browser daemon stop, then retry) so both run the same version.";
+/** The daemon's /api/sites answer has no install status: it is older than this MCP server. */
+export function staleDaemonError(): Error {
+  return hintedError(
+    "version_mismatch",
+    "The daemon answered /api/sites without install status; it predates this MCP server",
+    "daemon 比这个 MCP 旧，两边版本不一致。停掉 daemon 再重试，让它以新版本重新启动。",
+    "ma-browser daemon stop",
+  );
+}
 
 export interface SiteDiscoveryDeps {
   info: DaemonInfo | null;
@@ -49,7 +56,7 @@ export async function discoverSiteCatalog(query: CatalogQuery, deps: SiteDiscove
     if (res) {
       if (!res.ok) throw new Error(`Daemon returned HTTP ${res.status} for /api/sites; adapter install status is unknown.`);
       const data: unknown = await res.json();
-      if (!isAdapterCatalogResult(data)) throw new Error(STALE_DAEMON_HINT);
+      if (!isAdapterCatalogResult(data)) throw staleDaemonError();
       return data;
     }
     if (deps.connectOnly || !isLoopbackHost(info.host)) {
@@ -61,20 +68,19 @@ export async function discoverSiteCatalog(query: CatalogQuery, deps: SiteDiscove
       );
     }
   } else if (deps.connectOnly) {
-    throw hintedError(
-      "daemon_unreachable",
-      "No daemon found (connect-only mode); adapter install status is unknown",
-      process.platform === "win32"
-        ? "这个 MCP 只连接、不自己启动 daemon。在托盘里启动 daemon 后再重试。"
-        : "这个 MCP 只连接、不自己启动 daemon。启动 daemon（systemctl --user start ma-browser-daemon）后再重试。",
-      process.platform === "win32" ? "" : "systemctl --user start ma-browser-daemon",
-    );
+    const start = daemonStartRecovery(true);
+    throw hintedError("daemon_unreachable", "No daemon found (connect-only mode); adapter install status is unknown", start.hint, start.action);
   } else if (deps.hostOverride && !isLoopbackHost(deps.hostOverride)) {
     throw new Error(`No daemon info for BB_DAEMON_HOST=${deps.hostOverride}; its adapter catalog lives on that host, so it was not read locally.`);
   }
   const full = await deps.localCatalog();
   if (!isAdapterCatalogResult(full)) {
-    throw new Error("The ma-browser CLI returned an adapter list without install status; update it to match this MCP server.");
+    throw hintedError(
+      "version_mismatch",
+      "The ma-browser CLI returned an adapter list without install status; it predates this MCP server",
+      "本机的 ma-browser CLI 比这个 MCP 旧，两边版本不一致。更新 ma-browser，让 CLI 和 MCP 是同一个版本。",
+      "ma-browser --version",
+    );
   }
   // The CLI lists everything; filter here so query/domain behave exactly like the daemon.
   return queryAdapterCatalog(

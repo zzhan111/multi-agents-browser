@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { browserDownRecovery, errorResponse, explainError, withErrorInfo } from "../errors.js";
-import { hintProblem } from "../errors.js";
+import { errorInfoProblems, hintProblem } from "../errors.js";
 
 test("a bare daemon error gets hint, action and code; given fields win", () => {
   const disconnected = withErrorInfo({ id: "1", success: false, error: "Chrome not connected (CDP at 127.0.0.1:9222): CDP WebSocket closed unexpectedly" });
@@ -47,4 +47,33 @@ test("every shared error hint is plain Chinese, said once", () => {
     browserDownRecovery("win32").hint,
   ];
   for (const hint of hints) assert.equal(hintProblem(hint), null, hint);
+});
+
+test("the error checker catches advice in any case and imperative clauses, not technical causes", () => {
+  const advice = [
+    "try: ma-browser tab list", "run: ma-browser status",
+    "The daemon answered without install status — it predates this MCP server. Restart the daemon (ma-browser daemon stop, then retry)",
+    "Nothing is listening on 127.0.0.1:9. Start Chrome with --remote-debugging-port=9",
+    "Browser b1 can't be detached; stop the daemon instead",
+    "File a.pdf does not match accept=\"image/*\" (use --force to upload anyway)",
+    "Tab a1 has no persistent binding — claim it with an intent first",
+    "Invalid name: use letters, numbers, _ or -",
+  ];
+  for (const error of advice) assert.notDeepEqual(errorInfoProblems({ error }), [], error);
+  const causes = [
+    "site run: missing argument: name", "Missing argument: target", "Upload failed: file not found /tmp/a", "Set-Cookie header missing",
+    "Use of eval is not allowed in read-only scope", "Attach to b1 was cancelled", "Command timed out after 3000ms",
+  ];
+  for (const error of causes) assert.deepEqual(errorInfoProblems({ error }), [], error);
+});
+
+test("the hint checker sees prose inside backticks and after a command; action is one command line", () => {
+  assert.match(hintProblem("用 `please restart the browser now` 试试。") ?? "", /English prose/);
+  assert.equal(hintProblem("运行 `ma-browser tab list` 看看，或者看 `BB_SESSION_SCOPE`。"), null);
+  assert.match(hintProblem("运行 ma-browser status and then restart the browser 再试。") ?? "", /English prose/);
+  assert.match(hintProblem("先 snapshot 一下，先 snapshot 一下。") ?? "", /repeats/);
+  assert.deepEqual(errorInfoProblems({ action: "systemctl --user restart ma-browser-daemon" }), []);
+  assert.deepEqual(errorInfoProblems({ action: "browser_snapshot" }), []);
+  assert.notDeepEqual(errorInfoProblems({ action: "ma-browser status\nma-browser tab list" }), []);
+  assert.notDeepEqual(errorInfoProblems({ action: "restart the daemon" }), []);
 });

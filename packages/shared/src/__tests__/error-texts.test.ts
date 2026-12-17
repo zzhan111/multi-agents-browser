@@ -1,15 +1,19 @@
 /**
  * Batch 3 item 16, without naming call sites: parse every source file and
- * check each literal that becomes an error, hint or action against
- * errorInfoProblems. A literal reaches the caller when it is
- *   - an argument of errorResponse / HintedError / hintedError / usageError / exitJsonError / fail / new Error
- *   - the value of an `error`, `hint` or `action` property in an object literal
- * Template substitutions and other expressions are unknown text; ?: and ??/||
- * branches are checked one at a time, `+` joins its parts.
+ * check each text that becomes an error, hint or action against
+ * errorInfoProblems. A text reaches the caller when it is
+ *   - an argument of errorResponse / HintedError / hintedError / usageError / exitUsage /
+ *     exitJsonError / fail / new Error (or any *Error class)
+ *   - the value of an `error`, `hint` or `action` property in an object literal,
+ *     including `{ error }` shorthand and quoted keys
+ * Texts are followed through constants, variables, function return values
+ * (across packages), template interpolations, ?: and ??/|| branches, `+`,
+ * `+=` and `[...].join(sep)`. Anything else is unknown text (a hole).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -27,64 +31,180 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** Every way `node` can evaluate to text built from literals; `hole` stands for the unknown parts. */
-function texts(node: ts.Expression, hole: string): string[] {
-  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node)) return texts(node.expression, hole);
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
-  if (ts.isTemplateExpression(node)) return [node.head.text + node.templateSpans.map((s) => hole + s.literal.text).join("")];
-  if (ts.isConditionalExpression(node)) return [...texts(node.whenTrue, hole), ...texts(node.whenFalse, hole)];
-  if (ts.isArrayLiteralExpression(node)) {
-    const lines = node.elements.flatMap((e) => (ts.isExpression(e) ? texts(e, hole) : []));
-    return lines.length ? [lines.join("\n")] : [];
-  }
-  if (ts.isBinaryExpression(node)) {
-    const op = node.operatorToken.kind;
-    if (op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.BarBarToken) return [...texts(node.left, hole), ...texts(node.right, hole)];
-    if (op === ts.SyntaxKind.PlusToken) {
-      const left = texts(node.left, hole);
-      const right = texts(node.right, hole);
-      if (!left.length && !right.length) return [];
-      return (left.length ? left : [hole]).flatMap((l) => (right.length ? right : [hole]).map((r) => l + r));
-    }
-  }
-  return [];
-}
-
 interface Found { where: string; role: Role; text: string }
 
-function scan(file: string): Found[] {
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+/** Scan the given files as one program, so names resolve to their declarations, also across packages. */
+export function scanSources(files: string[]): Found[] {
+  const program = ts.createProgram(files, {
+    target: ts.ScriptTarget.ES2022,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    noEmit: true,
+    skipLibCheck: true,
+    baseUrl: packagesDir,
+    paths: { "@ma-browser/shared": ["shared/src/index.ts"] },
+  });
+  const checker = program.getTypeChecker();
   const found: Found[] = [];
-  const add = (node: ts.Expression | undefined, role: Role) => {
-    if (!node) return;
-    const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-    // Unknown parts: a neutral word in an error, a non-letter in a hint.
-    for (const text of texts(node, role === "error" ? "X" : "〓")) found.push({ where: `${relative(packagesDir, file)}:${line}`, role, text });
+  const MAX = 64;
+
+  const declarationOf = (node: ts.Node): ts.Declaration | undefined => {
+    let symbol = ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+      ? checker.getShorthandAssignmentValueSymbol(node.parent)
+      : checker.getSymbolAtLocation(node);
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+    return symbol?.valueDeclaration ?? symbol?.declarations?.[0];
   };
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-      const callee = node.expression.getText(source);
-      const a = node.arguments ?? ts.factory.createNodeArray<ts.Expression>();
-      if (callee === "errorResponse") { add(a[2], "error"); add(a[3], "hint"); add(a[4], "action"); }
-      else if (callee === "HintedError" || callee === "hintedError") { add(a[1], "error"); add(a[2], "hint"); add(a[3], "action"); }
-      else if (callee === "usageError") { add(a[0], "error"); add(a[1], "hint"); }
-      else if (callee === "exitJsonError" || callee === "Error") add(a[0], "error");
-      else if (callee === "fail") add(a[1], "error");
-    }
-    if (ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.parent)) {
-      const name = node.name.getText(source);
-      if (name === "error" || name === "hint" || name === "action") add(node.initializer, name);
-    }
-    ts.forEachChild(node, visit);
+
+  /** The expressions a function body returns (not those of nested functions). */
+  const returnsOf = (fn: ts.SignatureDeclaration): ts.Expression[] => {
+    const body = (fn as ts.FunctionLikeDeclaration).body;
+    if (!body) return [];
+    if (!ts.isBlock(body)) return [body];
+    const out: ts.Expression[] = [];
+    const visit = (n: ts.Node) => {
+      if (ts.isFunctionLike(n)) return;
+      if (ts.isReturnStatement(n) && n.expression) out.push(n.expression);
+      ts.forEachChild(n, visit);
+    };
+    ts.forEachChild(body, visit);
+    return out;
   };
-  visit(source);
+
+  /** `x += "..."` appended to a variable after its declaration. */
+  const appendsTo = (decl: ts.VariableDeclaration): ts.Expression[] => {
+    const scope = decl.getSourceFile();
+    const out: ts.Expression[] = [];
+    const visit = (n: ts.Node) => {
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken && ts.isIdentifier(n.left) && declarationOf(n.left) === decl) out.push(n.right);
+      ts.forEachChild(n, visit);
+    };
+    visit(scope);
+    return out;
+  };
+
+  /** Every way `node` can evaluate to text; `hole` stands for unknown parts, [] for "not text". */
+  const texts = (node: ts.Expression, hole: string, seen: Set<ts.Node> = new Set()): string[] => {
+    if (seen.has(node) || seen.size > 40) return [];
+    seen = new Set(seen).add(node);
+    const t = (n: ts.Expression) => texts(n, hole, seen);
+    const orHole = (n: ts.Expression) => { const r = t(n); return r.length ? r : [hole]; };
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isNonNullExpression(node) || ts.isAwaitExpression(node)) return t(node.expression);
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
+    if (ts.isTemplateExpression(node)) {
+      let out = [node.head.text];
+      for (const span of node.templateSpans) {
+        const parts = orHole(span.expression);
+        out = out.flatMap((o) => parts.map((p) => o + p + span.literal.text)).slice(0, MAX);
+      }
+      return out;
+    }
+    if (ts.isConditionalExpression(node)) return [...t(node.whenTrue), ...t(node.whenFalse)];
+    if (ts.isArrayLiteralExpression(node)) {
+      const lines = node.elements.flatMap((e) => (ts.isExpression(e) && !ts.isSpreadElement(e) ? orHole(e)[0] : []));
+      return lines.length ? [lines.join("\n")] : [];
+    }
+    if (ts.isBinaryExpression(node)) {
+      const op = node.operatorToken.kind;
+      if (op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.BarBarToken) return [...t(node.left), ...t(node.right)];
+      if (op === ts.SyntaxKind.PlusToken) {
+        const left = t(node.left);
+        const right = t(node.right);
+        if (!left.length && !right.length) return [];
+        return (left.length ? left : [hole]).flatMap((l) => (right.length ? right : [hole]).map((r) => l + r)).slice(0, MAX);
+      }
+      return [];
+    }
+    if (ts.isCallExpression(node)) {
+      // [...].join(sep)
+      if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "join" && ts.isArrayLiteralExpression(node.expression.expression)) {
+        const sep = node.arguments[0] ? t(node.arguments[0])[0] ?? hole : ",";
+        const parts = node.expression.expression.elements.map((e) => (ts.isExpression(e) ? orHole(e)[0] : hole));
+        return [parts.join(sep)];
+      }
+      const decl = declarationOf(node.expression);
+      if (decl && ts.isFunctionLike(decl) && !decl.getSourceFile().isDeclarationFile) return returnsOf(decl).flatMap(t).slice(0, MAX);
+      return [];
+    }
+    if (ts.isIdentifier(node)) {
+      const decl = declarationOf(node);
+      if (decl && ts.isVariableDeclaration(decl) && decl.initializer && !decl.getSourceFile().isDeclarationFile) {
+        const base = t(decl.initializer);
+        const extra = appendsTo(decl).flatMap(orHole);
+        return extra.length ? base.flatMap((b) => [b, b + extra.join("")]) : base;
+      }
+      return [];
+    }
+    return [];
+  };
+
+  for (const source of program.getSourceFiles()) {
+    if (source.isDeclarationFile || !files.includes(source.fileName)) continue;
+    const add = (node: ts.Expression | undefined, role: Role) => {
+      if (!node) return;
+      const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+      // Unknown parts: a neutral word in an error, a non-letter in a hint.
+      for (const text of texts(node, role === "error" ? "X" : "〓")) found.push({ where: `${relative(packagesDir, source.fileName)}:${line}`, role, text });
+    };
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+        const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : node.expression.getText(source);
+        const a = node.arguments ?? ts.factory.createNodeArray<ts.Expression>();
+        if (callee === "errorResponse") { add(a[2], "error"); add(a[3], "hint"); add(a[4], "action"); }
+        else if (callee === "HintedError" || callee === "hintedError") { add(a[1], "error"); add(a[2], "hint"); add(a[3], "action"); }
+        else if (callee === "usageError") { add(a[0], "error"); add(a[1], "hint"); }
+        else if (callee === "exitUsage") { add(a[1], "error"); add(a[2], "hint"); add(a[3], "action"); }
+        else if (callee === "exitJsonError" || /^(?:[A-Z]\w*)?Error$/.test(callee) && callee !== "HintedError") add(a[0], "error");
+        else if (callee === "fail") add(a[1], "error");
+      }
+      if (ts.isObjectLiteralExpression(node.parent ?? node) && (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node))) {
+        const name = node.name.getText(source).replace(/^["']|["']$/g, "");
+        // `action` is also the protocol's command name ({ action: "click" }): only an error object's action is a fix command.
+        const siblings = (node.parent as ts.ObjectLiteralExpression).properties.map((p) => p.name?.getText(source).replace(/^["']|["']$/g, ""));
+        const isErrorObject = siblings.includes("error") || siblings.includes("hint");
+        if (name === "error" || name === "hint" || (name === "action" && isErrorObject)) add(ts.isPropertyAssignment(node) ? node.initializer : node.name, name);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
   return found;
 }
 
+const files = ["cli", "daemon", "mcp", "shared"].flatMap((p) => sourceFiles(join(packagesDir, p, "src")));
+const found = scanSources(files);
+
 test("every error, hint and action written in the source follows the wording rule", () => {
-  const files = ["cli", "daemon", "mcp", "shared"].flatMap((p) => sourceFiles(join(packagesDir, p, "src")));
-  const found = files.flatMap(scan);
   assert.ok(found.filter((f) => f.role === "hint").length > 40, `the scan sees the hints (${found.length} texts)`);
   const problems = found.flatMap((f) => errorInfoProblems({ [f.role]: f.text }).map((p) => `${f.where} ${p}`));
   assert.deepEqual(problems, []);
+});
+
+test("the scan follows constants, return values, shorthand properties, interpolations and joins", () => {
+  // Each leak below is reachable only through one of those paths, as STALE_DAEMON_HINT
+  // (a const) and explainCdpFailure (a return value in another file) were in review round 3.
+  const dir = mkdtempSync(join(tmpdir(), "error-texts-"));
+  try {
+    writeFileSync(join(dir, "lib.ts"), `export function why(port: number) { if (port) return "Nothing on " + port + "; start Chrome with a port"; return "x"; }\n`);
+    writeFileSync(join(dir, "use.ts"), [
+      `import { why } from "./lib.js";`,
+      `const STALE = "Daemon is old. Restart the daemon so both match";`,
+      `const tail = "stop the daemon instead";`,
+      `export function a() { throw new Error(STALE); }`,
+      `export function b() { throw new Error(why(1)); }`,
+      `export function c() { const error = "Cannot detach; " + tail; const hint = "默认浏览器不能断开。"; return { error, hint }; }`,
+      `export function d(n: number) { return { "error": \`Bad input \${n}; \${tail}\`, hint: "x" }; }`,
+      `export function e() { throw new TypeError(["Upload failed", "use --force to upload"].join("; ")); }`,
+      `export function f() { let m = "Tab has no binding"; m += " — claim it first"; throw new Error(m); }`,
+      `export function g() { return { error: "Tab gone", hint: "标签没了。", action: "restart the browser" }; }`,
+      `export function h() { return { action: "click" }; }`,
+    ].join("\n"));
+    const leaks = scanSources([join(dir, "lib.ts"), join(dir, "use.ts")])
+      .filter((f) => errorInfoProblems({ [f.role]: f.text }).length)
+      .map((f) => `${f.where.replace(/^.*\//, "")} ${f.text}`);
+    for (const line of [4, 5, 6, 7, 8, 9, 10]) assert.ok(leaks.some((l) => l.startsWith(`use.ts:${line} `)), `line ${line} is caught:\n${leaks.join("\n")}`);
+    assert.ok(!leaks.some((l) => l.startsWith("use.ts:11 ")), "a protocol request's action is not a fix command");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

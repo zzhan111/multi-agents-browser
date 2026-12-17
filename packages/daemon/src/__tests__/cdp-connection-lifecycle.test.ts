@@ -52,7 +52,9 @@ async function fake() {
 
 test("deadline covers discovery and initialization, then retries cleanly", async () => {
   const server = await fake();
-  const cdp = new CdpConnection("127.0.0.1", server.port, new TabStateManager(), 100);
+  // One deadline for the hangs and the clean retry: long enough that a loaded CI
+  // machine still connects to the local fake in time (100ms did not, under pnpm test).
+  const cdp = new CdpConnection("127.0.0.1", server.port, new TabStateManager(), 1000);
   try {
     server.setMode("http-hang");
     await assert.rejects(cdp.connect(), /timed out/);
@@ -92,7 +94,8 @@ test("deadline terminates a stalled WebSocket handshake", async () => {
 
 test("disconnect cancels initialization and stale socket close cannot break retry", async () => {
   const server = await fake();
-  const cdp = new CdpConnection("127.0.0.1", server.port, new TabStateManager(), 500);
+  // The deadline never fires here (disconnect ends the first attempt); it only bounds the retry.
+  const cdp = new CdpConnection("127.0.0.1", server.port, new TabStateManager(), 5000);
   try {
     server.setMode("init-hang");
     const first = cdp.connect();

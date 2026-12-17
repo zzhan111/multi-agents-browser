@@ -51,6 +51,7 @@ export {
   errorInfoOf,
   errorInfoProblems,
   errorResponse,
+  daemonStartRecovery,
   explainError,
   hintProblem,
   hintedError,

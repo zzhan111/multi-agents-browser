@@ -601,7 +601,10 @@ export class BrowserPool {
   private async connectExtra(id: string, addr: CdpAddress, pending: Attaching): Promise<AttachmentResult> {
     const { signal } = pending.controller;
     const ep = await inspectCdp(addr.host, addr.port);
-    if (!ep) throw new Error(await explainCdpFailure(addr.host, addr.port));
+    if (!ep) {
+      const why = await explainCdpFailure(addr.host, addr.port);
+      throw new HintedError("cdp_unreachable", why.error, why.hint, why.action);
+    }
     if (signal.aborted) throw new Error(`Attach to ${id} was cancelled`);
 
     const conn = new CdpConnection(ep.host, ep.port, this.tabManager);
@@ -630,7 +633,12 @@ export class BrowserPool {
   detach(ref: string): string {
     const conn = this.find(ref);
     if (conn === this.main) {
-      throw new Error(`Browser ${conn.browserId} is the daemon's default browser and can't be detached; stop the daemon instead`);
+      throw new HintedError(
+        "default_browser",
+        `Browser ${conn.browserId} is the daemon's default browser and can't be detached`,
+        "默认浏览器不能单独断开。要断开它，就停掉 daemon。",
+        "ma-browser daemon stop",
+      );
     }
     const id = conn?.browserId ?? this.offlineIdFor(ref);
     if (!id) throw new Error(`Browser not attached: ${ref}`);
@@ -663,7 +671,12 @@ export class BrowserPool {
     const conn = this.find(ref);
     if (!conn) return this.detach(ref); // offline saved browser: nothing to restore
     if (conn === this.main) {
-      throw new Error(`Browser ${conn.browserId} is the daemon's default browser and can't be detached; stop the daemon instead`);
+      throw new HintedError(
+        "default_browser",
+        `Browser ${conn.browserId} is the daemon's default browser and can't be detached`,
+        "默认浏览器不能单独断开。要断开它，就停掉 daemon。",
+        "ma-browser daemon stop",
+      );
     }
     await this.restoreExternalConnectionIfHidden(conn);
     return this.detach(ref);
