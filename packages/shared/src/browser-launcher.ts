@@ -479,6 +479,9 @@ export async function launchIsolatedBrowser(options: { headed?: boolean } = {}):
   if (!executable) throw new Error("No Chrome/Chromium found. Install Chrome, Chromium, Edge or Brave");
   const headed = options.headed === true;
   const dir = await mkdtemp(path.join(os.tmpdir(), ISOLATED_DIR_PREFIX));
+  // Claim the directory before anything else, so a concurrent sweep never takes it for an orphan.
+  const owner = { daemonPid: process.pid, home: currentManagedBrowserDir() };
+  await writeFile(path.join(dir, ISOLATED_OWNER_FILE), JSON.stringify(owner), { mode: 0o600 });
   const args = [
     ...(headed ? [] : ["--headless=new"]),
     "--remote-debugging-port=0",
@@ -499,7 +502,7 @@ export async function launchIsolatedBrowser(options: { headed?: boolean } = {}):
     spawned = spawnAnnouncingBrowser(executable, args, { windowsHide: !headed });
     const pid = spawned.child.pid;
     if (pid === undefined) throw new Error(`Could not start ${executable}`);
-    await writeFile(path.join(dir, ISOLATED_OWNER_FILE), JSON.stringify({ pid, daemonPid: process.pid }), { mode: 0o600 });
+    await writeFile(path.join(dir, ISOLATED_OWNER_FILE), JSON.stringify({ ...owner, pid }), { mode: 0o600 });
     const verified = await spawned.verified(0, 25_000);
     if (!verified) throw new Error(`${executable} did not open a debugging port within 25s`);
     return { host: verified.host, port: verified.port, pid, dir, headed, child: spawned.child };
@@ -546,10 +549,12 @@ function runsOnDir(pid: number, dir: string): boolean {
 }
 
 /**
- * Remove isolated instances left behind by a daemon that died without
- * stopping them: kill the browser if it still runs on its temp profile, then
- * delete the directory. Instances owned by a live daemon are left alone.
- * Returns the directories removed.
+ * Remove isolated instances left behind by a daemon of this BB_BROWSER_HOME
+ * that died without stopping them: kill the browser if it still runs on its
+ * temp profile, then delete the directory. A directory is only touched when
+ * its owner file names this home and a daemon that is no longer alive; other
+ * homes (parallel test runs, reviewers) and unclaimed directories are left
+ * alone. Returns the directories removed.
  */
 export function sweepIsolatedBrowsers(): string[] {
   const removed: string[] = [];
@@ -557,9 +562,10 @@ export function sweepIsolatedBrowsers(): string[] {
   try { entries = readdirSync(os.tmpdir()).filter((e) => e.startsWith(ISOLATED_DIR_PREFIX)); } catch { return removed; }
   for (const entry of entries) {
     const dir = path.join(os.tmpdir(), entry);
-    let owner: { pid?: number; daemonPid?: number } = {};
-    try { owner = JSON.parse(readFileSync(path.join(dir, ISOLATED_OWNER_FILE), "utf8")); } catch {}
-    if (owner.daemonPid && owner.daemonPid !== process.pid && isProcessAlive(owner.daemonPid)) continue;
+    let owner: { pid?: number; daemonPid?: number; home?: string } = {};
+    try { owner = JSON.parse(readFileSync(path.join(dir, ISOLATED_OWNER_FILE), "utf8")); } catch { continue; }
+    if (owner.home !== currentManagedBrowserDir() || !owner.daemonPid) continue;
+    if (owner.daemonPid === process.pid || isProcessAlive(owner.daemonPid)) continue;
     if (owner.pid && isProcessAlive(owner.pid)) {
       if (!runsOnDir(owner.pid, dir)) continue; // cannot prove it is ours: leave it
       killTree(owner.pid, "SIGKILL");

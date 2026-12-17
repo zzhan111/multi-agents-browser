@@ -25,6 +25,7 @@ const h = await startHarness();
 const { cli, origin, check } = h;
 const me = { BB_SESSION_ID: "tiers" };
 
+// Other runs may share this tmpdir: only ever look at our own instances' directories.
 const grayDirs = () => readdirSync(tmpdir()).filter((e) => e.startsWith("ma-browser-gray-"));
 // Chromium may rewrite its process title into one space-joined string.
 const cmdlineOf = (pid) => readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean).flatMap((a) => a.split(" "));
@@ -75,7 +76,6 @@ const clientsOf = (cls) => JSON.parse(hypr("clients", "-j")).filter((c) => c.cla
 // The fixture page sets a cookie, so a profile that shares state would show it.
 await h.run(async () => {
   await check("gray: isolated start is headless, temp profile, random loopback port, no cookies", async () => {
-    const before = grayDirs();
     await cli(me, ["open", `${origin}/set-cookie`]);
     await cli(me, ["eval", "document.cookie = 'tier=orange; path=/; max-age=3600'"]);
     assert.ok((await allCookies(h.cdpPort)).some((c) => c.name === "tier"), "control: the main browser holds the cookie");
@@ -86,7 +86,7 @@ await h.run(async () => {
     assert.notEqual(port, 19825);
     assert.notEqual(port, h.cdpPort);
     assert.ok(a.data.isolated.dir.includes("ma-browser-gray-") && existsSync(a.data.isolated.dir));
-    assert.equal(grayDirs().length, before.length + 1);
+    assert.ok(grayDirs().includes(a.data.isolated.dir.split("/").pop()));
     loopbackOnly(port);
     const isoPid = JSON.parse(readFileSync(join(a.data.isolated.dir, "owner.json"), "utf8")).pid;
     assert.ok(cmdlineOf(isoPid).includes("--headless=new"), "headless by default");
@@ -102,7 +102,7 @@ await h.run(async () => {
     await cli(me, ["isolated", "stop", a.data.browser]);
     await sleep(300);
     assert.ok(!existsSync(a.data.isolated.dir), "temp profile removed");
-    assert.deepEqual(grayDirs().sort(), before.sort());
+    assert.ok(!grayDirs().includes(a.data.isolated.dir.split("/").pop()));
     assert.deepEqual(listeners(port), [], "port closed");
     const st = await h.status();
     assert.ok(!st.browsers.some((b) => b.id === a.data.browser), "no longer listed");

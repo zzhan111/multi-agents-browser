@@ -40,3 +40,40 @@ test("MA_BROWSER_NO_LAUNCH=1 makes launchManagedBrowser a no-op", async (t) => {
     }
   });
 });
+
+test("sweepIsolatedBrowsers removes only dead leftovers of its own home, never another run's directories", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { join } = await import("node:path");
+  const os = await import("node:os");
+  const { sweepIsolatedBrowsers } = await import("../browser-launcher.js");
+
+  const root = mkdtempSync(join(os.tmpdir(), "ma-sweep-test-"));
+  const saved = { TMPDIR: process.env.TMPDIR, BB_BROWSER_HOME: process.env.BB_BROWSER_HOME };
+  process.env.TMPDIR = join(root, "tmp");
+  process.env.BB_BROWSER_HOME = join(root, "home-a");
+  mkdirSync(process.env.TMPDIR);
+  // A PID that certainly belongs to no running process any more.
+  const deadPid = spawnSync(process.execPath, ["-e", "0"]).pid!;
+  const ownHome = join(root, "home-a", "browser");
+  const make = (name: string, owner?: object) => {
+    const dir = join(process.env.TMPDIR!, name);
+    mkdirSync(join(dir, "profile"), { recursive: true });
+    if (owner) writeFileSync(join(dir, "owner.json"), JSON.stringify(owner));
+    return dir;
+  };
+  try {
+    const mineDead = make("ma-browser-gray-mine", { daemonPid: deadPid, home: ownHome });
+    const otherHome = make("ma-browser-gray-other", { daemonPid: deadPid, home: join(root, "home-b", "browser") });
+    const liveDaemon = make("ma-browser-gray-live", { daemonPid: process.ppid, home: ownHome });
+    const unclaimed = make("ma-browser-gray-launching");
+    const harness = make("ma-e2e-s-someone", { daemonPid: deadPid, home: ownHome });
+
+    assert.deepEqual(sweepIsolatedBrowsers(), [mineDead]);
+    assert.equal(existsSync(mineDead), false);
+    for (const dir of [otherHome, liveDaemon, unclaimed, harness]) assert.equal(existsSync(dir), true, dir);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
