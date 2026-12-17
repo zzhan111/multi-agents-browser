@@ -15,13 +15,14 @@
  * managed profile and persist across runs.
  */
 
-import { execSync, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { execSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { chmodSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
+import os from "node:os";
 import path from "node:path";
-import { DAEMON_DIR } from "./daemon-client.js";
+import { DAEMON_DIR, isProcessAlive } from "./daemon-client.js";
 import {
   readPersistedBrowserMode,
   resolveInitialBrowserMode,
@@ -47,6 +48,25 @@ export const MANAGED_PID_FILE = path.join(MANAGED_BROWSER_DIR, "browser-pid");
  * theirs. Logins made here persist across runs.
  */
 export const MANAGED_USER_DATA_DIR = path.join(MANAGED_BROWSER_DIR, "profile");
+
+/**
+ * Window classes (Linux) that name the browser tier, so the compositor can
+ * draw each one's border: orange is ma's dedicated login browser (this managed
+ * profile), gray a disposable isolated instance.
+ */
+export const ORANGE_WINDOW_CLASS = "ma-browser-orange";
+export const GRAY_WINDOW_CLASS = "ma-browser-gray";
+
+/**
+ * Marker file that makes the managed browser the daemon's only default
+ * browser (the orange tier): the daemon never adopts another debuggable
+ * browser as its default, and launches the managed one on a random loopback
+ * port. A file rather than an environment variable, so a daemon started by
+ * systemd, the CLI or an MCP client behaves the same.
+ */
+export function orangeTierEnabled(): boolean {
+  return existsSync(path.join(currentManagedBrowserDir(), "orange"));
+}
 
 export function currentManagedBrowserDir(): string {
   const home = process.env.BB_BROWSER_HOME || DAEMON_DIR;
@@ -109,6 +129,9 @@ export async function probeCdp(port: number): Promise<string | null> {
 
 /** Locate a Chromium-based browser executable for the current platform. */
 export function findBrowserExecutable(): string | null {
+  // An explicit binary (tests, CI, unusual installs) wins over the search below.
+  const explicit = process.env.MA_BROWSER_EXECUTABLE?.trim();
+  if (explicit) return existsSync(explicit) ? explicit : null;
   if (process.platform === "darwin") {
     const candidates = [
       "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -243,10 +266,12 @@ export async function launchManagedBrowser(
     return null;
   }
 
+  // Port 0 lets Chromium pick a free loopback port; the announcement names it.
+  const anyPort = port === 0;
   if (!options.bypassGrace) {
     // Already debuggable on this port? (Our managed instance from a prior run, or
     // a browser the user started with --remote-debugging-port.) Nothing to launch.
-    const existing = await probeCdp(port);
+    const existing = anyPort ? null : await probeCdp(port);
     if (existing) {
       return { host: existing, port };
     }
@@ -255,9 +280,9 @@ export async function launchManagedBrowser(
     // killing it and starting over — prevents an infinite kill-restart cycle on
     // slow machines where Chrome takes longer than the 25s poll window to bind.
     const age = Date.now() - _managedLaunchMs;
-    if (age < LAUNCH_GRACE_MS && _managedLaunchPort > 0) {
+    if (age < LAUNCH_GRACE_MS && _managedLaunchMs > 0) {
       // The launcher may have chosen a different port than `port` — probe it too.
-      if (_managedLaunchPort !== port) {
+      if (_managedLaunchPort > 0 && _managedLaunchPort !== port) {
         const h = await probeCdp(_managedLaunchPort);
         if (h) return { host: h, port: _managedLaunchPort };
       }
@@ -273,14 +298,17 @@ export async function launchManagedBrowser(
   // only reject a bind from Chrome's all-interfaces listener). Verify at the Node
   // level and fall back to the next free odd port to avoid Chrome entering a
   // restart loop unable to bind --remote-debugging-port.
-  const launchPort = (await isPortFree(port)) ? port : await findFreeOddPort(port + 2);
+  const launchPort = anyPort || (await isPortFree(port)) ? port : await findFreeOddPort(port + 2);
   if (launchPort !== port) {
     console.error(`[browser-launcher] port ${port} is occupied; using ${launchPort} instead`);
   }
 
   const browserDir = currentManagedBrowserDir();
   const profileDir = path.join(browserDir, "profile");
-  await mkdir(profileDir, { recursive: true });
+  await mkdir(profileDir, { recursive: true, mode: 0o700 });
+  // The profile holds the agents' logins: keep it private even if an older
+  // version created it world-readable.
+  try { chmodSync(profileDir, 0o700); } catch {}
 
   const initial = resolveInitialBrowserMode();
   const mode = options.mode ?? initial.mode;
@@ -321,72 +349,225 @@ export async function launchManagedBrowser(
     "--disable-session-crashed-bubble",
     "--hide-crash-restore-bubble",
     "--use-mock-keychain",
+    ...(process.platform === "linux" && !nativeHeadless ? [`--class=${ORANGE_WINDOW_CLASS}`] : []),
     ...(restoreSession ? [] : ["about:blank"]),
   ];
 
-  let announcedUrl = "";
-  let childExited = false;
-  let launchedPid: number | undefined;
+  let spawned: SpawnedBrowser;
   try {
-    const child = spawn(executable, args, {
-      detached: true,
-      stdio: ["ignore", "ignore", "pipe"],
-      windowsHide: !useWinStealth,
-    });
-    // Only the new child's own stderr can establish provenance. A listener
-    // racing our bind, or a profile handoff to an existing Chromium, cannot.
-    let partial = "";
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      if (announcedUrl) return;
-      const lines = (partial + chunk).split("\n");
-      partial = (lines.pop() ?? "").slice(-2048);
-      for (const line of lines) {
-        const match = /^DevTools listening on (ws:\/\/\S+)\s*$/.exec(line);
-        if (match) announcedUrl = match[1];
-      }
-    });
-    (child.stderr as typeof child.stderr & { unref?(): void }).unref?.();
-    child.once("error", () => { childExited = true; });
-    child.once("exit", () => { childExited = true; });
-    launchedPid = child.pid;
-    child.unref();
+    spawned = spawnAnnouncingBrowser(executable, args, { windowsHide: !useWinStealth });
   } catch {
     return null;
   }
+  spawned.child.unref();
 
   // Record launch time/port before polling so the grace check works on re-entry.
   _managedLaunchMs = Date.now();
   _managedLaunchPort = launchPort;
 
   await mkdir(browserDir, { recursive: true });
-  await writeFile(path.join(browserDir, "cdp-port"), String(launchPort), "utf8");
-  if (launchedPid !== undefined) {
-    await writeFile(path.join(browserDir, "browser-pid"), String(launchedPid), "utf8");
+  if (!anyPort) await writeFile(path.join(browserDir, "cdp-port"), String(launchPort), "utf8");
+  if (spawned.child.pid !== undefined) {
+    await writeFile(path.join(browserDir, "browser-pid"), String(spawned.child.pid), "utf8");
   }
 
   // Authenticate the listening endpoint against the child's announcement before
   // publishing its identity. Windows applies stealth on verified daemon connect.
-  const deadline = Date.now() + 25000;
-  while (Date.now() < deadline && !childExited) {
-    if (announcedUrl) {
-      const url = new URL(announcedUrl);
-      if (PROBE_HOSTS.includes(url.hostname) && Number(url.port) === launchPort &&
-          /^\/devtools\/browser\/[\w-]+$/.test(url.pathname)) {
-        const version = await fetch(`http://${url.host}/json/version`, {
-          redirect: "error", signal: AbortSignal.timeout(1200),
-        }).then(r => r.ok ? (r.json() as Promise<{ webSocketDebuggerUrl?: unknown }>) : null).catch(() => null);
-        if (version?.webSocketDebuggerUrl === announcedUrl && !childExited) {
-          const file = path.join(browserDir, "debugger-url");
-          const tmp = `${file}.${randomUUID()}.tmp`;
-          await writeFile(tmp, announcedUrl, { mode: 0o600 });
-          await rename(tmp, file);
-          return { host: url.hostname, port: launchPort };
-        }
-      }
-    }
-    await new Promise((resolve) => setTimeout(resolve, 300));
+  const verified = await spawned.verified(launchPort, 25_000);
+  if (!verified) return null;
+  if (anyPort) {
+    _managedLaunchPort = verified.port;
+    await writeFile(path.join(browserDir, "cdp-port"), String(verified.port), "utf8");
   }
+  const file = path.join(browserDir, "debugger-url");
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  await writeFile(tmp, verified.debuggerUrl, { mode: 0o600 });
+  await rename(tmp, file);
+  return { host: verified.host, port: verified.port };
+}
 
-  return null;
+interface SpawnedBrowser {
+  child: ChildProcess;
+  /** True once the process has exited (or failed to start). */
+  exited(): boolean;
+  /**
+   * Wait until the child announces its DevTools socket on `port` (0: any port)
+   * and that socket answers /json/version. Null on timeout or exit.
+   */
+  verified(port: number, timeoutMs: number): Promise<{ host: string; port: number; debuggerUrl: string } | null>;
+}
+
+/**
+ * Start a browser detached and watch its stderr for "DevTools listening on".
+ * Only the new child's own stderr can establish provenance: a listener racing
+ * our bind, or a profile handoff to an existing Chromium, cannot.
+ */
+function spawnAnnouncingBrowser(executable: string, args: string[], options: { windowsHide: boolean }): SpawnedBrowser {
+  let announcedUrl = "";
+  let childExited = false;
+  const child = spawn(executable, args, {
+    detached: true,
+    stdio: ["ignore", "ignore", "pipe"],
+    windowsHide: options.windowsHide,
+  });
+  let partial = "";
+  child.stderr!.setEncoding("utf8");
+  child.stderr!.on("data", (chunk: string) => {
+    if (announcedUrl) return;
+    const lines = (partial + chunk).split("\n");
+    partial = (lines.pop() ?? "").slice(-2048);
+    for (const line of lines) {
+      const match = /^DevTools listening on (ws:\/\/\S+)\s*$/.exec(line);
+      if (match) announcedUrl = match[1];
+    }
+  });
+  (child.stderr as typeof child.stderr & { unref?(): void }).unref?.();
+  child.once("error", () => { childExited = true; });
+  child.once("exit", () => { childExited = true; });
+
+  return {
+    child,
+    exited: () => childExited,
+    async verified(port, timeoutMs) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline && !childExited) {
+        if (announcedUrl) {
+          const url = new URL(announcedUrl);
+          const announcedPort = Number(url.port);
+          if (PROBE_HOSTS.includes(url.hostname) && (port === 0 ? announcedPort > 0 : announcedPort === port) &&
+              /^\/devtools\/browser\/[\w-]+$/.test(url.pathname)) {
+            const version = await fetch(`http://${url.host}/json/version`, {
+              redirect: "error", signal: AbortSignal.timeout(1200),
+            }).then(r => r.ok ? (r.json() as Promise<{ webSocketDebuggerUrl?: unknown }>) : null).catch(() => null);
+            if (version?.webSocketDebuggerUrl === announcedUrl && !childExited) {
+              return { host: url.hostname, port: announcedPort, debuggerUrl: announcedUrl };
+            }
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return null;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Isolated instances (gray tier)
+// ---------------------------------------------------------------------------
+
+/** Temp directories of isolated instances are named `<tmpdir>/ma-browser-gray-XXXXXX`. */
+export const ISOLATED_DIR_PREFIX = "ma-browser-gray-";
+const ISOLATED_OWNER_FILE = "owner.json";
+
+export interface IsolatedBrowser {
+  host: string;
+  port: number;
+  pid: number;
+  /** Temp directory holding the profile; removed when the instance stops. */
+  dir: string;
+  headed: boolean;
+  child: ChildProcess;
+}
+
+/**
+ * Start a disposable browser: a fresh temp profile (no cookies, no logins) on a
+ * random loopback debugging port, headless unless `headed`. The caller owns it
+ * and must call stopIsolatedBrowser().
+ */
+export async function launchIsolatedBrowser(options: { headed?: boolean } = {}): Promise<IsolatedBrowser> {
+  const executable = findBrowserExecutable();
+  if (!executable) throw new Error("No Chrome/Chromium found. Install Chrome, Chromium, Edge or Brave");
+  const headed = options.headed === true;
+  const dir = await mkdtemp(path.join(os.tmpdir(), ISOLATED_DIR_PREFIX));
+  const args = [
+    ...(headed ? [] : ["--headless=new"]),
+    "--remote-debugging-port=0",
+    `--user-data-dir=${path.join(dir, "profile")}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-sync",
+    "--disable-background-networking",
+    "--disable-component-update",
+    "--disable-features=Translate,MediaRouter",
+    "--use-mock-keychain",
+    "--password-store=basic",
+    ...(headed && process.platform === "linux" ? [`--class=${GRAY_WINDOW_CLASS}`] : []),
+    "about:blank",
+  ];
+  let spawned: SpawnedBrowser | null = null;
+  try {
+    spawned = spawnAnnouncingBrowser(executable, args, { windowsHide: !headed });
+    const pid = spawned.child.pid;
+    if (pid === undefined) throw new Error(`Could not start ${executable}`);
+    await writeFile(path.join(dir, ISOLATED_OWNER_FILE), JSON.stringify({ pid, daemonPid: process.pid }), { mode: 0o600 });
+    const verified = await spawned.verified(0, 25_000);
+    if (!verified) throw new Error(`${executable} did not open a debugging port within 25s`);
+    return { host: verified.host, port: verified.port, pid, dir, headed, child: spawned.child };
+  } catch (err) {
+    if (spawned) await stopIsolatedBrowser({ pid: spawned.child.pid ?? 0, dir, child: spawned.child });
+    else await rm(dir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+function killTree(pid: number, signal: NodeJS.Signals): void {
+  if (pid <= 0) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    return;
+  }
+  // Detached children lead their own process group: take renderers and GPU along.
+  try { process.kill(-pid, signal); } catch { try { process.kill(pid, signal); } catch {} }
+}
+
+/** Stop an isolated instance and delete its temp directory. */
+export async function stopIsolatedBrowser(b: Pick<IsolatedBrowser, "pid" | "dir" | "child">): Promise<void> {
+  const exited = b.child.exitCode !== null || b.child.signalCode !== null
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => b.child.once("exit", () => resolve()));
+  killTree(b.pid, "SIGTERM");
+  const timedOut = await Promise.race([exited.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), 5000))]);
+  if (timedOut) {
+    killTree(b.pid, "SIGKILL");
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 2000))]);
+  }
+  // Helpers in the group may still be flushing files for a moment.
+  if (process.platform !== "win32") killTree(b.pid, "SIGKILL");
+  await rm(b.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+/** Whether `pid` is a browser started on `dir` (guards against PID reuse; Linux only). */
+function runsOnDir(pid: number, dir: string): boolean {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(`--user-data-dir=${path.join(dir, "profile")}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Remove isolated instances left behind by a daemon that died without
+ * stopping them: kill the browser if it still runs on its temp profile, then
+ * delete the directory. Instances owned by a live daemon are left alone.
+ * Returns the directories removed.
+ */
+export function sweepIsolatedBrowsers(): string[] {
+  const removed: string[] = [];
+  let entries: string[] = [];
+  try { entries = readdirSync(os.tmpdir()).filter((e) => e.startsWith(ISOLATED_DIR_PREFIX)); } catch { return removed; }
+  for (const entry of entries) {
+    const dir = path.join(os.tmpdir(), entry);
+    let owner: { pid?: number; daemonPid?: number } = {};
+    try { owner = JSON.parse(readFileSync(path.join(dir, ISOLATED_OWNER_FILE), "utf8")); } catch {}
+    if (owner.daemonPid && owner.daemonPid !== process.pid && isProcessAlive(owner.daemonPid)) continue;
+    if (owner.pid && isProcessAlive(owner.pid)) {
+      if (!runsOnDir(owner.pid, dir)) continue; // cannot prove it is ours: leave it
+      killTree(owner.pid, "SIGKILL");
+    }
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      removed.push(dir);
+    } catch {}
+  }
+  return removed;
 }

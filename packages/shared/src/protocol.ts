@@ -51,6 +51,8 @@ export type ActionType =
   | "cdp_list"
   | "cdp_attach"
   | "cdp_detach"
+  | "isolated_start"
+  | "isolated_stop"
   | "browser_mode";
 
 /** 请求类型 */
@@ -164,6 +166,8 @@ export interface Request {
   all?: boolean;
   /** cdp_attach：允许非 loopback 主机 */
   allowRemote?: boolean;
+  /** isolated_start：开有头窗口（默认无头） */
+  headed?: boolean;
   /** browser_mode：查询或切换受管浏览器模式 */
   modeAction?: "status" | "headed" | "headless";
   /** browser_mode：切换/确保有头模式时将窗口置于前台 */
@@ -226,8 +230,8 @@ export interface BrowserInfo {
   connected: boolean;
   /** 未指定 tab/browser 时命令落到的浏览器 */
   default: boolean;
-  /** auto：daemon 自动选择/启动的默认浏览器；attached：cdp_attach 接管 */
-  origin?: "auto" | "attached";
+  /** auto：daemon 自动选择/启动的默认浏览器；attached：cdp_attach 接管；isolated：isolated start 起的一次性实例 */
+  origin?: "auto" | "attached" | "isolated";
   chromeVersion?: string;
   lastError?: string;
 }
@@ -426,8 +430,12 @@ export interface ResponseData {
   tabs?: TabInfo[];
   /** 当前活动标签页索引（tab_list 命令返回） */
   activeIndex?: number;
-  /** 浏览器列表（cdp_list / cdp_attach / cdp_detach 返回） */
+  /** 浏览器列表（cdp_list / cdp_attach / cdp_detach / isolated_start / isolated_stop 返回） */
   browsers?: BrowserInfo[];
+  /** isolated_start：一次性实例的回环调试端口、是否有头、临时目录 */
+  isolated?: { port: number; headed: boolean; dir: string };
+  /** isolated_stop：已停止的实例 ID */
+  stopped?: string;
   /** Frame 信息（frame 命令返回） */
   frameInfo?: {
     /** iframe 的 CSS 选择器 */

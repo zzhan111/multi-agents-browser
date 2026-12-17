@@ -1466,9 +1466,22 @@ async function dispatchUnchecked(
       // cannot be detected up front. In a headless browser nobody sees which
       // tab is in front, so bring it forward; anywhere else give up after a
       // deadline instead of wedging the tab.
-      if (await cdp.isHeadlessTarget(target.id)) {
+      const headless = await cdp.isHeadlessTarget(target.id);
+      if (headless) {
         await cdp.activateTarget(target.id).catch(rethrowCancel(undefined));
       }
+      // When the tab is already in front, switching tabs cannot help: the window
+      // itself is off screen (moved out of view, another workspace, minimised)
+      // or the screen is off. Say so instead of sending the caller back to
+      // tab select. A minimised window is known up front, so fail fast.
+      const windowOffscreen = (minimized: boolean) => errorResponse(
+        request.id,
+        "screenshot_timeout",
+        `screenshot_timeout: tab ${shortId} is in front, but its window ${minimized ? "is minimized" : `produced no frame within ${SCREENSHOT_CAPTURE_TIMEOUT_MS / 1000}s`}: the browser window is not on screen`,
+        "这个标签已经在窗口最前面，还是截不到图：浏览器窗口不在屏幕上（被移到可见区域外、在另一个工作区或被最小化），或者屏幕熄灭了。再切标签没有用；需要截图就告诉用户把窗口移回屏幕或点亮屏幕。要读页面内容可以用 snapshot。同一标签上的其他命令照常执行。",
+        "",
+      );
+      if (!headless && (await cdp.windowState(target.id)) === "minimized") return windowOffscreen(true);
       let result: { data: string };
       try {
         result = await cdp.sessionCommand<{ data: string }>(
@@ -1479,6 +1492,7 @@ async function dispatchUnchecked(
         );
       } catch (err) {
         if (!(err instanceof CdpCallTimeoutError)) throw err;
+        if (!headless && cdp.isFrontTab(target.id)) return windowOffscreen(false);
         return errorResponse(
           request.id,
           "screenshot_timeout",
@@ -1775,7 +1789,7 @@ async function dispatchUnchecked(
       if (session) session.currentTargetId = selected.id;
       await cdp.attachAndEnable(selected.id);
       // Bring the tab (and its window) to the front, as a user switching tabs would see it.
-      await (await cdp.connFor(selected.id)).browserCommand("Target.activateTarget", { targetId: selected.id });
+      await cdp.activateTarget(selected.id);
       const selTab = cdp.tabManager.getTab(selected.id);
       return ok(request.id, {
         tabId: selected.id,

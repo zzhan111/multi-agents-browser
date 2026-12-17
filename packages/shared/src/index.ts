@@ -89,6 +89,14 @@ export {
   probeCdp,
   readManagedPid,
   readManagedPort,
+  GRAY_WINDOW_CLASS,
+  ISOLATED_DIR_PREFIX,
+  ORANGE_WINDOW_CLASS,
+  type IsolatedBrowser,
+  launchIsolatedBrowser,
+  orangeTierEnabled,
+  stopIsolatedBrowser,
+  sweepIsolatedBrowsers,
 } from "./browser-launcher.js";
 
 export {

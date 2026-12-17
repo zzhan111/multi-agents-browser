@@ -295,6 +295,24 @@ export const COMMANDS: CommandDef[] = [
     }),
   },
   {
+    name: "isolated_start",
+    action: "isolated_start",
+    description: "Start a disposable isolated browser: fresh temp profile with no cookies or logins, random loopback port, headless unless headed=true. Returns its browser ID; pass it as browser to open/tab_new. Use it for public pages and screenshots that need no login; stop it with browser_isolated_stop when done",
+    category: "system",
+    args: z.object({
+      headed: z.boolean().optional().describe("Show a window (default: headless)"),
+    }),
+  },
+  {
+    name: "isolated_stop",
+    action: "isolated_stop",
+    description: "Stop an isolated browser started by browser_isolated_start and delete its temp profile",
+    category: "system",
+    args: z.object({
+      browser: z.string().describe("Browser ID returned by browser_isolated_start"),
+    }),
+  },
+  {
     name: "cdp_detach",
     action: "cdp_detach",
     description: "Stop driving an attached browser (the browser keeps running)",
