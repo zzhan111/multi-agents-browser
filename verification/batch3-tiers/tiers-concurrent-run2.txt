@@ -1,0 +1,7 @@
+  gray instance on 127.0.0.1:44863: no cookies, screenshot ok, removed on stop
+  orange browser pid 1034434 on 127.0.0.1:40513, profile /tmp/ma-e2e-orange-xuFKNs/browser/profile
+PASS gray: isolated start is headless, temp profile, random loopback port, no cookies (2604ms)
+PASS gray: two instances run side by side and stopping one leaves the other and the main browser alone (5743ms)
+PASS gray: a daemon that dies leaves nothing behind once the next daemon starts (2894ms)
+PASS orange: the daemon launches ma's own browser on a random loopback port, managed, kept across restart, never adopting another (2445ms)
+exit 0
