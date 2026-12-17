@@ -1,0 +1,123 @@
+
+=== e2e.mjs
+PASS browser control: open, snapshot, fill, click, eval (1571ms)
+PASS snapshot: no overlay by default, visible numbered boxes with --highlight (396ms)
+PASS speed: click on a background tab returns within 5s (was ~10s) (527ms)
+PASS click: a covered element is refused, never clicked through (412ms)
+PASS sessions: each agent keeps its own current tab (998ms)
+PASS leases: an exclusive claim blocks other agents until released (637ms)
+PASS tab refs: a stale short ID errors instead of hitting another tab (279ms)
+PASS adapters: site run executes in the page with the login cookie (217ms)
+PASS adapter discovery: install status instead of a bare [] (#44) (380ms)
+PASS network: captured requests keep their response bodies (101ms)
+PASS network: --with-body is refused on another session's tab (301ms)
+PASS security: a web page cannot fetch the daemon (no token, no commands) (180ms)
+PASS screenshot: saved under BB_BROWSER_HOME (169ms)
+PASS upload: ref/selector/label targets, events, custom widgets, readable errors (2057ms)
+PASS persistence: cookies survive a daemon restart and a browser restart (2025ms)
+PASS generated adapters run immediately after generation and auto-heal a domain move (1285ms)
+PASS browsers: discover, attach and drive a second Chrome in parallel; detach (5917ms)
+PASS login-only news site: --browser generation, origin-exact tabs, and auto-heal with the login state (3085ms)
+PASS item 7/20: after re-attach, swapped buttons: the old ref still clicks the original element (2626ms)
+PASS item 7/20: after re-attach, an element replaced in place: stale_ref, nothing clicked (1364ms)
+PASS item 7/20: after re-attach with an unchanged page the old ref still clicks (1282ms)
+PASS item 7: cross-site navigation makes old refs stale; nothing is clicked (1999ms)
+PASS item 7: a re-render that replaces the element makes the ref stale; a fresh ref works (1384ms)
+PASS item 7: an unknown ref says to snapshot first (365ms)
+PASS item 8: a button under an overlay reports target_covered and nothing is clicked (1367ms)
+PASS item 9: refs from session A survive session B's snapshot of the same tab (2335ms)
+PASS item 10: snapshot and click from a fresh session refuse instead of using the first tab (2006ms)
+PASS item 10: an explicit index selects or closes a tab from a session with no current tab (1509ms)
+PASS item 11: a confirm on the user's tab stays open while the agent works elsewhere (5899ms)
+PASS item 11: an agent command cancelled at its timeout no longer counts as working on the user's tab (6827ms)
+PASS item 11: a confirm a page opens while loading in an agent tab is handled like any agent dialog (581ms)
+PASS item 12: MCP snapshot defaults to interactive+compact under 40KB; CLI -i -c applies both (5312ms)
+PASS item 13: common errors carry error, hint and action (CLI and MCP) (2357ms)
+PASS item 13: CDP disconnect is reported as disconnected, with no Windows tray advice on Linux (2152ms)
+PASS item 14: MCP tool list is honest; click/fill accept selectors; route does not pretend (3458ms)
+PASS item 15: eval runs multi-line code with return; a statement reports no return value (1659ms)
+PASS item 16: --browser does not swallow --json (site generate, tab list) (1885ms)
+PASS item 21: tab select prints the short ID and brings the tab forward; IDs like 427f stay intact (2336ms)
+PASS item 21: daemon log has no listener-leak warning after the suite (1ms)
+=== e2e.mjs: ok in 73s
+
+=== e2e-18-leases.mjs
+PASS MCP restart: the new session is blocked, then force-releases the old session's lease (544ms)
+PASS CLI: tab release --force frees another session's lease (440ms)
+PASS TTL: the lease of an MCP server that went away lapses after 6s idle; an active holder keeps it (11655ms)
+PASS session expiry closes only the tabs that session opened (15571ms)
+=== e2e-18-leases.mjs: ok in 30s
+
+=== e2e-19-host-sessions.mjs
+PASS CLAUDE_CODE_SESSION_ID: two claude-code sessions keep their own current tab (711ms)
+PASS CODEX_THREAD_ID: two codex sessions keep their own current tab (607ms)
+PASS PI_SESSION_ID: two pi sessions keep their own current tab (679ms)
+PASS AMP_CURRENT_THREAD_ID: two amp sessions keep their own current tab (633ms)
+PASS AMP_THREAD_ID: two amp sessions keep their own current tab (619ms)
+PASS BB_SESSION_ID still wins over the host's session ID (236ms)
+PASS control: with no host session ID both callers share the default session (old behaviour) (918ms)
+=== e2e-19-host-sessions.mjs: ok in 6s
+
+=== e2e-20-detach-crash.mjs
+  crashed via kill -9 renderer 1001484, reported 5011ms after the first attempt
+  snapshot after chrome://crash: tab_unresponsive in 2106ms
+  get after chrome://crash: tab_unresponsive in 2100ms
+  open after chrome://crash: http://127.0.0.1:40817/after in 2135ms
+  hung tab: first 5125ms (budget 5000), next 2103ms
+  open on hung tab (same-origin, not yet known hung): http://localhost:40817/same in 2116ms
+  open on hung tab (cross-origin, not yet known hung): http://127.0.0.1:40817/cross in 2207ms
+  open on hung tab (same-origin, after tab_unresponsive): http://localhost:40817/same-2 in 179ms
+  refresh on hung tab: 175ms, then get url ok
+  refresh on unmarked hung tab: ok in 2120ms
+  refresh on a page that loops on load: tab_unresponsive in 8338ms
+  open loop-on-load after crash: tab_unresponsive in 8430ms
+  snapshot after that: tab_unresponsive in 2090ms
+  open heavy-7s from hung tab: tab_unresponsive in 8412ms
+  open chunk-loop: tab_unresponsive in 8515ms
+  snapshot after open: tab_unresponsive in 2098ms
+  refresh chunk-loop: tab_unresponsive in 6514ms
+  snapshot after refresh: tab_unresponsive in 2083ms
+PASS detach + attach: lease, refs and captured events survive; closing the tab drops them (3738ms)
+PASS crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close (8820ms)
+PASS open chrome://crash (audit steps): the next command answers within seconds, other tabs unaffected (10962ms)
+PASS hung renderer: the first command times out on its budget, later ones fail in seconds, navigating away recovers it (9881ms)
+PASS open on a hung tab returns in seconds and loads the page, same-origin or not; refresh recovers it too (18343ms)
+PASS refresh and open on a hung or crashed tab: never a success that recovered nothing, never an unmarked tab_unresponsive (43238ms)
+PASS a page that answers "loading" once and then loops: open and refresh report tab_unresponsive, not success (21417ms)
+PASS busy but alive pages are never called unresponsive, and a click waits instead of failing (24605ms)
+PASS a hung tab the session did not open: neither the timeout nor tab_unresponsive tells the agent to close it (15990ms)
+=== e2e-20-detach-crash.mjs: ok in 158s
+
+=== e2e-23-headed-screenshot.mjs
+  headless, background tab: image in 141ms
+PASS headless browser: a background tab is brought forward, so its screenshot succeeds (886ms)
+=== e2e-23-headed-screenshot.mjs: ok in 2s
+
+=== e2e-batch3-tiers.mjs
+  gray instance on 127.0.0.1:35191: no cookies, screenshot ok, removed on stop
+  orange browser pid 1010305 on 127.0.0.1:38409, profile /tmp/ma-e2e-orange-MDYJc4/browser/profile
+PASS gray: isolated start is headless, temp profile, random loopback port, no cookies (1598ms)
+PASS gray: two instances run side by side and stopping one leaves the other and the main browser alone (1891ms)
+PASS gray: a daemon that dies leaves nothing behind once the next daemon starts (1574ms)
+PASS orange: the daemon launches ma's own browser on a random loopback port, managed, kept across restart, never adopting another (1456ms)
+=== e2e-batch3-tiers.mjs: ok in 7s
+
+=== e2e-lifecycle.mjs
+PASS item 1: a click that timed out behind a 10 s command is never executed (18705ms)
+     click: 3083ms → Command "click" timed out after 3s [dispatch]: daemon-side work did no…; after 15 s clicks=0, queueDepth=0, next command 74ms
+PASS item 2: MCP returns outcome_unknown instead of resending a click; snapshot still retries (422ms)
+     click sent 1x, page clicks=1, error=outcome_unknown: the connection to the daemon dropped after …; snapshot sent 2x and succeeded
+PASS item 3: background-tab screenshots return fast and leave the tab usable (816ms)
+     CLI shot 106ms (image), MCP shot 41ms (image), then click 81ms, fill 78ms, tab_close 14ms
+PASS item 5: wait really waits for an element, and times out with an error (9598ms)
+     selector waited 1918ms; @ref waited 1936ms; missing @ref failed after 3128ms: wait_timeout: @1 did not appear within 3s
+PASS item 6: open returns only after the page has loaded (6338ms)
+     new tab: 3127ms, readyState=complete, url=http://127.0.0.1:44497/slow; same tab via MCP: 3049ms, readyState=complete; open about:blank 85ms
+=== e2e-lifecycle.mjs: ok in 37s
+
+=== driveby-check.mjs
+PASS localhost: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
+PASS private (LAN/intranet): page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
+PASS public, LNA allowed: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
+=== driveby-check.mjs: ok in 6s
+exit 0
