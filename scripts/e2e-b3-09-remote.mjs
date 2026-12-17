@@ -111,31 +111,61 @@ const outputs = [];
 const tokens = new Set();
 const token = () => { const t = JSON.parse(readFileSync(join(h.home, "daemon.json"), "utf8")).token; tokens.add(t); return t; };
 const masters = () => { try { return execFileSync("pgrep", ["-f", `${join(client, "remotes")}/.*\\.ctl`], { encoding: "utf8" }).trim(); } catch { return ""; } };
-/** Listening TCP ports on this machine (IPv4 and IPv6). */
-const listening = () => new Set(["/proc/net/tcp", "/proc/net/tcp6"].flatMap((f) => {
-  try { return readFileSync(f, "utf8").split("\n").slice(1).map((l) => l.trim().split(/\s+/)).filter((c) => c[3] === "0A").map((c) => parseInt(c[1].split(":")[1], 16)); } catch { return []; }
-}));
+/** pid and all its descendants. */
+const tree = (pid) => {
+  let kids = [];
+  try { kids = execFileSync("pgrep", ["-P", String(pid)], { encoding: "utf8" }).trim().split("\n").filter(Boolean).map(Number); } catch { /* none */ }
+  return [pid, ...kids.flatMap(tree)];
+};
+/**
+ * TCP ports that the given processes listen on (IPv4 and IPv6). Only this
+ * test's own client processes count: other programs on the machine may open
+ * ports meanwhile.
+ */
+const listeningPortsOf = (pids) => {
+  const inodes = new Set(pids.flatMap((pid) => {
+    try { return readdirSync(`/proc/${pid}/fd`).map((fd) => { try { return execFileSync("readlink", [`/proc/${pid}/fd/${fd}`], { encoding: "utf8" }).trim(); } catch { return ""; } }); } catch { return []; }
+  }).map((l) => /^socket:\[(\d+)\]$/.exec(l)?.[1]).filter(Boolean));
+  return ["/proc/net/tcp", "/proc/net/tcp6"].flatMap((f) => {
+    try { return readFileSync(f, "utf8").split("\n").slice(1).map((l) => l.trim().split(/\s+/)).filter((c) => c[3] === "0A" && inodes.has(c[9])).map((c) => parseInt(c[1].split(":")[1], 16)); } catch { return []; }
+  });
+};
+const masterPids = () => masters().split("\n").filter(Boolean).map(Number);
 const commandLines = [];
 const sampleCommandLines = () => { try { commandLines.push(execFileSync("ps", ["-eo", "args"], { encoding: "utf8" })); } catch { /* no ps */ } };
 
-async function mcp() {
+/** MCP client against the remote: mcp.js directly, or through the documented `cli.js --mcp --remote` entry. */
+async function mcp({ viaCli = false } = {}) {
   const c = new Client({ name: "e2e-remote", version: "0" });
-  await c.connect(new StdioClientTransport({
-    command: process.execPath, args: [join(h.dist, "mcp.js"), "--remote", "box"],
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: viaCli ? [join(h.dist, "cli.js"), "--mcp", "--remote", "box"] : [join(h.dist, "mcp.js"), "--remote", "box"],
     env: { ...process.env, ...env, BB_SESSION_ID: "remote-e2e-mcp", BB_SESSION_SCOPE: "" }, stderr: "ignore",
-  }));
+  });
+  await c.connect(transport);
   const call = async (name, args = {}) => {
     const r = await c.callTool({ name, arguments: args });
     const text = r.content.map((x) => x.text ?? "").join("\n");
     outputs.push(text);
     return { isError: !!r.isError, text };
   };
-  return { call, close: () => c.close() };
+  return { call, pid: transport.pid, close: () => c.close() };
+}
+
+/** The five item-9 steps through an MCP client; the click must land exactly once. */
+async function mcpFiveSteps(m) {
+  assert.equal((await m.call("browser_tab_list")).isError, false);
+  const tab = JSON.parse((await m.call("browser_open", { url: fixture })).text).tab;
+  const snap = await m.call("browser_snapshot", { tab });
+  const ref = snap.text.match(/(@\d+) button "Go"/)?.[1];
+  assert.ok(ref, snap.text);
+  assert.equal((await m.call("browser_click", { ref, tab })).isError, false);
+  assert.equal((await h.cli({ BB_SESSION_ID: "remote-e2e" }, ["eval", "window.clicks", "--tab", tab])).data.result, 1);
+  assert.equal((await m.call("browser_tab_close", { tab })).isError, false);
 }
 
 try {
   await h.run(async () => {
-    const before = listening();
     token();
 
     await check("item 9: CLI --remote runs tab list, open, snapshot, click, tab close over SSH; first call < 5 s, then < 1 s each", async () => {
@@ -158,7 +188,7 @@ try {
       console.log(`  first call ${first}ms; then ${steps.join("/")}ms`);
       assert.ok(first < 5000, `first call took ${first}ms`);
       for (const ms of steps) assert.ok(ms < 1000, `a later call took ${ms}ms`);
-      assert.ok(tunnelled() - t0 >= 6, `every request crossed sshd (${tunnelled() - t0} channels)`);
+      assert.equal(tunnelled() - t0, 5, "each of the 5 commands crossed sshd, on one channel each");
       assert.ok(!existsSync(join(client, "daemon.json")), "no local daemon was started");
       assert.equal(statSync(tokenFile).mode & 0o777, 0o600, "token file is mode 600");
     });
@@ -167,19 +197,41 @@ try {
       const t0 = tunnelled();
       const m = await mcp();
       try {
-        assert.equal((await m.call("browser_tab_list")).isError, false);
-        const tab = JSON.parse((await m.call("browser_open", { url: fixture })).text).tab;
-        const snap = await m.call("browser_snapshot", { tab });
-        const ref = snap.text.match(/(@\d+) button "Go"/)?.[1];
-        assert.ok(ref, snap.text);
-        assert.equal((await m.call("browser_click", { ref, tab })).isError, false);
-        assert.equal((await h.cli({ BB_SESSION_ID: "remote-e2e" }, ["eval", "window.clicks", "--tab", tab])).data.result, 1);
-        assert.equal((await m.call("browser_tab_close", { tab })).isError, false);
+        await mcpFiveSteps(m);
         sampleCommandLines();
+        const ports = listeningPortsOf([...tree(m.pid), ...masterPids()]);
+        assert.deepEqual(ports, [], `the MCP server and SSH master listen on no port (${ports.join(",")})`);
       } finally {
         await m.close();
       }
       assert.ok(tunnelled() - t0 >= 5, `MCP requests crossed sshd (${tunnelled() - t0})`);
+    });
+
+    await check("item 9: the documented entry `ma-browser --mcp --remote` completes the MCP handshake and the same steps", async () => {
+      const t0 = tunnelled();
+      const m = await mcp({ viaCli: true });
+      try {
+        await mcpFiveSteps(m);
+      } finally {
+        await m.close();
+      }
+      assert.ok(tunnelled() - t0 >= 5, `requests crossed sshd (${tunnelled() - t0})`);
+    });
+
+    await check("item 9: each command costs one SSH channel once the token is known", async () => {
+      await cli(["tab", "list"]);
+      const t0 = tunnelled();
+      await cli(["tab", "list"]);
+      assert.equal(tunnelled() - t0, 1, "one channel for one CLI command (no /status pre-check)");
+      const m = await mcp();
+      try {
+        const t1 = tunnelled();
+        await m.call("browser_tab_list");
+        await m.call("browser_tab_list");
+        assert.equal(tunnelled() - t1, 2, "one channel per MCP tool call");
+      } finally {
+        await m.close();
+      }
     });
 
     await check("item 10: upload sends the client's file to the remote page; download saves the remote file here; hashes match", async () => {
@@ -225,8 +277,8 @@ try {
       assert.equal(readFileSync(tokenFile, "utf8"), token());
 
       assert.ok(masters(), "the shared SSH connection is up while in use");
-      const added = [...listening()].filter((p) => !before.has(p));
-      assert.deepEqual(added, [], `no new listening port on this machine (${added.join(",")})`);
+      const ports = listeningPortsOf(masterPids());
+      assert.deepEqual(ports, [], `the SSH master listens on no port (${ports.join(",")})`);
       await sleep(5000); // controlPersist is 3 s in this config
       assert.equal(masters(), "", "the SSH connection closed itself after use");
       assert.deepEqual(readdirSync(join(client, "remotes")).filter((f) => f.endsWith(".ctl")), [], "no control socket left");
@@ -235,18 +287,37 @@ try {
     await check("item 9: errors say what is wrong and never fall back to a local daemon", async () => {
       const missing = await cli(["tab", "list"], { remote: "nope", allowFailure: true });
       assert.equal(missing.code, "remote_not_configured", JSON.stringify(missing));
-      assert.match(missing.action, /ma-browser remote add nope --ssh/);
+      assert.equal(missing.action, "ma-browser remote list", "the action is a command that runs as is");
+      assert.match(missing.hint, /ma-browser remote add nope --ssh/);
+      assert.doesNotMatch(missing.error, /[\u4e00-\u9fff]/, "error is English only");
       const down = await cli(["tab", "list"], { remote: "down", allowFailure: true });
-      assert.equal(down.success, false);
+      assert.equal(down.success, false, `a remote with no daemon fails: ${JSON.stringify(down)}`);
       assert.match(down.error, /remote_daemon_not_running/, JSON.stringify(down));
       assert.doesNotMatch(down.error, /ECONNREFUSED/);
+      // Every unusable --remote spelling fails; none reaches a local daemon.
+      for (const argv of [["--remote=nope-not-set", "tab", "list"], ["--remote"], ["--remote-box", "tab", "list"], ["--remote", "--json"]]) {
+        const r = await new Promise((resolve) => execFile(process.execPath, [join(h.dist, "cli.js"), ...argv, "--json"], { env: { ...process.env, ...env } }, (e, so) => resolve({ code: e?.code ?? 0, so })));
+        assert.notEqual(r.code, 0, `${argv.join(" ")} exits non-zero`);
+        assert.equal(JSON.parse(r.so).success, false, argv.join(" "));
+      }
+      assert.equal((await new Promise((resolve) => execFile(process.execPath, [join(h.dist, "cli.js"), "--remote=box", "tab", "list", "--json"], { env: { ...process.env, ...env } }, (_e, so) => resolve(JSON.parse(so))))).success, true, "--remote=box works");
       const stop = await cli(["daemon", "stop"], { allowFailure: true });
       assert.equal(stop.success, false, "the remote daemon cannot be stopped from here");
-      assert.equal((await h.status()).running, true);
+      const st = await h.status();
+      assert.equal(st.running, true, `the remote daemon still runs: ${JSON.stringify(st).slice(0, 300)}`);
       chmodSync(tokenFile, 0o644);
       const loose = await cli(["tab", "list"], { allowFailure: true });
       assert.equal(loose.code, "remote_token_insecure", JSON.stringify(loose));
       chmodSync(tokenFile, 0o600);
+      // No daemon.json on the remote: the daemon is not running, not "unreachable".
+      writeFileSync(join(client, "remotes.json"), JSON.stringify({ remotes: { box: remoteEntry(), down: remoteEntry({ port: await freePort() }), nojson: remoteEntry({ remoteDaemonJson: join(h.home, "missing.json") }) } }));
+      const nojson = await cli(["tab", "list"], { remote: "nojson", allowFailure: true });
+      assert.equal(nojson.code, "remote_daemon_not_running", JSON.stringify(nojson));
+      // Over the size limit: refused before the file is read.
+      const big = join(client, "big.bin");
+      writeFileSync(big, Buffer.alloc(6 * 1024 * 1024));
+      const tooBig = await cli(["upload", "#f", big, "--tab", "0000"], { allowFailure: true });
+      assert.equal(tooBig.code, "upload_too_large", JSON.stringify(tooBig));
       assert.ok(!existsSync(join(client, "daemon.json")), "no local daemon was started");
     });
 

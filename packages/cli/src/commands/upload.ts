@@ -49,6 +49,7 @@ export async function uploadCommand(
 
   if (options.json) {
     console.log(JSON.stringify(response, null, 2));
+    if (!response.success) process.exitCode = 1;
   } else if (response.success) {
     const uploaded = response.data?.uploadedFiles ?? [];
     console.log(`已上传 ${response.data?.files?.length ?? files.length} 个文件到 ${target}`);

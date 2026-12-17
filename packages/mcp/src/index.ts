@@ -39,8 +39,18 @@ const sessionOpenedTabs = new Set<string>();
 // over SSH (shared/remote.ts). Exported to the env so the site CLI it spawns
 // goes to the same daemon.
 {
-  const i = process.argv.indexOf("--remote");
-  if (i >= 0 && process.argv[i + 1]) process.env.MA_BROWSER_REMOTE = process.argv[i + 1];
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!/^--?remote(?:$|[=_-])/.test(arg)) continue;
+    const name = arg === "--remote" ? args[++i] : arg.startsWith("--remote=") ? arg.slice("--remote=".length) : undefined;
+    if (!name || name.startsWith("-")) {
+      // Never fall back to the local daemon, i.e. the user's own browser.
+      console.error(`invalid remote option: ${JSON.stringify(arg)} needs a remote name, e.g. --remote win`);
+      process.exit(1);
+    }
+    process.env.MA_BROWSER_REMOTE = name;
+  }
 }
 const REMOTE = selectedRemoteName();
 
@@ -170,15 +180,14 @@ async function ensureDaemon(): Promise<void> {
   return daemonStarting;
 }
 
-let remoteChecked = false;
-
 async function startOrConnectDaemon(): Promise<void> {
-  // Over SSH every probe costs a round trip: check once, then let commands fail loudly.
-  if (REMOTE && remoteChecked && cachedDaemonInfo) return;
-  if (await isDaemonRunning()) {
-    remoteChecked = true;
+  // A remote daemon is never started from here, and probing it would cost an
+  // SSH round trip per command: the command itself reports a missing daemon.
+  if (REMOTE) {
+    await getDaemonInfo();
     return;
   }
+  if (await isDaemonRunning()) return;
 
   // Connect-only: defer daemon ownership to the tray. Don't spawn — a
   // 127.0.0.1-bound daemon here would race the tray's 0.0.0.0 daemon and
@@ -314,7 +323,6 @@ async function sendRemoteCommand(info: DaemonInfo, request: Request): Promise<Re
     if (error instanceof DaemonTimeoutError) {
       return { id: request.id, success: false, error: await describeDaemonTimeout(info, request.action, clientTimeout) };
     }
-    remoteChecked = false;
     if (error instanceof RemoteError) return errorResponse(request.id, error.code, error.message, error.hint, error.action);
     return errorResponse(
       request.id,

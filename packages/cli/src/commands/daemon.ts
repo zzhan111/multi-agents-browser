@@ -1,4 +1,4 @@
-import { httpJson, readDaemonJson } from "@ma-browser/shared";
+import { httpJson, readDaemonJson, selectedRemoteName } from "@ma-browser/shared";
 import { ensureDaemon, getDaemonStatus, stopDaemon } from "../daemon-manager.js";
 import { checkDeploy } from "../deploy-check.js";
 
@@ -84,9 +84,11 @@ export async function statusCommand(
   if (health && health.state !== "ok" && health.hint) {
     console.log(`\n⚠️ ${health.hint}`);
   } else if (status.cdpConnected === false) {
-    console.log("\n⚠️ Chrome 未连接。运行 ma-browser daemon stop && ma-browser tab list 重新启动");
+    console.log(selectedRemoteName()
+      ? "\n⚠️ 远程主机上的 Chrome 没有连上 daemon。请在那台机器上处理（Windows 上看托盘），不要从这里重启。"
+      : "\n⚠️ Chrome 未连接。运行 ma-browser daemon stop && ma-browser tab list 重新启动");
   } else {
-    console.log("\n\u{1F4A1} 停止: ma-browser daemon stop");
+    if (!selectedRemoteName()) console.log("\n\u{1F4A1} 停止: ma-browser daemon stop");
   }
 }
 

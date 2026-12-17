@@ -134,6 +134,8 @@ ma-browser - AI Agent 浏览器自动化工具
 
 interface ParsedArgs {
   command: string | null;
+  /** A --remote argument without a usable name: the CLI refuses to run. */
+  badRemote?: string;
   args: string[];
   flags: {
     json: boolean;
@@ -175,7 +177,8 @@ function parseArgs(argv: string[]): ParsedArgs {
   };
 
   let skipNext = false;
-  for (const arg of args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     if (skipNext) {
       skipNext = false;
       continue;
@@ -184,14 +187,14 @@ function parseArgs(argv: string[]): ParsedArgs {
       result.flags.json = true;
     } else if (arg === "--jq") {
       skipNext = true;
-      const nextIdx = args.indexOf(arg) + 1;
+      const nextIdx = i + 1;
       if (nextIdx < args.length) {
         result.flags.jq = args[nextIdx];
         result.flags.json = true;
       }
     } else if (arg === "--port") {
       skipNext = true;
-      const nextIdx = args.indexOf(arg) + 1;
+      const nextIdx = i + 1;
       if (nextIdx < args.length) {
         result.flags.port = parseInt(args[nextIdx], 10);
       }
@@ -207,19 +210,19 @@ function parseArgs(argv: string[]): ParsedArgs {
       result.flags.compact = true;
     } else if (arg === "--depth" || arg === "-d") {
       skipNext = true;
-      const nextIdx = args.indexOf(arg) + 1;
+      const nextIdx = i + 1;
       if (nextIdx < args.length) {
         result.flags.depth = parseInt(args[nextIdx], 10);
       }
     } else if (arg === "--selector" || arg === "-s") {
       skipNext = true;
-      const nextIdx = args.indexOf(arg) + 1;
+      const nextIdx = i + 1;
       if (nextIdx < args.length) {
         result.flags.selector = args[nextIdx];
       }
     } else if (arg === "--days") {
       skipNext = true;
-      const nextIdx = args.indexOf(arg) + 1;
+      const nextIdx = i + 1;
       if (nextIdx < args.length) {
         result.flags.days = parseInt(args[nextIdx], 10);
       }
@@ -232,16 +235,26 @@ function parseArgs(argv: string[]): ParsedArgs {
     } else if (arg === "--browser") {
       // Global `--browser <id>` takes the next token only when it is a value, never
       // another option; `site generate/heal --browser` is a bare switch.
-      const next = args[args.indexOf(arg) + 1];
+      const next = args[i + 1];
       const bareSwitch = result.command === "site" && (result.args[0] === "generate" || result.args[0] === "heal");
       result.flags.browser = "";
       if (!bareSwitch && next !== undefined && !next.startsWith("-")) {
         result.flags.browser = next;
         skipNext = true;
       }
-    } else if (arg === "--remote") {
-      skipNext = true;
-      result.flags.remote = args[args.indexOf(arg) + 1];
+    } else if (/^--?remote(?:$|[=_-])/.test(arg)) {
+      // --remote <name> or --remote=<name>. Anything else (no name, --remote-x,
+      // -remote) is refused: falling back to the local daemon would drive the
+      // user's own browser.
+      const next = args[i + 1];
+      if (arg === "--remote" && next !== undefined && !next.startsWith("-")) {
+        result.flags.remote = next;
+        skipNext = true;
+      } else if (arg.startsWith("--remote=") && arg.length > "--remote=".length) {
+        result.flags.remote = arg.slice("--remote=".length);
+      } else {
+        result.badRemote = arg;
+      }
     } else if (arg === "--out") {
       // download --out <dir>，由子命令通过 process.argv 解析
       skipNext = true;
@@ -285,6 +298,21 @@ async function main(): Promise<void> {
   setJqExpression(parsed.flags.jq);
   setGlobalBrowser(parsed.flags.browser || undefined);
   setJsonOutput(parsed.flags.json);
+  // `--remote status` with nothing after it took "status" as the remote's name.
+  if (parsed.flags.remote !== undefined && !parsed.command && !parsed.flags.help && !parsed.flags.version && !process.argv.includes("--mcp")) {
+    parsed.badRemote = `--remote ${parsed.flags.remote}`;
+  }
+  if (parsed.badRemote !== undefined) {
+    const error = usageError(`invalid remote option: ${JSON.stringify(parsed.badRemote)} needs a remote name followed by a command`, [
+      "用法：ma-browser --remote <name> <command>",
+      "示例：ma-browser --remote win tab list",
+    ]);
+    const info = explainError(error.message, error as Partial<ErrorInfo>);
+    if (parsed.flags.json) console.log(JSON.stringify({ success: false, ...info }));
+    else console.error(`错误：${error.message}\n提示：${info.hint}\n下一步：${info.action}`);
+    process.exitCode = 1;
+    return;
+  }
   setRemote(parsed.flags.remote);
 
   // 解析全局 --tab 参数
@@ -310,7 +338,12 @@ async function main(): Promise<void> {
     const { spawn } = await import("node:child_process");
     const remote = selectedRemoteName();
     const child = spawn(process.execPath, [mcpPath, ...(remote ? ["--remote", remote] : [])], { stdio: "inherit" });
-    child.on("exit", (code) => process.exit(code ?? 0));
+    // Wait for the MCP server: returning would let main().finally() exit this
+    // process (and close the client's stdio) before the server answers.
+    process.exitCode = await new Promise<number>((resolve) => {
+      child.on("exit", (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+      child.on("error", () => resolve(1));
+    });
     return;
   }
 
@@ -540,7 +573,7 @@ async function main(): Promise<void> {
         const remoteName = selectedRemoteName();
         if (remoteName && daemonSubcommand !== "status") {
           // The remote daemon belongs to its own machine (the Windows tray).
-          throw Object.assign(new Error(`daemon ${daemonSubcommand ?? ""} is not available with --remote ${remoteName}`), {
+          throw Object.assign(new Error(`"daemon${daemonSubcommand ? ` ${daemonSubcommand}` : ""}" is not available with --remote ${remoteName}`), {
             hint: "远程 daemon 由它所在的机器管理（Windows 上是托盘），不能从这里启动或停止。",
             action: `ma-browser --remote ${remoteName} status`,
             code: "bad_request",
