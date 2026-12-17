@@ -1,2 +1,4 @@
 # cmd.exe needs CRLF in batch files.
 *.cmd text eol=crlf
+# PowerShell scripts stay LF (with a UTF-8 BOM) on every checkout, so a Windows clone matches the tests.
+*.ps1 text eol=lf
