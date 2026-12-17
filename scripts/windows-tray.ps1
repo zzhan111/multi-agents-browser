@@ -110,8 +110,9 @@ function Write-TrayLog([string]$level, [string]$message) {
       }
       Move-Item -LiteralPath $file -Destination "$file.1" -Force
     }
-    # Nothing here should carry the daemon token; mask anything that looks like one anyway.
-    $safe = $message -replace '(?i)(bearer\s+|token\W{1,3})[A-Za-z0-9._~+/=-]{8,}', '$1<redacted>'
+    # Callers log strings, never objects that hold the daemon token; mask anything that looks
+    # like one anyway, including JSON with any spacing ('"token":  "…"' from PS 5.1 ConvertTo-Json).
+    $safe = $message -replace '(?i)(bearer\s+|token[\s"''`:=]{1,8})[A-Za-z0-9._~+/=-]{8,}', '$1<redacted>'
     $line = '{0} [{1}] [tray {2}] {3}' -f (Get-Date).ToString('o'), $level, $PID, $safe
     [IO.File]::AppendAllText($file, $line + "`n", (New-Object System.Text.UTF8Encoding $false))
   } catch { }
@@ -296,20 +297,26 @@ function Set-TrayHealth($result) {
     if ($script:healthFailures -ge 2 -or $script:stopped) { Write-TrayLog info '后台恢复响应' }
     $script:healthFailures = 0
     if ($script:stopped) { $script:stopped = $false; $script:stopReason = '' }
-    if ($null -eq $script:healthySince) { $script:healthySince = $now }
-    if ($script:startAttempts -gt 0 -and ($now - $script:healthySince).TotalSeconds -ge $script:stableSeconds) {
-      Write-TrayLog info "后台已稳定运行 $($script:stableSeconds) 秒，连续启动计数清零（此前 $($script:startAttempts) 次）"
-      $script:startAttempts = 0
-    }
     $n = $status.connectedBrowserCount
     # A daemon that lists tabs while every command times out is not "connected".
     $health = $status.health
-    if ($status.cdpConnected -and $health -and $health.state -in @('degraded', 'stalled')) {
+    $sick = $health -and $health.state -in @('degraded', 'stalled')
+    # Only a daemon that is connected and healthy for a full minute clears the start count. A
+    # daemon that answers but is degraded, or never reaches the browser, keeps it, so a daemon
+    # that limps for a while and then crashes again still runs into the 5-start limit.
+    if ($status.cdpConnected -and -not $sick) {
+      if ($null -eq $script:healthySince) { $script:healthySince = $now }
+      if ($script:startAttempts -gt 0 -and ($now - $script:healthySince).TotalSeconds -ge $script:stableSeconds) {
+        Write-TrayLog info "后台已稳定运行 $($script:stableSeconds) 秒，连续启动计数清零（此前 $($script:startAttempts) 次）"
+        $script:startAttempts = 0
+      }
+    } else { $script:healthySince = $null }
+    if ($status.cdpConnected -and $sick) {
       $reason = (@($health.reasons) | Where-Object { $_ }) -join '; '
       if (-not $script:degraded) { Write-TrayLog warn "后台降级（$($health.state)）：$reason" }
       $script:degraded = $true
       Update-RecoveryItems
-      Set-StatusText "降级：$reason（可点“重新连接”）"
+      Set-StatusText "降级：$reason（可点「重新连接」）"
       return
     }
     if ($script:degraded) { Write-TrayLog info '后台不再降级' }
@@ -347,10 +354,10 @@ function Set-TrayHealth($result) {
     $script:stopped = $true
     $script:stopReason = "后台连续启动 $($script:startAttempts) 次仍无响应"
     if ($script:lastStartError) { $script:stopReason += "（$($script:lastStartError)）" }
-    Write-TrayLog error "停止自动重启：$($script:stopReason)。详见 daemon.log；修好后右键点“重启后台”。"
+    Write-TrayLog error "停止自动重启：$($script:stopReason)。详见 daemon.log；修好后右键点「重启后台」。"
     Update-RecoveryItems
     Set-StatusText "已停止：$($script:stopReason)"
-    Show-Balloon 'ma-browser 已停止自动重启' "$($script:stopReason)。修好后右键点“重启后台”。"
+    Show-Balloon 'ma-browser 已停止自动重启' "$($script:stopReason)。修好后右键点「重启后台」。"
     return
   }
   if ($now -lt $script:nextStartAt) {
@@ -611,6 +618,8 @@ if (-not $acquired) {
   $mutex.Dispose()
   return
 }
+# Local\ is per session; this Global\ marker lets `ma-browser mode` over ssh see the tray too.
+try { $globalMarker = New-Object System.Threading.Mutex($false, "Global\$($script:instance)") } catch { $globalMarker = $null }
 try {
   Initialize-TrayInterop
   $root = Split-Path -Parent $PSScriptRoot
@@ -763,6 +772,7 @@ try {
   if ($menu) { Reset-BrowserItems; $menu.Dispose() }
   foreach ($job in $pending.Values) { [MaTrayResources]::StopWorker($job.Pipeline) }
   if ($pool) { [MaTrayResources]::ClosePool($pool) }
+  if ($globalMarker) { $globalMarker.Dispose() }
   $mutex.ReleaseMutex()
   $mutex.Dispose()
 }

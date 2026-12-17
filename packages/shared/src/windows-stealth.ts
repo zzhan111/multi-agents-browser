@@ -232,11 +232,16 @@ public static class MaBrowserStealthWin32 {
     else SetWindowLong32(hWnd, GWL_EXSTYLE, unchecked((int)value));
   }
 
-  public static bool IsTrayRunning() {
-    Mutex m;
-    if (Mutex.TryOpenExisting("Local\\ma-browser-tray", out m)) {
-      m.Dispose();
-      return true;
+  // The tray holds Local\\<instance> (its single-instance lock, per session) and a
+  // Global\\<instance> marker, so a caller in another session (ssh) still sees it.
+  public static bool IsTrayRunning(string instance) {
+    if (String.IsNullOrEmpty(instance)) instance = "ma-browser-tray";
+    foreach (string scope in new string[] { "Local\\", "Global\\" }) {
+      Mutex m;
+      if (Mutex.TryOpenExisting(scope + instance, out m)) {
+        m.Dispose();
+        return true;
+      }
     }
     return false;
   }
@@ -438,13 +443,13 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
     if ($op -eq 'status') {
       $tPid = if ($cmd.targetPid) { [uint32]$cmd.targetPid } else { [uint32]0 }
       $st = [MaBrowserStealthWin32]::GetStatus($tPid, $cls)
-      $resp = @{ id = $reqId; ok = $true; trayRunning = [MaBrowserStealthWin32]::IsTrayRunning(); windowCount = $st[0]; stealth = ($st[1] -eq 1) }
+      $resp = @{ id = $reqId; ok = $true; trayRunning = [MaBrowserStealthWin32]::IsTrayRunning($env:MA_BROWSER_TRAY_INSTANCE); windowCount = $st[0]; stealth = ($st[1] -eq 1) }
     } elseif ($op -eq 'hide') {
       $n = [MaBrowserStealthWin32]::HideWindows([uint32]$cmd.targetPid, $cls)
-      $resp = @{ id = $reqId; ok = $true; trayRunning = [MaBrowserStealthWin32]::IsTrayRunning(); affectedCount = $n }
+      $resp = @{ id = $reqId; ok = $true; trayRunning = [MaBrowserStealthWin32]::IsTrayRunning($env:MA_BROWSER_TRAY_INSTANCE); affectedCount = $n }
     } elseif ($op -eq 'show') {
       $res = [MaBrowserStealthWin32]::ShowWindows([uint32]$cmd.targetPid, [bool]$cmd.focus, $cls)
-      $resp = @{ id = $reqId; ok = $true; trayRunning = [MaBrowserStealthWin32]::IsTrayRunning(); affectedCount = $res[0]; focused = ($res[1] -eq 1) }
+      $resp = @{ id = $reqId; ok = $true; trayRunning = [MaBrowserStealthWin32]::IsTrayRunning($env:MA_BROWSER_TRAY_INSTANCE); affectedCount = $res[0]; focused = ($res[1] -eq 1) }
     } elseif ($op -eq 'findPid') {
       $port = [int]$cmd.port
       $prof = ([string]$cmd.profileDir).Replace('\', '/').ToLowerInvariant()
