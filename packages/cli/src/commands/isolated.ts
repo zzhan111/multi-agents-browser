@@ -13,16 +13,25 @@ export interface IsolatedOptions {
   json?: boolean;
 }
 
+/** A usage mistake: English reason, Chinese hint, a command that works. */
+function usage(error: string): Error {
+  return Object.assign(new Error(error), {
+    code: "bad_request",
+    hint: "启动用 isolated start（加 --headed 开窗口），关闭用 isolated stop 加上 start 返回的浏览器 ID。",
+    action: "ma-browser isolated start",
+  });
+}
+
 export async function isolatedCommand(args: string[], options: IsolatedOptions = {}): Promise<void> {
   const sub = args[0];
   let response: Response;
   if (sub === "start") {
     response = await sendCommand({ id: generateId(), action: "isolated_start", headed: process.argv.includes("--headed") });
   } else if (sub === "stop") {
-    if (!args[1]) throw new Error("用法：ma-browser isolated stop <id>（id 是 isolated start 返回的浏览器 ID）");
+    if (!args[1]) throw usage("isolated stop: missing browser id");
     response = await sendCommand({ id: generateId(), action: "isolated_stop", browser: args[1] });
   } else {
-    throw new Error("用法：ma-browser isolated start [--headed] | ma-browser isolated stop <id>");
+    throw usage(sub ? `isolated: unknown subcommand ${sub}` : "isolated: missing subcommand");
   }
 
   if (options.json) {
@@ -31,8 +40,9 @@ export async function isolatedCommand(args: string[], options: IsolatedOptions =
     return;
   }
   if (!response.success) {
-    console.error(`错误: ${response.error}`);
-    process.exit(1);
+    throw Object.assign(new Error(response.error ?? "isolated command failed"), {
+      code: response.code, hint: response.hint, action: response.action,
+    });
   }
   const data = response.data ?? {};
   if (sub === "start") {

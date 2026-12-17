@@ -129,6 +129,17 @@ await h.run(async () => {
     for (const t of mainTabs) assert.ok(after.includes(t), `main browser tab ${t} untouched`);
     const err = await cli(me, ["isolated", "stop", String(h.cdpPort)], { allowFailure: true });
     assert.equal(err.success, false, "isolated stop refuses a browser it did not start");
+    assert.equal(err.code, "not_isolated", JSON.stringify(err));
+    const ro = await cli({ ...me, BB_SESSION_SCOPE: "read-only" }, ["isolated", "start"], { allowFailure: true });
+    assert.equal(ro.success, false, "a read-only session cannot start an isolated browser");
+    const bad = await cli(me, ["isolated"], { allowFailure: true });
+    for (const [name, e] of [["not isolated", err], ["read-only", ro], ["usage", bad]]) {
+      assert.ok(e.hint, `${name}: has a hint`);
+      assert.equal(hintProblem(e.hint), null, `${name}: ${e.hint}`);
+      assert.doesNotMatch(e.error, /\p{Script=Han}/u, `${name}: the error is English`);
+      assert.ok(!e.error.includes(e.hint), `${name}: the hint is not repeated in the error`);
+    }
+    assert.equal(bad.action, "ma-browser isolated start");
   });
 
   await check("gray: a daemon that dies leaves nothing behind once the next daemon starts", async () => {
@@ -149,12 +160,15 @@ await h.run(async () => {
     const decoyPort = await freePort();
     mkdirSync(join(home, "browser"), { recursive: true });
     writeFileSync(join(home, "browser", "orange"), "");
+    mkdirSync(join(home, "state"), { recursive: true });
+    writeFileSync(join(home, "state", "attached-browsers.json"), JSON.stringify([{ host: "127.0.0.1", port: decoyPort }]));
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !["MA_BROWSER_NO_LAUNCH", "BB_BROWSER_CDP_URL", "BB_BROWSER_CDP_URLS", "BB_SESSION_ID"].includes(k)));
     Object.assign(env, {
       BB_BROWSER_HOME: home,
       MA_BROWSER_EXECUTABLE: CHROMIUM,
-      // A decoy debuggable browser on a scanned port: orange must not take it.
-      BB_CDP_SCAN_PORTS: String(decoyPort),
+      // A decoy debuggable browser saved as attached by an earlier run: orange
+      // must not restore it. (BB_CDP_DISCOVERY=all is not used here: its scan
+      // always includes 19825, which would reach the user's Work browser.)
       ...(HYPR ? { MA_BROWSER_HEADLESS: "0" } : { MA_BROWSER_HEADLESS: "1" }),
     });
     let rule = null;
@@ -175,9 +189,10 @@ await h.run(async () => {
     };
     try {
       decoy = spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${decoyPort}`, `--user-data-dir=${join(home, "decoy")}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
+      for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${decoyPort}/json/version`); break; } catch { await sleep(100); } }
       if (HYPR) {
         // Off screen and never focused, so the test does not take over the desktop.
-        rule = "ma_e2e_orange_rule";
+        rule = `ma_e2e_orange_rule_${process.pid}`;
         hypr("eval", `${rule} = hl.window_rule({ match = { class = "^ma-browser-orange$" }, float = true, no_initial_focus = true, move = "6000 6000", suppress_event = "activate activatefocus" })`);
       }
       await startDaemon();
@@ -188,7 +203,9 @@ await h.run(async () => {
       assert.equal(main.id, String(port));
       assert.notEqual(port, 19825);
       assert.notEqual(port, decoyPort, "the decoy was not adopted");
-      assert.ok(!st.browsers.some((b) => b.id === String(decoyPort)), "the decoy is not attached at all");
+      await sleep(4000); // auto-attach runs after the default browser is up
+      const later = await run(["status"]);
+      assert.ok(!later.browsers.some((b) => b.id === String(decoyPort)), `the decoy is not attached at all: ${JSON.stringify(later.browsers)}`);
       loopbackOnly(port);
       const profile = join(home, "browser", "profile");
       assert.equal(statSync(profile).mode & 0o777, 0o700, "profile is private");
@@ -237,21 +254,25 @@ await h.run(async () => {
 
   if (HYPR) {
     await check("item 15: a headed window outside the viewport screenshots or fails fast, never pointing at tab select again", async () => {
-      const rule = "ma_e2e_gray_rule";
+      const rule = `ma_e2e_gray_rule_${process.pid}`;
       hypr("eval", `${rule} = hl.window_rule({ match = { class = "^ma-browser-gray$" }, float = true, no_initial_focus = true, move = "6000 6000", suppress_event = "activate activatefocus" })`);
       let id;
+      let mine = () => [];
       try {
         const focused = JSON.parse(hypr("activewindow", "-j")).address;
         const a = await cli(me, ["isolated", "start", "--headed"]);
         id = a.data.browser;
+        // Only this run's window: another run may have a gray window open too.
+        const pid = JSON.parse(readFileSync(join(a.data.isolated.dir, "owner.json"), "utf8")).pid;
+        mine = () => clientsOf("ma-browser-gray").filter((c) => c.pid === pid);
         const tab = (await cli(me, ["open", `${origin}/offscreen`, "--browser", id])).data.tab;
         let win;
-        for (let i = 0; i < 30 && !(win = clientsOf("ma-browser-gray")[0]); i++) await sleep(200);
+        for (let i = 0; i < 30 && !(win = mine()[0]); i++) await sleep(200);
         assert.ok(win, "hyprctl shows the gray window");
         hypr("dispatch", `hl.dsp.window.move({ x = 8000, y = 8000, window = "address:${win.address}" })`);
         await sleep(500);
         const mon = JSON.parse(hypr("monitors", "-j"));
-        const at = clientsOf("ma-browser-gray")[0].at;
+        const at = mine()[0].at;
         assert.ok(!mon.some((m) => at[0] < m.x + m.width && at[1] < m.y + m.height && at[0] >= m.x - 1e4), `window at ${at} is outside every monitor`);
         await cli(me, ["tab", "select", "--id", tab]);
         const t = performance.now();
@@ -279,7 +300,7 @@ await h.run(async () => {
         if (id) await cli(me, ["isolated", "stop", id], { allowFailure: true });
         hypr("eval", `${rule}:set_enabled(false)`);
       }
-      assert.equal(clientsOf("ma-browser-gray").length, 0, "window closed");
+      assert.equal(mine().length, 0, "window closed");
     });
   }
 });

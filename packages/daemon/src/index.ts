@@ -24,6 +24,7 @@ import {
   inspectCdp,
   isLoopbackHost,
   orangeTierEnabled,
+  readManagedPort,
   resolveCdpEndpoint,
   sweepIsolatedBrowsers,
   windowsStealth,
@@ -255,6 +256,13 @@ async function discoverCdpPort(
 
   // Throwing here is non-fatal: bringUpCdp() catches it and retries, so the
   // daemon self-heals once a browser becomes available.
+  if (orange) {
+    throw new Error(
+      process.env.MA_BROWSER_NO_LAUNCH === "1"
+        ? "orange tier: ma's login browser is not running, and MA_BROWSER_NO_LAUNCH=1 forbids starting it"
+        : "orange tier: could not launch ma's login browser (no Chrome/Chromium found, or it did not open a debugging port within 25s)",
+    );
+  }
   throw new Error(
     launch
       ? `Cannot connect to Chrome CDP at ${options.cdpHost}:${options.cdpPort}, and could not launch a ` +
@@ -271,6 +279,19 @@ async function discoverCdpPort(
  */
 async function autoAttach(pool: BrowserPool, options: DaemonOptions): Promise<void> {
   if (options.strictCdp) return;
+  // Orange tier: the daemon drives its own login browser. Browsers saved by
+  // earlier runs or found by scanning (the user's Work Chromium among them) are
+  // never attached by default; only endpoints named in BB_BROWSER_CDP_URL(S) are.
+  if (orangeTierEnabled()) {
+    for (const addr of envCdpAddresses()) {
+      try {
+        await pool.attach(addr, { persist: false });
+      } catch (err) {
+        console.error(`[Daemon] Could not attach ${addr.host}:${addr.port}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return;
+  }
   // Never let a restore failure become an unhandled rejection: that kills the daemon (#51).
   pool.restoreAttachments().catch((err) => {
     console.error(`[Daemon] Restoring saved browsers failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
@@ -313,7 +334,10 @@ async function main(): Promise<void> {
   // a sensible cdpPort to report before the first connect.
   const tabManager = new TabStateManager();
   const history = new CommandHistory();
-  const cdp = new CdpConnection(options.cdpHost, options.cdpPort, tabManager);
+  // In the orange tier the browser is never on --cdp-port: seed the placeholder
+  // with the managed browser's last port (or 0) so /status never shows 19825.
+  const seedPort = orangeTierEnabled() ? readManagedPort() ?? 0 : options.cdpPort;
+  const cdp = new CdpConnection(options.cdpHost, seedPort, tabManager);
   const stateStore = new StateStore(path.join(DAEMON_DIR, "state"));
   const pool = new BrowserPool(cdp, stateStore, { strictCdp: options.strictCdp });
   const runtimeStatus: DaemonRuntimeStatus = { needsBrowserConsent: false };
@@ -400,7 +424,7 @@ async function main(): Promise<void> {
   process.stdout.write(
     `BB_DAEMON_READY ${JSON.stringify({
       daemonPort: options.port,
-      cdpPort: options.cdpPort,
+      cdpPort: seedPort,
     })}\n`,
   );
 

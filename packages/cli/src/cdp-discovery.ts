@@ -1,9 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
   MANAGED_PORT_FILE,
-  envCdpAddresses,
   inspectCdp,
-  resolveCdpEndpoint,
   type CdpAddress,
 } from "@ma-browser/shared";
 
@@ -47,17 +45,4 @@ export function preferredCdpEndpoint(): CdpAddress | undefined {
   return preferred[0] ?? (Number.isInteger(explicitPort) && explicitPort > 0
     ? { host: "127.0.0.1", port: explicitPort }
     : undefined);
-}
-
-export async function discoverCdpPort(): Promise<{ host: string; port: number } | null> {
-  const explicit: CdpAddress[] = [...preferred, ...envCdpAddresses()];
-  const explicitPort = Number.parseInt(getArgValue("--port") ?? "", 10);
-  if (Number.isInteger(explicitPort) && explicitPort > 0) {
-    explicit.push({ host: "127.0.0.1", port: explicitPort });
-  }
-  const resolved = await resolveCdpEndpoint({
-    explicit,
-    managedOnly: process.env.MA_BROWSER_TRAY_MANAGED === "1",
-  });
-  return resolved ? { host: resolved.host, port: resolved.port } : null;
 }

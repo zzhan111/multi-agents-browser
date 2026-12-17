@@ -295,6 +295,19 @@ export class HttpServer {
       // Browser discovery/attach must work while no browser is connected yet.
       if (request.action === "cdp_list" || request.action === "cdp_attach" || request.action === "cdp_detach" ||
           request.action === "isolated_start" || request.action === "isolated_stop") {
+        // Starting or stopping a browser changes the machine, not just a page: not for read-only sessions.
+        if ((request.action === "isolated_start" || request.action === "isolated_stop") && req.headers["x-bb-session-scope"] === "read-only") {
+          // Same transport as the other cdp_* answers: a structured failure, not an HTTP error.
+          this.sendJson(res, 200, {
+            id: request.id,
+            success: false,
+            code: "forbidden",
+            error: `${request.action}: refused for a read-only session`,
+            hint: "只读会话不能启动或关闭隔离浏览器。需要隔离浏览器时，请用普通会话运行这条命令。",
+            action: "",
+          });
+          return;
+        }
         const finish = this.history?.record(request.action, request, (req.headers["x-bb-session"] as string | undefined) ?? "default");
         const response = await dispatchCdpRequest(this.cdp, request);
         finish?.(response.success);
