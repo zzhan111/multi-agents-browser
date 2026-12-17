@@ -5,12 +5,16 @@
 // tab select the screenshot works. Needs DISPLAY for the headed browser;
 // without one it checks the headless browser, which brings the tab forward
 // itself, so the screenshot must simply succeed.
+// On Hyprland the window opens floating and never takes focus, and the test
+// needs an unlocked session with a lit screen (it says so if not).
 // Usage: CHROMIUM=<chrome> [DISPLAY=:99] node scripts/e2e-23-headed-screenshot.mjs [dist]
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
 
+const HYPR = !!process.env.HYPRLAND_INSTANCE_SIGNATURE && !!process.env.DISPLAY;
+const hypr = (...a) => execFileSync("hyprctl", a, { encoding: "utf8" });
 const h = await startHarness();
 const { cli, origin, check } = h;
 const owner = { BB_SESSION_ID: "owner" };
@@ -34,9 +38,23 @@ function backgroundShot(r, ms, tab, own) {
 await h.run(async () => {
   if (process.env.DISPLAY) {
     await check("headed browser: a background tab's screenshot gives an image or a one-step fix; tab select then works", async () => {
+      if (HYPR) {
+        // A locked session or a dark screen gives no window any frame, so no
+        // headed screenshot can work: report that instead of a timeout.
+        const locked = JSON.parse(hypr("-j", "locked")).locked === true;
+        const lit = JSON.parse(hypr("monitors", "-j")).filter((m) => m.dpmsStatus).map((m) => m.name);
+        assert.ok(!locked && lit.length > 0, `precondition: the Hyprland session is ${locked ? "locked" : "unlocked"} and ${lit.length ? `${lit.join(", ")} is on` : "every monitor is off (DPMS)"}; unlock and wake the screen, then rerun this test`);
+      }
       const port = await freePort();
       const U = String(port);
-      const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", [`--remote-debugging-port=${port}`, `--user-data-dir=${join(h.home, "headed-profile")}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--window-size=1024,768", "about:blank"], { stdio: "ignore", env: process.env });
+      // On Hyprland the window opens floating on the visible workspace without
+      // ever taking focus, so the test does not take over the desktop.
+      const cls = `ma-e2e-headed-${process.pid}`;
+      const rule = HYPR ? `ma_e2e_headed_rule_${process.pid}` : null;
+      if (rule) {
+        hypr("eval", `${rule} = hl.window_rule({ match = { class = "^${cls}$" }, float = true, no_initial_focus = true, size = "800 600", move = "40 40", suppress_event = "activate activatefocus" })`);
+      }
+      const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", [`--remote-debugging-port=${port}`, `--user-data-dir=${join(h.home, "headed-profile")}`, `--class=${cls}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--window-size=1024,768", "about:blank"], { stdio: "ignore", env: process.env });
       try {
         for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); break; } catch { await sleep(100); } }
         await cli(owner, ["cdp", "attach", U]);
@@ -63,6 +81,7 @@ await h.run(async () => {
         await cli(owner, ["cdp", "detach", U]);
       } finally {
         await h.stopped(chrome);
+        if (rule) hypr("eval", `${rule}:set_enabled(false)`);
       }
     });
   } else {
