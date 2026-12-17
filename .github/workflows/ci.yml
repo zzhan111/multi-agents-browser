@@ -44,6 +44,8 @@ jobs:
       # Ubuntu 24.04 blocks unprivileged user namespaces, which Chrome's sandbox needs;
       # allow them instead of running Chrome with --no-sandbox.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The --remote e2e runs a user-mode sshd on loopback in place of the remote machine.
+      - run: command -v sshd || test -x /usr/sbin/sshd || (sudo apt-get update && sudo apt-get install -y openssh-server)
       - uses: browser-actions/setup-chrome@v1
         id: chrome
         with:

@@ -7,9 +7,10 @@
 
 import { browserDownRecovery } from "./errors.js";
 import { readFile } from "node:fs/promises";
-import { request as httpRequest } from "node:http";
+import { Agent, request as httpRequest } from "node:http";
 import { homedir, release } from "node:os";
 import { join } from "node:path";
+import { type RemoteConfig, refreshRemoteToken, remoteSocket, remoteToken, selectedRemote } from "./remote.js";
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -27,6 +28,8 @@ export interface DaemonInfo {
   host: string;
   port: number;
   token: string;
+  /** Set when the daemon is on another machine, reached over SSH (`--remote`). */
+  remote?: RemoteConfig;
 }
 
 // ---------------------------------------------------------------------------
@@ -34,6 +37,11 @@ export interface DaemonInfo {
 // ---------------------------------------------------------------------------
 
 export async function readDaemonJson(homeDir?: string): Promise<DaemonInfo | null> {
+  // `--remote <name>`: the daemon lives on another machine. Its errors (not
+  // configured, unreachable) propagate: falling back to a local daemon would
+  // silently drive the wrong browser.
+  const remote = homeDir ? undefined : selectedRemote();
+  if (remote) return { pid: 0, host: "127.0.0.1", port: remote.port, token: await remoteToken(remote), remote };
   try {
     const file = homeDir || process.env.BB_BROWSER_HOME
       ? join(homeDir ?? process.env.BB_BROWSER_HOME!, "daemon.json")
@@ -200,14 +208,46 @@ export class DaemonTimeoutError extends Error {
   }
 }
 
-export function httpJson<T>(
+export async function httpJson<T>(
   method: "GET" | "POST",
   urlPath: string,
-  info: { host: string; port: number; token: string },
+  info: { host: string; port: number; token: string; remote?: RemoteConfig },
   body?: unknown,
   timeout = 5000,
   opts: { resolveStatuses?: readonly number[]; headers?: Record<string, string> } = {},
 ): Promise<T> {
+  try {
+    return await httpJsonOnce<T>(method, urlPath, info, body, timeout, opts);
+  } catch (error) {
+    // A remote daemon rotates its token on every restart: fetch it again once.
+    if (!info.remote || !(error instanceof DaemonHttpError) || error.status !== 401) throw error;
+    info.token = await refreshRemoteToken(info.remote);
+    return httpJsonOnce<T>(method, urlPath, info, body, timeout, opts);
+  }
+}
+
+/** One-shot Agent whose only connection is an SSH stdio stream to the remote daemon. */
+function remoteAgent(remote: RemoteConfig): Agent {
+  const agent = new Agent({ keepAlive: false });
+  agent.createConnection = (() => remoteSocket(remote)) as unknown as Agent["createConnection"];
+  return agent;
+}
+
+class DaemonHttpError extends Error {
+  constructor(readonly status: number, raw: string) {
+    super(`Daemon HTTP ${status}: ${raw}`);
+  }
+}
+
+function httpJsonOnce<T>(
+  method: "GET" | "POST",
+  urlPath: string,
+  info: { host: string; port: number; token: string; remote?: RemoteConfig },
+  body: unknown,
+  timeout: number,
+  opts: { resolveStatuses?: readonly number[]; headers?: Record<string, string> },
+): Promise<T> {
+  const remote = info.remote;
   return new Promise((resolveP, reject) => {
     const payload = body !== undefined ? JSON.stringify(body) : undefined;
     const req = httpRequest(
@@ -216,6 +256,9 @@ export function httpJson<T>(
         port: info.port,
         path: urlPath,
         method,
+        // Node uses createConnection only through an Agent; with agent:false it
+        // would silently dial host:port on this machine instead.
+        ...(remote ? { agent: remoteAgent(remote) } : {}),
         headers: {
           Authorization: `Bearer ${info.token}`,
           ...sessionHeaders(),
@@ -246,7 +289,7 @@ export function httpJson<T>(
             }
           }
           if (status >= 400) {
-            reject(new Error(`Daemon HTTP ${res.statusCode}: ${raw}`));
+            reject(new DaemonHttpError(status, raw));
             return;
           }
           try {

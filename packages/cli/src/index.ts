@@ -19,6 +19,8 @@ import { backCommand, forwardCommand, refreshCommand } from "./commands/nav.js";
 import { checkCommand, uncheckCommand } from "./commands/check.js";
 import { selectCommand } from "./commands/select.js";
 import { uploadCommand } from "./commands/upload.js";
+import { downloadCommand } from "./commands/download.js";
+import { remoteCommand } from "./commands/remote.js";
 import { evalCommand } from "./commands/eval.js";
 import { tabCommand } from "./commands/tab.js";
 import { cdpCommand } from "./commands/cdp.js";
@@ -34,7 +36,7 @@ import { historyCommand } from "./commands/history.js";
 import { shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
 import { getDaemonPath } from "./daemon-manager.js";
 import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
-import { browserModeDetail, explainError, type BrowserModeAction, type ErrorInfo } from "@ma-browser/shared";
+import { browserModeDetail, explainError, selectedRemoteName, setRemote, type BrowserModeAction, type ErrorInfo } from "@ma-browser/shared";
 
 declare const __BB_BROWSER_VERSION__: string;
 
@@ -77,6 +79,7 @@ ma-browser - AI Agent 浏览器自动化工具
   check/uncheck <ref>          勾选/取消复选框
   select <ref> <val>           下拉框选择
   upload <ref|sel> <file...>   给文件 input 设置本地文件（--force 跳过 accept 校验）
+  download <ref|sel> [--out <dir>] 点击下载链接，把文件存到本机（默认 ~/Downloads/ma-browser）
   press <key>                  发送按键
   scroll <dir> [px]            滚动页面
 
@@ -107,6 +110,11 @@ ma-browser - AI Agent 浏览器自动化工具
   history search|domains       查看浏览历史
   daemon [start|status|stop]   管理 daemon（start: 后台启动）
 
+远程（经 SSH 按需连接另一台机器上的 daemon，不转发端口）：
+  remote add <name> --ssh <host>  登记远程 daemon（写入 ~/.bb-browser/remotes.json）
+  remote list                  列出已登记的远程
+  --remote <name> <command>    对远程 daemon 执行命令，如 ma-browser --remote win tab list
+
 选项：
   --json               以 JSON 格式输出
   --port <n>           指定 Chrome CDP 端口
@@ -117,6 +125,7 @@ ma-browser - AI Agent 浏览器自动化工具
   -d, --depth <n>      限制树深度（snapshot 命令）
   -s, --selector <sel> 限定 CSS 选择器范围（snapshot 命令）
   --tab <tabId>        指定操作的标签页 ID
+  --remote <name>      命令发给登记过的远程 daemon（也可设 MA_BROWSER_REMOTE）
   --browser <id>       未指定 --tab 时把命令/新标签页路由到该浏览器（cdp list 的 ID）
   --mcp                启动 MCP server（用于 Claude Code / Cursor 等 AI 工具）
   --help, -h           显示帮助信息
@@ -142,6 +151,8 @@ interface ParsedArgs {
     since?: string;
     /** `--browser` value; "" when given without one (site generate/heal switch). */
     browser?: string;
+    /** `--remote <name>`: send commands to a daemon on another machine over SSH. */
+    remote?: string;
   };
 }
 
@@ -228,6 +239,15 @@ function parseArgs(argv: string[]): ParsedArgs {
         result.flags.browser = next;
         skipNext = true;
       }
+    } else if (arg === "--remote") {
+      skipNext = true;
+      result.flags.remote = args[args.indexOf(arg) + 1];
+    } else if (arg === "--out") {
+      // download --out <dir>，由子命令通过 process.argv 解析
+      skipNext = true;
+    } else if (arg === "--ssh" || arg === "--daemon-json") {
+      // remote add 的参数，由子命令通过 process.argv 解析
+      skipNext = true;
     } else if (arg === "--intent") {
       // tab claim --intent <text>，由子命令通过 process.argv 解析
       skipNext = true;
@@ -265,6 +285,7 @@ async function main(): Promise<void> {
   setJqExpression(parsed.flags.jq);
   setGlobalBrowser(parsed.flags.browser || undefined);
   setJsonOutput(parsed.flags.json);
+  setRemote(parsed.flags.remote);
 
   // 解析全局 --tab 参数
   const tabArgIdx = process.argv.indexOf('--tab');
@@ -287,7 +308,8 @@ async function main(): Promise<void> {
   if (process.argv.includes("--mcp")) {
     const mcpPath = fileURLToPath(new URL("./mcp.js", import.meta.url));
     const { spawn } = await import("node:child_process");
-    const child = spawn(process.execPath, [mcpPath], { stdio: "inherit" });
+    const remote = selectedRemoteName();
+    const child = spawn(process.execPath, [mcpPath, ...(remote ? ["--remote", remote] : [])], { stdio: "inherit" });
     child.on("exit", (code) => process.exit(code ?? 0));
     return;
   }
@@ -469,6 +491,25 @@ async function main(): Promise<void> {
         break;
       }
 
+      case "download": {
+        const target = parsed.args[0];
+        if (!target) {
+          throw usageError("缺少 ref 或 selector", ["用法：ma-browser download <ref|selector> [--out <dir>]", "示例：ma-browser download @7 --out ./files"]);
+        }
+        const outIdx = process.argv.indexOf("--out");
+        await downloadCommand(target, {
+          json: parsed.flags.json,
+          tabId: globalTabId,
+          out: outIdx >= 0 ? process.argv[outIdx + 1] : undefined,
+        });
+        break;
+      }
+
+      case "remote": {
+        remoteCommand(parsed.args[0], parsed.args[1], { json: parsed.flags.json });
+        break;
+      }
+
       case "eval": {
         const script = parsed.args[0];
         if (!script) {
@@ -493,6 +534,15 @@ async function main(): Promise<void> {
 
       case "daemon": {
         const daemonSubcommand = parsed.args[0];
+        const remoteName = selectedRemoteName();
+        if (remoteName && daemonSubcommand !== "status") {
+          // The remote daemon belongs to its own machine (the Windows tray).
+          throw Object.assign(new Error(`daemon ${daemonSubcommand ?? ""} is not available with --remote ${remoteName}`), {
+            hint: "远程 daemon 由它所在的机器管理（Windows 上是托盘），不能从这里启动或停止。",
+            action: `ma-browser --remote ${remoteName} status`,
+            code: "bad_request",
+          });
+        }
         if (daemonSubcommand === "status") {
           await statusCommand({ json: parsed.flags.json });
           break;
