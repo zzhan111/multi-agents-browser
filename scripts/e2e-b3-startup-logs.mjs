@@ -102,7 +102,11 @@ await h.run(async () => {
       ]);
       const verify = await run("systemd-analyze", ["verify", join(home, ".config/systemd/user/ma-browser-daemon.service")]);
       if (verify.code === "ENOENT") console.log("  (systemd-analyze not installed; unit syntax not verified)");
-      else assert.equal(`${verify.stdout}${verify.stderr}`.trim(), "", "systemd-analyze verify reports nothing");
+      else {
+        // The host's own units may draw warnings (GitHub runners do); only ours must be clean.
+        const ours = `${verify.stdout}${verify.stderr}`.split("\n").filter((l) => l.includes("ma-browser-daemon"));
+        assert.deepEqual(ours, [], "systemd-analyze verify reports nothing about our unit");
+      }
 
       // Rerunning with another option set rewrites the unit; NO_LAUNCH appears only when asked for.
       const second = await install(["--env", "MA_BROWSER_NO_LAUNCH=1", "--no-start"]);
