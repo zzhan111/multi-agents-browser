@@ -5,6 +5,27 @@
 > `bb-browser` wording and upstream links (github.com/epiral/bb-browser) for
 > historical accuracy. New entries use the new names.
 
+## [0.14.2](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.1...v0.14.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **daemon:** a hung renderer stops holding up its tab, without failing busy pages ([179e7f5](https://github.com/zzhan111/multi-agents-browser/commit/179e7f52f0f7e57c25dfcf1b4e6f00d244a8210c))
+* **daemon:** after re-attach, a ref resolves to its own node, never by XPath (items 7, 20) ([28e8c06](https://github.com/zzhan111/multi-agents-browser/commit/28e8c0686337b991c29b6d5ad63fcd96ce5fe7ae))
+* **daemon:** batch-2 error codes for tab_crashed and lease release; CI runs every e2e check ([ac5c9df](https://github.com/zzhan111/multi-agents-browser/commit/ac5c9df21c3d9476fe9e6497ed4ac1b466fae4fd))
+* **daemon:** cancel timed-out commands, never resend side effects, real wait and open (batch 2) ([6765320](https://github.com/zzhan111/multi-agents-browser/commit/67653206b53d9ead2a88d1ed9e8e33eca3d1d7de))
+* **daemon:** closeTarget returns once the browser stops listing the tab ([1ca7a15](https://github.com/zzhan111/multi-agents-browser/commit/1ca7a151c5468e2ceed371b3c337962986cbd2a0))
+* **daemon:** leases, sessions, detach/crash and CI gates (batch 2, items 17-20, 22) ([5b0f4d5](https://github.com/zzhan111/multi-agents-browser/commit/5b0f4d59ec7ae759e4dda0eac366947e8429c552))
+* **daemon:** only suggest closing a tab the caller's session opened or claimed ([3dc8619](https://github.com/zzhan111/multi-agents-browser/commit/3dc8619458093d16e77da1bf59f22e80e2121981))
+* **daemon:** open and refresh do not report success when the new page stopped answering ([1eb56f9](https://github.com/zzhan111/multi-agents-browser/commit/1eb56f95cd99c4fc5f6e41079f9d05005a9c1e76))
+* **daemon:** open and refresh recover a crashed or hung tab within seconds ([42c5f79](https://github.com/zzhan111/multi-agents-browser/commit/42c5f798e43261782f6374b355b15f3a017a1c62))
+* **daemon:** refresh recovers an unmarked hung tab; open marks a tab it could not reach; screenshot_timeout says how to recover by tab owner ([9df0288](https://github.com/zzhan111/multi-agents-browser/commit/9df02883df4b3c60797de940981dc82f0ff3b646))
+* **daemon:** target the right element and tab, leave the user's dialogs alone (batch 2, items 7-11) ([4d8e937](https://github.com/zzhan111/multi-agents-browser/commit/4d8e9375cf720c2ec08d151eeccebad3716f1e43))
+* **output:** address batch 2 review of items 13, 14, 16, 21 ([33e17bc](https://github.com/zzhan111/multi-agents-browser/commit/33e17bc2da763f7ac45a8920502aa9dd858fff26))
+* **output:** compact MCP snapshots, error/hint/action on every error, honest MCP tools (batch 2) ([8e15ba7](https://github.com/zzhan111/multi-agents-browser/commit/8e15ba7072fe2b3ac6e7129385a44c554294bf0a))
+* **security:** stop web pages from taking over the daemon (batch 1) ([99c3f98](https://github.com/zzhan111/multi-agents-browser/commit/99c3f989a933d05b3cd488ce7f04d7fd5901c4e2))
+* **shared:** declare readyState and waitedMs on ResponseData, not TabInfo ([8c2bd6d](https://github.com/zzhan111/multi-agents-browser/commit/8c2bd6dee7fcdbc328916f0463b0b9db8d4131c2))
+
 ## [0.14.1](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.0...v0.14.1) (2026-12-11)
 
 Tray, multi-browser and news-generator line on top of the v0.14.0 slim core.
