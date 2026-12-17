@@ -1,9 +1,10 @@
-  gray instance on 127.0.0.1:37687: no cookies, screenshot ok, removed on stop
+  gray instance on 127.0.0.1:37179: no cookies, screenshot ok, removed on stop
   hyprctl: window class ma-browser-orange
-  orange browser pid 984986 on 127.0.0.1:38377, profile /tmp/ma-e2e-orange-VsIqmz/browser/profile
-  off-screen headed window: image in 1007ms
-PASS gray: isolated start is headless, temp profile, random loopback port, no cookies (1666ms)
-PASS gray: two instances run side by side and stopping one leaves the other and the main browser alone (2091ms)
-PASS gray: a daemon that dies leaves nothing behind once the next daemon starts (1567ms)
-PASS orange: the daemon launches ma's own browser on a random loopback port, managed, kept across restart, never adopting another (1508ms)
-PASS item 15: a headed window outside the viewport screenshots or fails fast, never pointing at tab select again (2412ms)
+  orange browser pid 1019538 on 127.0.0.1:34281, profile /tmp/ma-e2e-orange-sxCGdm/browser/profile
+  off-screen headed window: image in 216ms
+  minimised (window state minimized): screenshot_timeout in 85ms; hint: 这个标签已经在窗口最前面，还是截不到图：浏览器窗口不在屏幕上（被移到可见区域外、在另一个工作区或被最小化），或者屏幕熄灭了。再切标签没有用；需要截图就告诉用户把窗口移回屏幕或点亮屏幕。要读页面内容可以用 snapshot。同一标签上的其他命令照常执行。
+PASS gray: isolated start is headless, temp profile, random loopback port, no cookies (1657ms)
+PASS gray: two instances run side by side and stopping one leaves the other and the main browser alone (2253ms)
+PASS gray: a daemon that dies leaves nothing behind once the next daemon starts (1617ms)
+PASS orange: the daemon launches ma's own browser on a random loopback port, managed, kept across restart, never adopting another (1728ms)
+PASS item 15: a headed window outside the viewport screenshots or fails fast, never pointing at tab select again (2209ms)
