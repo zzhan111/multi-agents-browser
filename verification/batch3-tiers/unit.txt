@@ -1,0 +1,9 @@
+@ma-browser/shared:test: ℹ pass 65
+@ma-browser/shared:test: ℹ fail 0
+@ma-browser/mcp:test: ℹ pass 4
+@ma-browser/mcp:test: ℹ fail 0
+@ma-browser/cli:test: ℹ pass 18
+@ma-browser/cli:test: ℹ fail 0
+@ma-browser/daemon:test: ℹ pass 222
+@ma-browser/daemon:test: ℹ fail 0
+ Tasks:    8 successful, 8 total
