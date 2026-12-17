@@ -1,0 +1,26 @@
+#!/bin/bash
+# Chromium MA: ORANGE tier, ma-browser's own login browser.
+# Installed by multi-agents-browser scripts/install/omega-tiers.sh; edit it there.
+#
+# The ma-browser daemon starts and owns this browser (profile
+# ~/.bb-browser/browser/profile, CDP on a random 127.0.0.1 port, window class
+# ma-browser-orange, orange border from ~/.config/hypr/browser_tiers.lua).
+# This launcher only asks the daemon to open a tab there and bring it to the
+# front, so you can log in to the sites agents use (Lingxing, DingTalk docs,
+# Slack). It never starts Chromium itself and never opens a debugging port
+# on the Work profile: the red tier (Work + 19825) is retired.
+
+url="${1:-about:blank}"
+if ! command -v ma-browser >/dev/null 2>&1; then
+  notify-send -u normal "Chromium MA" "ma-browser is not on PATH; run the multi-agents-browser install script first." 2>/dev/null
+  echo "chromium-ma: ma-browser is not on PATH" >&2
+  exit 1
+fi
+
+tab=$(BB_SESSION_ID=chromium-ma ma-browser open "$url" --json 2>/dev/null | sed -n 's/.*"tab": *"\([0-9a-f]*\)".*/\1/p' | head -1)
+if [[ -z $tab ]]; then
+  notify-send -u normal "Chromium MA" "ma-browser could not open the orange browser. Run: ma-browser status" 2>/dev/null
+  echo "chromium-ma: ma-browser could not open $url; run: ma-browser status" >&2
+  exit 1
+fi
+BB_SESSION_ID=chromium-ma ma-browser tab select --id "$tab" >/dev/null 2>&1

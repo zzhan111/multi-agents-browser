@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Chromium MA (orange)
+GenericName=ma-browser login browser
+Comment=ma-browser's own login browser for agents (Lingxing, DingTalk docs, Slack); CDP on loopback only, orange border
+Exec=/home/omega/.local/bin/chromium-ma %U
+Icon=chromium
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=ma-browser-orange
+StartupNotify=false

@@ -1,0 +1,9 @@
+  gray instance on 127.0.0.1:38495: no cookies, screenshot ok, removed on stop
+  hyprctl: window class ma-browser-orange
+  orange browser pid 980132 on 127.0.0.1:40789, profile /tmp/ma-e2e-orange-UAcHdO/browser/profile
+  off-screen headed window: image in 735ms
+PASS gray: isolated start is headless, temp profile, random loopback port, no cookies (1816ms)
+PASS gray: two instances run side by side and stopping one leaves the other and the main browser alone (2387ms)
+PASS gray: a daemon that dies leaves nothing behind once the next daemon starts (1677ms)
+PASS orange: the daemon launches ma's own browser on a random loopback port, managed, kept across restart, never adopting another (1903ms)
+PASS item 15: a headed window outside the viewport screenshots or fails fast, never pointing at tab select again (2460ms)
