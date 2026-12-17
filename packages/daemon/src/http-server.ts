@@ -451,6 +451,8 @@ export class HttpServer {
             return;
           }
           const pending = this.cdp.pendingStats(Date.now(), token);
+          // A tab that answered nothing for this whole budget gets re-probed before later commands.
+          this.cdp.markSilentTabs(token);
           // The caller is told it timed out, so the command must not run
           // afterwards: drop it from the tab queue or stop its next CDP call.
           cancelOwner(token);

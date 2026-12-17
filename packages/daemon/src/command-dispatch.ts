@@ -124,6 +124,26 @@ function redactHeaders(headers: Record<string, string> | undefined): Record<stri
   );
 }
 
+/**
+ * A renderer that answered nothing for a whole command budget and still does
+ * not answer a liveness probe. Nothing of this command reached the page. Only
+ * the session that opened or claimed the tab is told to close it; on anyone
+ * else's tab (e.g. the user's own page busy exporting a report) the agent
+ * checks again later or tells the user.
+ */
+function unresponsiveResponse(id: string, tab: TabState, session?: AgentSession): Response {
+  const own = !!session && (tab.openedBy === session.id || tab.leaseOwner === session.id);
+  return errorResponse(
+    id,
+    "tab_unresponsive",
+    `Tab ${tab.shortId} is not responding (tab_unresponsive)`,
+    own
+      ? "这个标签页的渲染进程没有响应（页面卡死，或在 chrome://crash 之类的操作后挂住），本次命令没有发给页面；刷新或重新打开网址可恢复，不需要时直接关闭"
+      : "这个标签页的渲染进程没有响应，本次命令没有发给页面。这个标签不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户",
+    own ? `ma-browser tab close --id ${tab.shortId}` : "",
+  );
+}
+
 /** Actions that still make sense on a crashed tab. */
 const CRASH_SAFE_ACTIONS = new Set<string>(["open", "refresh", "tab_close", "tab_select", "tab_claim", "tab_release", "close"]);
 
@@ -1291,6 +1311,14 @@ async function dispatchUnchecked(
     );
   }
 
+  // A renderer that already let a whole command budget pass without a word:
+  // re-check it (two seconds at most) before sending this command, instead
+  // of letting this one wait out its budget too.
+  if (tab.unresponsive && !CRASH_SAFE_ACTIONS.has(request.action)) {
+    if (!(await cdp.isResponsive(target.id))) return unresponsiveResponse(request.id, tab, session);
+    tab.unresponsive = false;
+  }
+
   const shortId = tab.shortId;
   // Refs belong to the session that took the snapshot.
   const refKey = session?.id ?? "";
@@ -1304,13 +1332,19 @@ async function dispatchUnchecked(
       if (!request.url) return fail(request.id, "Missing url parameter");
       const seq = tab.recordAction();
       const marker = `__maOpen${Date.now()}`;
-      await cdp.evaluate(target.id, `window[${JSON.stringify(marker)}] = true; undefined`, true).catch(rethrowCancel(undefined));
+      // A hung renderer would never answer the marker; the new page's does.
+      const hung = tab.unresponsive;
+      if (!hung) await cdp.evaluate(target.id, `window[${JSON.stringify(marker)}] = true; undefined`, true).catch(rethrowCancel(undefined));
       const nav = await cdp.pageCommand<{ loaderId?: string; errorText?: string }>(target.id, "Page.navigate", { url: request.url });
       if (nav.errorText) {
+        // chrome://crash in a sandboxed renderer reports ERR_ABORTED and leaves
+        // the renderer hung, with no crash event. Probe it now so the next
+        // command fails in seconds instead of waiting out its budget.
+        if (!(await cdp.isResponsive(target.id))) tab.unresponsive = true;
         return failWithHint(request.id, `Navigation to ${request.url} failed: ${nav.errorText}`, "页面没能打开，请检查网址和网络后重试。", "");
       }
       // A same-document navigation (only the #hash changes) keeps the old window.
-      const page = await waitForLoad(cdp, target.id, request.url, nav.loaderId ? marker : undefined);
+      const page = await waitForLoad(cdp, target.id, request.url, nav.loaderId && !hung ? marker : undefined);
       return ok(request.id, {
         ...openResult(page, request.url),
         tabId: target.id,

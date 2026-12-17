@@ -485,6 +485,16 @@ export class BrowserPool {
     return (await this.connFor(targetId)).attachAndEnable(targetId);
   }
 
+  /** Does the tab's renderer still answer CDP? (see CdpConnection.isResponsive) */
+  async isResponsive(targetId: string): Promise<boolean> {
+    return (await this.connFor(targetId)).isResponsive(targetId);
+  }
+
+  /** A command used up its budget: flag tabs that answered nothing meanwhile (see CdpConnection.markSilentTabs). */
+  markSilentTabs(owner: number): void {
+    for (const c of this.all()) c.markSilentTabs(owner);
+  }
+
   async sessionCommand<T = unknown>(targetId: string, method: string, params: JsonObject = {}, timeoutMs?: number): Promise<T> {
     return (await this.connFor(targetId)).sessionCommand<T>(targetId, method, params, timeoutMs);
   }

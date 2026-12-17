@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer } from "ws";
-import { CdpConnection } from "../cdp-connection.js";
+import { CdpConnection, cdpCallContext } from "../cdp-connection.js";
 import { TabStateManager } from "../tab-state.js";
 import { BrowserPool } from "../browser-pool.js";
 
 async function fake() {
   let mode: "http-hang" | "init-hang" | "ok" = "ok";
   let pages = ["one"];
+  let hung = false;
   const server = createServer((_req, res) => {
     if (mode === "http-hang") return;
     const port = (server.address() as AddressInfo).port;
@@ -21,6 +22,8 @@ async function fake() {
       const msg = JSON.parse(raw.toString()) as { id: number; method: string; params: { targetId?: string } };
       if (mode === "init-hang" && msg.method === "Target.getTargets") return;
       if (msg.method === "Test.hang") return; // a page call the renderer never answers
+      if (hung && (msg as { sessionId?: string }).sessionId) return; // a hung renderer answers nothing
+      if (msg.method === "Test.slow") return void setTimeout(() => ws.send(JSON.stringify({ id: msg.id, result: { slow: true } })), 3000);
       // Like Chrome: ack the close at once, but keep listing the tab for a while.
       if (msg.method === "Target.closeTarget") {
         setTimeout(() => { pages = pages.filter((p) => p !== msg.params.targetId); }, 300);
@@ -37,6 +40,7 @@ async function fake() {
     port, wss,
     setMode(value: typeof mode) { mode = value; },
     setPages(value: string[]) { pages = value; },
+    setHung(value: boolean) { hung = value; },
     async close() {
       for (const ws of wss.clients) ws.terminate();
       await new Promise<void>(resolve => wss.close(() => resolve()));
@@ -189,5 +193,38 @@ test("closeTarget returns only once the browser stops listing the tab", async ()
     await pool.closeTarget("two");
     // A site run right after auto-heal closed its probe tab must not pick it.
     assert.deepEqual((await pool.getTargets()).map((t) => t.id), ["one"]);
+  } finally { cdp.disconnect(); await server.close(); }
+});
+
+test("only a tab that answered nothing for a whole command budget is marked unresponsive", async () => {
+  const server = await fake();
+  const tabs = new TabStateManager();
+  const cdp = new CdpConnection("127.0.0.1", server.port, tabs, 1000);
+  try {
+    await cdp.connect();
+    // A slow call keeps waiting however long it takes; nothing is marked.
+    assert.deepEqual(await cdp.sessionCommand("one", "Test.slow"), { slow: true });
+    assert.equal(tabs.getTab("one")!.unresponsive, false);
+
+    // Command 1's budget runs out while the tab answers another call: busy, not hung.
+    const busy = cdpCallContext.run(1, () => cdp.sessionCommand("one", "Test.hang", {}, 2000)).catch(() => {});
+    await cdp.sessionCommand("one", "Runtime.evaluate");
+    cdp.markSilentTabs(1);
+    assert.equal(tabs.getTab("one")!.unresponsive, false, "a tab that answered meanwhile stays usable");
+    await busy;
+
+    // Command 2's budget runs out and the tab said nothing since its call went out.
+    server.setHung(true);
+    const silent = cdpCallContext.run(2, () => cdp.sessionCommand("one", "Runtime.evaluate", {}, 2000)).catch(() => {});
+    await new Promise((r) => setTimeout(r, 100));
+    cdp.markSilentTabs(3);
+    assert.equal(tabs.getTab("one")!.unresponsive, false, "another command's timeout does not mark it");
+    cdp.markSilentTabs(2);
+    assert.equal(tabs.getTab("one")!.unresponsive, true);
+    await silent;
+    assert.equal(await cdp.isResponsive("one"), false);
+
+    server.setHung(false);
+    assert.equal(await cdp.isResponsive("one"), true, "a renderer that answers again counts as alive");
   } finally { cdp.disconnect(); await server.close(); }
 });

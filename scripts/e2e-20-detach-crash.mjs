@@ -110,7 +110,9 @@ await h.run(async () => {
     const crashedAt = await crash(h.cdpPort, opened.tabId, fresh);
     const [stuckResult] = await stuck;
     assert.equal(stuckResult.success, false);
-    assert.match(stuckResult.error, /tab_crashed/);
+    // Where chrome://crash leaves the renderer hung (sandboxed Linux), the
+    // liveness check ends the call first; either way it ends within seconds.
+    assert.match(stuckResult.error, /tab_crashed|tab_unresponsive/);
     assert.ok(performance.now() - crashedAt < 5000, `the stuck call ended ${Math.round(performance.now() - crashedAt)}ms after the crash`);
 
     const [snap, snapMs] = await timed(() => cli(owner, ["snapshot", "--tab", tab], { allowFailure: true }));
@@ -129,5 +131,76 @@ await h.run(async () => {
     await cli(owner, ["tab", "close", "--id", tab]);
     await sleep(300);
     assert.ok(!(await h.status()).tabs.some((t) => t.shortId === tab));
+  });
+
+  await check("open chrome://crash (audit steps): the next command answers within seconds, other tabs unaffected", async () => {
+    const healthy = (await cli(other, ["tab", "new", `${origin}/healthy-2`])).data.tab;
+    const tab = (await cli(owner, ["tab", "new", `${origin.replace("127.0.0.1", "localhost")}/to-crash`])).data.tab;
+    await sleep(500);
+    await cli(owner, ["open", "chrome://crash", "--tab", tab], { allowFailure: true }); // reports net::ERR_ABORTED
+    await sleep(1000);
+    for (const args of [["snapshot"], ["get", "url"]]) {
+      const [r, ms] = await timed(() => cli(owner, [...args, "--tab", tab], { allowFailure: true }));
+      console.log(`  ${args[0]} after chrome://crash: ${r.code} in ${Math.round(ms)}ms`);
+      assert.equal(r.success, false);
+      assert.ok(["tab_crashed", "tab_unresponsive"].includes(r.code), JSON.stringify(r));
+      assert.ok(r.hint && r.action === `ma-browser tab close --id ${tab}`, JSON.stringify(r));
+      assert.ok(ms < 8000, `${args[0]} took ${Math.round(ms)}ms`);
+    }
+    const [next, nextMs] = await timed(() => cli(other, ["get", "url", "--tab", healthy]));
+    assert.equal(next.data.value, `${origin}/healthy-2`);
+    assert.ok(nextMs < 3000, `a command on another tab took ${Math.round(nextMs)}ms`);
+    await cli(owner, ["tab", "close", "--id", tab]);
+    await sleep(300);
+    assert.ok(!(await cli(owner, ["tab", "list"])).data.tabs.some((t) => t.tab === tab), "the broken tab closes");
+  });
+
+  await check("hung renderer: the first command times out on its budget, later ones fail in seconds, navigating away recovers it", async () => {
+    const tab = (await cli(owner, ["tab", "new", `${origin.replace("127.0.0.1", "localhost")}/hang`])).data.tab;
+    await sleep(1500); // the page is now stuck in a sync loop
+    const [first, firstMs] = await timed(() => cli({ ...owner, BB_COMMAND_TIMEOUT_SNAPSHOT_MS: "5000" }, ["snapshot", "--tab", tab], { allowFailure: true }));
+    assert.equal(first.code, "timeout", JSON.stringify(first));
+    const [second, secondMs] = await timed(() => cli(owner, ["get", "title", "--tab", tab], { allowFailure: true }));
+    assert.equal(second.code, "tab_unresponsive", JSON.stringify(second));
+    assert.equal(second.action, `ma-browser tab close --id ${tab}`, "its opener may close it");
+    assert.ok(secondMs < 5000, `a later command took ${Math.round(secondMs)}ms`);
+    console.log(`  hung tab: first ${Math.round(firstMs)}ms (budget 5000), next ${Math.round(secondMs)}ms`);
+    await cli(owner, ["open", `${origin}/recovered`, "--tab", tab], { allowFailure: true });
+    await sleep(500);
+    assert.equal((await cli(owner, ["get", "url", "--tab", tab])).data.value, `${origin}/recovered`, "a new page in the tab works again");
+    await cli(owner, ["tab", "close", "--id", tab]);
+  });
+
+  await check("busy but alive pages are never called unresponsive, and a click waits instead of failing", async () => {
+    const tab = (await cli(owner, ["tab", "new", `${origin}/blocker`])).data.tab;
+    // An agent's own 6 s sync eval, and an 8 s async one, both finish.
+    const sync = await cli(owner, ["eval", "const t = Date.now(); while (Date.now() - t < 6000) {} return 'done'", "--tab", tab]);
+    assert.equal(sync.data.result, "done");
+    const slow = await cli(owner, ["eval", "new Promise((r) => setTimeout(() => r('late'), 8000))", "--tab", tab]);
+    assert.equal(slow.data.result, "late");
+    // The page's own script holds the main thread for 8 s; a click on another
+    // button meanwhile waits and lands exactly once.
+    const refs = (await cli(owner, ["snapshot", "-i", "--tab", tab])).data.snapshotData.refs;
+    const count = Object.entries(refs).find(([, r]) => r.name === "Count")[0];
+    await cli(owner, ["eval", "setTimeout(() => document.getElementById('block').click(), 0)", "--tab", tab]);
+    await sleep(300);
+    const [click, clickMs] = await timed(() => cli(owner, ["click", count, "--tab", tab], { allowFailure: true }));
+    assert.equal(click.success, true, JSON.stringify(click));
+    assert.ok(clickMs > 5000, `click returned after ${Math.round(clickMs)}ms, before the page was free`);
+    await sleep(2000);
+    assert.equal((await cli(owner, ["eval", "window.clicks || 0", "--tab", tab])).data.result, 1);
+    await cli(owner, ["tab", "close", "--id", tab]);
+  });
+
+  await check("a hung tab the session did not open: tab_unresponsive without telling the agent to close it", async () => {
+    const created = await (await fetch(`http://127.0.0.1:${h.cdpPort}/json/new?${origin.replace("127.0.0.1", "localhost")}/hang`, { method: "PUT" })).json();
+    await sleep(1500);
+    const tab = (await cli(owner, ["tab", "list"])).data.tabs.find((t) => created.id.toLowerCase().endsWith(t.tab.toLowerCase())).tab;
+    await cli({ ...owner, BB_COMMAND_TIMEOUT_GET_MS: "3000" }, ["get", "title", "--tab", tab], { allowFailure: true });
+    const r = await cli(owner, ["get", "title", "--tab", tab], { allowFailure: true });
+    assert.equal(r.code, "tab_unresponsive", JSON.stringify(r));
+    assert.equal(r.action, "", "no close suggestion on someone else's tab");
+    assert.match(r.hint, /不要关闭/);
+    await cli(owner, ["tab", "close", "--id", tab]);
   });
 });

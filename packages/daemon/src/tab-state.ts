@@ -101,6 +101,9 @@ export class TabState {
   /** The renderer crashed (Inspector.targetCrashed); cleared once the tab reloads or navigates. */
   crashed = false;
 
+  /** The renderer stopped answering CDP (alive but hung); re-checked before each command. */
+  unresponsive = false;
+
   /** Session ID that opened this tab through ma-browser (undefined = opened elsewhere). */
   openedBy?: string;
 

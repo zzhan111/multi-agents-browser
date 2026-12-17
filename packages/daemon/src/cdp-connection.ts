@@ -60,6 +60,9 @@ export class CdpCallTimeoutError extends Error {
   }
 }
 
+/** How long the liveness probe (Runtime.evaluate "0") may take before the renderer counts as hung. */
+const LIVENESS_PROBE_MS = 2_000;
+
 const cancelledOwners = new Set<number>();
 const cancelHooks = new Map<number, Set<() => void>>();
 
@@ -389,6 +392,7 @@ export class CdpConnection {
         if (!p) return;
         this.pending.delete(message.id);
         clearTimeout(p.timer);
+        if (p.sessionId) this.lastAnswerAt.set(p.sessionId, Date.now());
         if (message.error) {
           p.reject(
             new Error(
@@ -425,6 +429,7 @@ export class CdpConnection {
           if (targetId) {
             this.sessions.delete(targetId);
             this.attachedTargets.delete(sessionId);
+            this.lastAnswerAt.delete(sessionId);
           }
         }
         return;
@@ -449,6 +454,7 @@ export class CdpConnection {
           if (sessionId) {
             this.sessions.delete(targetId);
             this.attachedTargets.delete(sessionId);
+            this.lastAnswerAt.delete(sessionId);
           }
           if (!this.preservingTabsForSwap) {
             this.tabManager.removeTab(targetId);
@@ -503,6 +509,7 @@ export class CdpConnection {
         clearTimeout(p.timer);
         p.reject(new Error(`Tab ${tab.shortId} crashed (tab_crashed)`));
       }
+      tab.unresponsive = false;
       console.error(`[Daemon] Tab ${tab.shortId} crashed`);
       return;
     }
@@ -542,7 +549,7 @@ export class CdpConnection {
 
     // Trace: re-inject event listeners after navigation + record main-frame nav
     if (method === "Page.frameNavigated") {
-      if (!(params.frame as JsonObject | undefined)?.parentId) tab.crashed = false;
+      if (!(params.frame as JsonObject | undefined)?.parentId) { tab.crashed = false; tab.unresponsive = false; }
       if (tab.traceRecording) {
         const frame = params.frame as JsonObject | undefined;
         const isMainFrame = !!frame && !frame.parentId;
@@ -800,6 +807,43 @@ export class CdpConnection {
     const sessionId =
       this.sessions.get(targetId) ?? (await this.attachAndEnable(targetId));
     return this.send<T>(method, params, sessionId, timeoutMs);
+  }
+
+  /** Last time each session answered any call (Date.now()). */
+  private lastAnswerAt = new Map<string, number>();
+
+  /**
+   * Does the tab's renderer answer at all? Sends Runtime.evaluate("0") and
+   * waits LIVENESS_PROBE_MS. Any answer, even an error, means it is alive.
+   */
+  async isResponsive(targetId: string): Promise<boolean> {
+    const sessionId = this.sessions.get(targetId);
+    if (!sessionId) return true; // not attached: the next call re-attaches
+    // Outside any dispatch: a cancelled command must not cancel its own probe.
+    return cdpCallContext.exit(() =>
+      this.send("Runtime.evaluate", { expression: "0", returnByValue: true }, sessionId, LIVENESS_PROBE_MS),
+    ).then(() => true, (err) => !(err instanceof CdpCallTimeoutError));
+  }
+
+  /**
+   * A command under `owner` used up its whole budget. Mark a tab unresponsive
+   * only when one of that command's calls is still waiting on it and the tab
+   * answered nothing at all since that call was sent. A page that is merely
+   * busy (a long snapshot, a slow sync eval, the page's own heavy script)
+   * finishes within the budget and is never marked; a marked tab is
+   * re-probed before each later command, so it clears as soon as it answers.
+   */
+  markSilentTabs(owner: number): void {
+    for (const p of this.pending.values()) {
+      if (p.owner !== owner || !p.sessionId) continue;
+      if ((this.lastAnswerAt.get(p.sessionId) ?? 0) >= p.startedAt) continue;
+      const targetId = this.attachedTargets.get(p.sessionId);
+      const tab = targetId ? this.tabManager.getTab(targetId) : undefined;
+      // A JS dialog pauses the renderer; that is not a hang.
+      if (!tab || tab.crashed || tab.pendingDialog || tab.unresponsive) continue;
+      tab.unresponsive = true;
+      console.error(`[Daemon] Tab ${tab.shortId} answered nothing for ${Math.round((Date.now() - p.startedAt) / 1000)}s (renderer hung)`);
+    }
   }
 
   /**

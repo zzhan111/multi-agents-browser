@@ -31,6 +31,10 @@ export async function startHarness({ daemonEnv = {} } = {}) {
 
   const site = createServer((req, res) => {
     res.setHeader("content-type", "text/html");
+    // A page whose renderer stops answering for good shortly after load.
+    if (req.url === "/hang") return void res.end(`<title>hang</title><p>about to hang</p><script>setTimeout(() => { for (;;) {} }, 500)</script>`);
+    // A page whose own script holds its main thread for 8 s when #block is clicked.
+    if (req.url === "/blocker") return void res.end(`<title>blocker</title><button id="block" onclick="const t = Date.now(); while (Date.now() - t < 8000) {}">Block</button><button id="count" onclick="window.clicks=(window.clicks||0)+1">Count</button>`);
     res.end(`<title>${req.url}</title><button id="go" onclick="window.clicks=(window.clicks||0)+1">Go</button>`);
   });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
