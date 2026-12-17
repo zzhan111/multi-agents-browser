@@ -216,6 +216,59 @@ await h.run(async () => {
     await cli(owner, ["tab", "close", "--id", tab]);
   });
 
+  await check("refresh and open on a hung or crashed tab: never a success that recovered nothing, never an unmarked tab_unresponsive", async () => {
+    const loc = origin.replace("127.0.0.1", "localhost");
+    // Hung but not yet marked: refresh stops the loop, reloads, and the page answers.
+    let tab = (await cli(owner, ["tab", "new", `${loc}/hang-on-demand`])).data.tab;
+    await cli(owner, ["eval", "window.__startHang()", "--tab", tab]);
+    await sleep(600);
+    let [r, ms] = await timed(() => cli(owner, ["refresh", "--tab", tab], { allowFailure: true }));
+    console.log(`  refresh on unmarked hung tab: ${r.success ? "ok" : r.code} in ${Math.round(ms)}ms`);
+    assert.equal(r.success, true, JSON.stringify(r));
+    assert.ok(ms < 6000, `refresh took ${Math.round(ms)}ms`);
+    let next;
+    [next, ms] = await timed(() => cli({ ...owner, BB_COMMAND_TIMEOUT_GET_MS: "4000" }, ["get", "title", "--tab", tab], { allowFailure: true }));
+    assert.equal(next.data?.value, "hang-on-demand", JSON.stringify(next));
+    assert.ok(ms < 2000, `get title after refresh took ${Math.round(ms)}ms`);
+    // A page that loops again on reload: refresh reports it, it does not claim success.
+    await cli({ ...owner, BB_COMMAND_TIMEOUT_OPEN_MS: "5000" }, ["open", `${origin}/loop-on-load`, "--tab", tab], { allowFailure: true });
+    [r, ms] = await timed(() => cli(owner, ["refresh", "--tab", tab], { allowFailure: true }));
+    console.log(`  refresh on a page that loops on load: ${r.success ? "ok" : r.code} in ${Math.round(ms)}ms`);
+    assert.equal(r.code, "tab_unresponsive", JSON.stringify(r));
+    assert.ok(ms < 10000, `refresh took ${Math.round(ms)}ms`);
+    await cli(owner, ["tab", "close", "--id", tab]);
+
+    // Crashed, then open a page that loops while loading: tab_unresponsive, and the tab stays marked.
+    tab = (await cli(owner, ["tab", "new", `${loc}/to-crash-2`])).data.tab;
+    await cli(owner, ["open", "chrome://crash", "--tab", tab], { allowFailure: true });
+    await sleep(500);
+    [r, ms] = await timed(() => cli(owner, ["open", `${origin}/loop-on-load`, "--tab", tab], { allowFailure: true }));
+    console.log(`  open loop-on-load after crash: ${r.success ? "ok" : r.code} in ${Math.round(ms)}ms`);
+    assert.equal(r.code, "tab_unresponsive", JSON.stringify(r));
+    assert.ok(ms < 10000, `open took ${Math.round(ms)}ms`);
+    assert.match(r.hint, /可能还在加载，也可能卡住了/);
+    assert.doesNotMatch(`${r.action}`, /tab close/);
+    [next, ms] = await timed(() => cli({ ...owner, BB_COMMAND_TIMEOUT_SNAPSHOT_MS: "8000" }, ["snapshot", "--tab", tab], { allowFailure: true }));
+    console.log(`  snapshot after that: ${next.code} in ${Math.round(ms)}ms`);
+    assert.equal(next.code, "tab_unresponsive", JSON.stringify(next));
+    assert.ok(ms < 4000, `snapshot took ${Math.round(ms)}ms`);
+    await cli(owner, ["tab", "close", "--id", tab]);
+
+    // Hung tab, open a page with a 7 s sync script that then finishes: either it
+    // loads, or the error does not claim the page failed; either way it is fine after.
+    tab = (await cli(owner, ["tab", "new", `${loc}/hang`])).data.tab;
+    await sleep(1500);
+    [r, ms] = await timed(() => cli(owner, ["open", `${origin}/heavy-7s`, "--tab", tab], { allowFailure: true }));
+    console.log(`  open heavy-7s from hung tab: ${r.success ? "ok" : r.code} in ${Math.round(ms)}ms`);
+    if (!r.success) {
+      assert.equal(r.code, "tab_unresponsive", JSON.stringify(r));
+      assert.match(r.hint, /可能还在加载/);
+    }
+    await sleep(2000);
+    assert.equal((await cli(owner, ["get", "title", "--tab", tab])).data.value, "heavy");
+    await cli(owner, ["tab", "close", "--id", tab]);
+  });
+
   await check("busy but alive pages are never called unresponsive, and a click waits instead of failing", async () => {
     const tab = (await cli(owner, ["tab", "new", `${origin}/blocker`])).data.tab;
     // An agent's own 6 s sync eval, and an 8 s async one, both finish.

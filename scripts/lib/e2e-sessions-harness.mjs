@@ -33,6 +33,12 @@ export async function startHarness({ daemonEnv = {} } = {}) {
     res.setHeader("content-type", "text/html");
     // A page whose renderer stops answering for good shortly after load.
     if (req.url === "/hang") return void res.end(`<title>hang</title><p>about to hang</p><script>setTimeout(() => { for (;;) {} }, 500)</script>`);
+    // A page that hangs for good only when asked (window.__startHang()).
+    if (req.url === "/hang-on-demand") return void res.end(`<title>hang-on-demand</title><script>window.__startHang = () => setTimeout(() => { for (;;) {} }, 0)</script>`);
+    // A page that loops forever while it loads.
+    if (req.url === "/loop-on-load") return void res.end(`<title>loop-on-load</title><script>while (true) {}</script>`);
+    // A page that runs a 7 s sync script while it loads, then finishes normally.
+    if (req.url === "/heavy-7s") return void res.end(`<title>heavy</title><script>{ const t = Date.now(); while (Date.now() - t < 7000) {} }</script><p>done</p>`);
     // A page whose own script holds its main thread for 8 s when #block is clicked.
     if (req.url === "/blocker") return void res.end(`<title>blocker</title><button id="block" onclick="const t = Date.now(); while (Date.now() - t < 8000) {}">Block</button><button id="count" onclick="window.clicks=(window.clicks||0)+1">Count</button>`);
     res.end(`<title>${req.url}</title><button id="go" onclick="window.clicks=(window.clicks||0)+1">Go</button>`);

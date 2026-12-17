@@ -144,16 +144,14 @@ function unresponsiveResponse(id: string, tab: TabState, session?: AgentSession)
   );
 }
 
-/** open could not replace a hung or crashed page within a few seconds. */
-function openStuckResponse(id: string, tab: TabState, session?: AgentSession): Response {
-  const own = isOwnTab(tab, session?.id);
+/** open replaced a hung or crashed page, but the new one did not answer within OPEN_RECOVER_MS: still loading, or stuck too. */
+function openStuckResponse(id: string, tab: TabState): Response {
   return errorResponse(
     id,
     "tab_unresponsive",
-    `Tab ${tab.shortId} is not responding: the new page did not load in it (tab_unresponsive)`,
-    "原来的页面卡死，新页面没能在这个标签里加载（同源的地址会沿用卡住的渲染进程）。打开一个不同源的地址（如 about:blank）通常能恢复" +
-      (own ? "；也可以关掉这个标签再重新 open" : "；这个标签不是当前会话打开的，不要关闭它，必要时告诉用户"),
-    own ? `ma-browser tab close --id ${tab.shortId}` : "",
+    `Tab ${tab.shortId}: the new page did not answer within ${OPEN_RECOVER_MS / 1000}s (tab_unresponsive)`,
+    `新页面 ${OPEN_RECOVER_MS / 1000} 秒内没有回应，可能还在加载，也可能卡住了；先用 get url 或 snapshot 看一下，再决定要不要换一个不同源的地址（如 about:blank）重开`,
+    `ma-browser get url --tab ${tab.shortId}`,
   );
 }
 
@@ -402,6 +400,22 @@ async function waitForLoad(
     if (Date.now() - started >= (recovering ? OPEN_RECOVER_MS : OPEN_LOAD_TIMEOUT_MS)) return { ...state, loaded: false };
     await sleep(WAIT_POLL_MS);
   }
+}
+
+/**
+ * Before replacing a page (open, refresh): does its renderer answer within
+ * OPEN_PROBE_MS? If not, stop the script holding its main thread, so the
+ * renderer can let the old document go. Returns whether it was hung.
+ */
+async function stopIfHung(cdp: BrowserPool, targetId: string, tab: TabState, expression: string): Promise<boolean> {
+  if (tab.crashed) return true;
+  const hung = tab.unresponsive || await cdp.sessionCommand(targetId, "Runtime.evaluate", { expression, returnByValue: true }, OPEN_PROBE_MS)
+    .then(() => false, (err) => {
+      if (err instanceof CommandCancelledError) throw err;
+      return err instanceof CdpCallTimeoutError;
+    });
+  if (hung) await cdp.sessionCommand(targetId, "Runtime.terminateExecution", {}, OPEN_PROBE_MS).catch(rethrowCancel(undefined));
+  return hung;
 }
 
 /** `open` response fields: where the tab ended up and whether it finished loading. */
@@ -1356,17 +1370,7 @@ async function dispatchUnchecked(
       const marker = `__maOpen${Date.now()}`;
       // A crashed or hung renderer never answers the marker: ask it for
       // OPEN_PROBE_MS at most, so open cannot wait out its budget before navigating.
-      const crashed = tab.crashed;
-      const hung = crashed || tab.unresponsive || await cdp.sessionCommand(target.id, "Runtime.evaluate", {
-        expression: `window[${JSON.stringify(marker)}] = true; undefined`,
-        returnByValue: true,
-      }, OPEN_PROBE_MS).then(() => false, (err) => {
-        if (err instanceof CommandCancelledError) throw err;
-        return err instanceof CdpCallTimeoutError;
-      });
-      // The page is being replaced anyway: stop the script that holds its main
-      // thread, so the renderer can let the old document go.
-      if (hung && !crashed) await cdp.sessionCommand(target.id, "Runtime.terminateExecution", {}, OPEN_PROBE_MS).catch(rethrowCancel(undefined));
+      const hung = await stopIfHung(cdp, target.id, tab, `window[${JSON.stringify(marker)}] = true; undefined`);
       const nav = await cdp.pageCommand<{ loaderId?: string; errorText?: string }>(target.id, "Page.navigate", { url: request.url });
       if (nav.errorText) {
         // chrome://crash in a sandboxed renderer reports ERR_ABORTED and leaves
@@ -1377,10 +1381,11 @@ async function dispatchUnchecked(
       }
       // A same-document navigation (only the #hash changes) keeps the old window.
       const page = await waitForLoad(cdp, target.id, request.url, nav.loaderId && !hung ? marker : undefined, hung);
-      // Nothing answered from the tab at all: the new page never replaced the stuck one.
+      // Nothing answered from the tab at all: mark it, so the next command
+      // re-probes for 2 s instead of waiting out its budget.
       if (hung && !page.loaded && !page.readyState) {
-        if (!crashed) tab.unresponsive = true;
-        return openStuckResponse(request.id, tab, session);
+        tab.unresponsive = true;
+        return openStuckResponse(request.id, tab);
       }
       return ok(request.id, {
         ...openResult(page, request.url),
@@ -1404,9 +1409,17 @@ async function dispatchUnchecked(
 
     case "refresh": {
       const seq = tab.recordAction();
-      // A hung page's renderer runs the reload itself: stop its stuck script first.
-      if (tab.unresponsive && !tab.crashed) await cdp.sessionCommand(target.id, "Runtime.terminateExecution", {}, OPEN_PROBE_MS).catch(rethrowCancel(undefined));
+      // A hung page's renderer runs the reload itself: stop its stuck script
+      // first, then make sure the reloaded page answers before reporting success.
+      const hung = await stopIfHung(cdp, target.id, tab, "0");
       await cdp.sessionCommand(target.id, "Page.reload", { ignoreCache: false });
+      if (hung) {
+        const page = await waitForLoad(cdp, target.id, "about:", undefined, true);
+        if (!page.readyState) {
+          tab.unresponsive = true;
+          return unresponsiveResponse(request.id, tab, session);
+        }
+      }
       return ok(request.id, { tab: shortId, seq });
     }
 
@@ -1457,8 +1470,12 @@ async function dispatchUnchecked(
           request.id,
           "screenshot_timeout",
           `screenshot_timeout: the browser produced no frame for tab ${shortId} within ${SCREENSHOT_CAPTURE_TIMEOUT_MS / 1000}s`,
-          "浏览器不给后台标签、最小化的窗口或熄灭的屏幕渲染画面，所以截不到图。请把这个标签切到前台、还原窗口或点亮屏幕后重试；要读页面内容可以先用 snapshot。同一标签上的其他命令照常执行。",
-          `ma-browser snapshot --tab ${shortId}`,
+          // Bringing a tab forward changes what the user sees: only the
+          // session that opened or claimed it is told to do so.
+          isOwnTab(tab, session?.id)
+            ? `浏览器不给后台标签渲染画面，所以截不到图。先用 ma-browser tab select --id ${shortId} 把它切到前面再截图；如果窗口最小化或屏幕熄灭，还要还原窗口或点亮屏幕。要读页面内容也可以用 snapshot。同一标签上的其他命令照常执行。`
+            : `这个标签在后台（或窗口最小化、屏幕熄灭），浏览器不给它渲染画面，所以截不到图。它不是当前会话打开的，可能是用户自己的页面，agent 不应该替用户切换窗口里的标签；需要截图就告诉用户。要读页面内容可以用 snapshot。`,
+          isOwnTab(tab, session?.id) ? `ma-browser tab select --id ${shortId}` : "",
         );
       }
       const dataDir = path.join(process.env.BB_BROWSER_HOME || path.join(os.homedir(), ".bb-browser"), "screenshots");
