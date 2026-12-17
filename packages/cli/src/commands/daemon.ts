@@ -1,3 +1,4 @@
+import { httpJson, readDaemonJson } from "@ma-browser/shared";
 import { ensureDaemon, getDaemonStatus, stopDaemon } from "../daemon-manager.js";
 import { checkDeploy } from "../deploy-check.js";
 
@@ -114,6 +115,23 @@ export async function shutdownCommand(
     console.log(JSON.stringify({ stopped: ok }));
   } else {
     console.log(ok ? "Daemon stopped" : "Daemon was not running");
+  }
+}
+
+/** Re-open the daemon's CDP sockets to the same browsers (the tray's "重新连接"); never restarts a browser. */
+export async function reconnectCommand(
+  options: DaemonOptions = {}
+): Promise<void> {
+  const info = await readDaemonJson();
+  if (!info) throw new Error("No daemon.json found. Is the daemon running?");
+  const result = await httpJson<{ reconnected: number; total: number; health: { state: string; reasons: string[] } }>(
+    "POST", "/api/reconnect", info, {}, 30_000,
+  );
+  if (options.json) {
+    console.log(JSON.stringify(result));
+  } else {
+    console.log(`已重新连接 ${result.reconnected}/${result.total} 个浏览器，健康状态：${result.health.state}`);
+    if (result.health.reasons.length) console.log(`原因：${result.health.reasons.join("；")}`);
   }
 }
 

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { browserMode } from "../browser-mode.js";
+import { errorInfoOf, errorInfoProblems } from "../errors.js";
 import { WindowsWindowController } from "../windows-stealth.js";
 
 const windows = process.platform === "win32";
@@ -132,6 +133,53 @@ test("browserMode delegates to daemon browser_mode, enforces read-only scope, an
     else process.env.BB_BROWSER_HOME = oldHome;
     if (oldScope === undefined) delete process.env.BB_SESSION_SCOPE;
     else process.env.BB_SESSION_SCOPE = oldScope;
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// Item 7: the tray believes a daemon runs, but the one daemon.json names is gone
+// (or listening but not answering). `mode` must say why and what to do next.
+test("browserMode explains a daemon that is gone or not answering instead of a socket error", async () => {
+  const home = mkdtempSync(join(tmpdir(), "ma-mode-down-"));
+  const oldHome = process.env.BB_BROWSER_HOME;
+  process.env.BB_BROWSER_HOME = home;
+  const gone = createServer();
+  const silent = createServer(() => { /* accepts, never answers */ });
+  try {
+    await new Promise<void>((resolve) => gone.listen(0, "127.0.0.1", resolve));
+    const gonePort = (gone.address() as { port: number }).port;
+    await new Promise<void>((resolve) => gone.close(() => resolve()));
+    writeFileSync(join(home, "daemon.json"), JSON.stringify({ pid: 2147483647, host: "127.0.0.1", port: gonePort, token: "t" }));
+
+    // "localhost" fails with an AggregateError whose message is empty; only its code says ECONNREFUSED.
+    for (const host of ["127.0.0.1", "localhost"]) {
+      writeFileSync(join(home, "daemon.json"), JSON.stringify({ pid: 2147483647, host, port: gonePort, token: "t" }));
+      const status = await browserMode("status");
+      assert.equal(status.connected, false, host);
+      assert.match(status.reason ?? "", new RegExp(`No daemon is listening on ${host}:${gonePort}`));
+      assert.deepEqual(errorInfoProblems({ error: status.reason, hint: status.hint, action: status.action }), []);
+      const switching = await browserMode("headed").then(() => null, (e: unknown) => e);
+      assert.ok(switching, "switching against a gone daemon must fail");
+      const info = errorInfoOf(switching);
+      assert.equal(info.code, "daemon_unreachable", host);
+      assert.match(info.error, /No daemon is listening/);
+      assert.doesNotMatch(JSON.stringify(info), /ECONN|socket/i);
+      assert.deepEqual(errorInfoProblems(info), []);
+    }
+
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const silentPort = (silent.address() as { port: number }).port;
+    writeFileSync(join(home, "daemon.json"), JSON.stringify({ pid: 2147483647, host: "127.0.0.1", port: silentPort, token: "t" }));
+    const stuck = await browserMode("status");
+    assert.equal(stuck.connected, false);
+    assert.match(stuck.reason ?? "", /did not answer/);
+    assert.equal(stuck.action, "ma-browser daemon reconnect");
+    assert.deepEqual(errorInfoProblems({ error: stuck.reason, hint: stuck.hint, action: stuck.action }), []);
+  } finally {
+    silent.closeAllConnections();
+    await new Promise<void>((resolve) => silent.close(() => resolve()));
+    if (oldHome === undefined) delete process.env.BB_BROWSER_HOME;
+    else process.env.BB_BROWSER_HOME = oldHome;
     rmSync(home, { recursive: true, force: true });
   }
 });

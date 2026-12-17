@@ -90,7 +90,8 @@ test("tray polling is observational and shutdown persists an admitted command", 
   assert.equal(claim.success, true);
   const before = await request("/status");
   for (let i = 0; i < 12; i++) {
-    assert.deepEqual(await request("/api/tray-status"), { running: true, cdpConnected: true, connectedBrowserCount: 1 });
+    assert.deepEqual(await request("/api/tray-status"),
+      { running: true, cdpConnected: true, connectedBrowserCount: 1, health: { state: "ok", reasons: [] } });
   }
   assert.deepEqual((await request("/status")).sessions, before.sessions);
   const commands = await request("/api/commands");
@@ -108,4 +109,88 @@ test("tray polling is observational and shutdown persists an admitted command", 
   const journal = JSON.parse(await readFile(join(home, "state", "journal-default.json"), "utf8"));
   assert.equal(journal.entries.at(-1).action, "wait");
   assert.equal(journal.entries.at(-1).success, true);
+});
+
+// A half-dead CDP socket: the browser is fine and accepts new connections, but
+// the daemon's existing socket gets no answers. The tray must see "degraded",
+// and its "重新连接" must recover on a new socket without touching the browser.
+test("tray-status reports a half-dead socket and /api/reconnect recovers it on a fresh socket", { timeout: 30_000 }, async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "ma-tray-reconnect-"));
+  const browser = createServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    const port = (browser.address() as AddressInfo).port;
+    res.end(JSON.stringify(req.url === "/json/version"
+      ? { Browser: "Chrome/130", webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/test` }
+      : []));
+  });
+  const wss = new WebSocketServer({ server: browser });
+  const target = { targetId: "fixture-target", type: "page", url: "about:blank", title: "test" };
+  const stalled = new WeakSet<WebSocket>();
+  let connections = 0;
+  wss.on("connection", (socket) => {
+    connections++;
+    socket.on("message", (data) => {
+      if (stalled.has(socket)) return;
+      const { id, method } = JSON.parse(data.toString());
+      const result = method === "Target.getTargets" ? { targetInfos: [target] }
+        : method === "Target.attachToTarget" ? { sessionId: "fixture-session" }
+          : method === "Runtime.evaluate" ? { result: { type: "number", value: 2 } } : {};
+      socket.send(JSON.stringify({ id, result }));
+    });
+  });
+  await new Promise<void>((resolve) => browser.listen(0, "127.0.0.1", resolve));
+  const cdpPort = (browser.address() as AddressInfo).port;
+  const reserved = createServer();
+  await new Promise<void>((resolve) => reserved.listen(0, "127.0.0.1", resolve));
+  const httpPort = (reserved.address() as AddressInfo).port;
+  await new Promise<void>((resolve) => reserved.close(() => resolve()));
+  // The port comes from BB_DAEMON_PORT, as for an isolated test tray's `daemon start`.
+  const daemon = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../index.ts", import.meta.url)),
+    "--host", "127.0.0.1", "--cdp-port", String(cdpPort), "--strict-cdp", "--token", "fixture"], {
+    env: { ...process.env, BB_DAEMON_PORT: String(httpPort), BB_BROWSER_HOME: home, BB_CDP_DISCOVERY: "0", MA_BROWSER_NO_LAUNCH: "1", BB_BROWSER_CDP_URL: "", BB_BROWSER_CDP_URLS: "" },
+    stdio: ["ignore", "ignore", "pipe"], windowsHide: true,
+  });
+  const exit = once(daemon, "exit");
+  let output = "";
+  daemon.stderr.on("data", (buf) => { output += buf.toString(); });
+  t.after(async () => {
+    if (daemon.exitCode === null && daemon.signalCode === null) daemon.kill();
+    await exit;
+    for (const ws of wss.clients) ws.terminate();
+    wss.close();
+    browser.closeAllConnections();
+    await new Promise<void>((resolve) => browser.close(() => resolve()));
+    await rm(home, { recursive: true, force: true });
+  });
+  const request = async (route: string, body?: object) => {
+    const res = await fetch(`http://127.0.0.1:${httpPort}${route}`, { headers: { Authorization: "Bearer fixture", "Content-Type": "application/json" },
+      method: body ? "POST" : "GET", body: body && JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+    return await res.json() as { [key: string]: any };
+  };
+  const end = Date.now() + 10_000;
+  for (;;) {
+    const status = await request("/api/tray-status").catch(() => null);
+    if (status?.cdpConnected) break;
+    if (Date.now() > end || daemon.exitCode !== null) assert.fail(`daemon did not connect: ${output}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  const evalOnce = () => request("/command", { id: "e", action: "eval", script: "1+1", tabId: "fixture-target", timeoutMs: 1000 });
+  const first = await evalOnce();
+  assert.equal(first.success, true);
+  const connectionsBefore = connections;
+
+  for (const ws of wss.clients) stalled.add(ws);
+  for (let i = 0; i < 3; i++) assert.equal((await evalOnce()).success, false);
+  const degraded = await request("/api/tray-status");
+  assert.equal(degraded.cdpConnected, true, "the socket still looks open");
+  assert.notEqual(degraded.health.state, "ok");
+  assert.match(degraded.health.reasons.join(" "), /timeout/);
+
+  const reconnect = await request("/api/reconnect", {});
+  assert.deepEqual([reconnect.reconnected, reconnect.total, reconnect.health.state], [1, 1, "ok"]);
+  assert.equal(connections, connectionsBefore + 1, "one new socket to the same browser");
+  assert.equal((await request("/api/tray-status")).health.state, "ok");
+  const after = await evalOnce();
+  assert.equal(after.success, true, JSON.stringify(after));
+  assert.equal(after.tab, first.tab, "short tab ID survives the reconnect");
 });

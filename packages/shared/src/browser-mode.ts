@@ -88,17 +88,43 @@ export async function browserModeDetail(
       ...(resp.data.browserModes ? { browserModes: resp.data.browserModes } : {}),
     };
   } catch (error) {
-    if (action === "status" && !(error instanceof DaemonTimeoutError)) {
-      const msg = error instanceof Error ? error.message : "";
-      if (/ECONNREFUSED|ECONNRESET|socket hang up/i.test(msg)) {
-        return { browserMode: { mode: null, connected: false, trayRunning: await detectTrayRunning() } };
-      }
-    }
-    if (error instanceof DaemonTimeoutError) {
+    // With host "localhost" Node tries ::1 and 127.0.0.1 and rejects with an
+    // AggregateError whose message is empty, so look at the code as well.
+    const msg = error instanceof Error ? error.message : "";
+    const code = (error as { code?: unknown } | null)?.code;
+    const unreachable = /ECONNREFUSED|ECONNRESET|socket hang up/i.test(msg)
+      || (typeof code === "string" && ["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH"].includes(code));
+    if (!unreachable && !(error instanceof DaemonTimeoutError)) throw error;
+    if (!unreachable && action !== "status") {
       throw hintedError("timeout", "Timed out waiting for the browser mode switch", "模式切换没有在时限内返回，可能还在进行。先查看当前模式再决定是否重试。", "ma-browser mode status");
     }
-    throw error;
+    // The tray and the daemon disagree (the tray thinks a daemon runs, the
+    // advertised one is gone or not answering): say why and what to do, never
+    // a raw socket error.
+    const trayRunning = await detectTrayRunning();
+    const down = unreachable ? daemonDown(info, trayRunning) : daemonStuck();
+    if (action === "status") {
+      return { browserMode: { mode: null, connected: false, trayRunning, ...down } };
+    }
+    throw hintedError("daemon_unreachable", down.reason, down.hint, down.action);
   }
+}
+
+function daemonDown(info: { host: string; port: number }, trayRunning: boolean): { reason: string; hint: string; action: string } {
+  const reason = `No daemon is listening on ${info.host}:${info.port} from daemon.json (it exited or is restarting)`;
+  if (trayRunning) {
+    return { reason, hint: "托盘在运行，会自动重新拉起后台。等几秒再试；托盘显示「已停止」时，右键点「重启后台」。", action: "" };
+  }
+  const start = daemonStartRecovery();
+  return { reason, hint: start.hint, action: start.action };
+}
+
+function daemonStuck(): { reason: string; hint: string; action: string } {
+  return {
+    reason: "The daemon is listening but did not answer the mode query within 5s",
+    hint: "浏览器连接可能半死，命令一直超时。不用重启浏览器，重新连接即可，托盘菜单里的「重新连接」做的也是这件事。",
+    action: "ma-browser daemon reconnect",
+  };
 }
 
 export async function browserMode(
