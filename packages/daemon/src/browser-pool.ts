@@ -23,8 +23,11 @@ import {
   isIsolatedUserDataDir,
   isLoopbackHost,
   isProcessAlive,
+  launchIsolatedBrowser,
   launchManagedBrowser,
   parseCdpAddress,
+  stopIsolatedBrowser,
+  type IsolatedBrowser,
   readManagedPid,
   readManagedPort,
   readPersistedBrowserMode,
@@ -111,6 +114,8 @@ export class BrowserPool {
   private readonly desired = new Map<string, CdpAddress>();
   private readonly attaching = new Map<string, Attaching>();
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Disposable instances this daemon started (`isolated start`), by browser ID. */
+  private readonly isolated = new Map<string, IsolatedBrowser>();
   private stopped = false;
 
   private modeSwitchInFlight = false;
@@ -544,9 +549,30 @@ export class BrowserPool {
     return this.isNativeHeadless(await this.connFor(targetId));
   }
 
+  /** Per browser, the tab ma last brought to the front (the user may have switched tabs since). */
+  private readonly frontTabs = new Map<string, string>();
+
   /** Make the tab the visible one in its window (it then renders frames again). */
   async activateTarget(targetId: string): Promise<void> {
-    await (await this.connFor(targetId)).browserCommand("Target.activateTarget", { targetId });
+    const conn = await this.connFor(targetId);
+    await conn.browserCommand("Target.activateTarget", { targetId });
+    this.frontTabs.set(conn.browserId, targetId);
+  }
+
+  /** Whether ma itself last brought this tab to the front of its window. */
+  isFrontTab(targetId: string): boolean {
+    return [...this.frontTabs.values()].includes(targetId);
+  }
+
+  /** The tab's window state ("normal", "minimized", ...), or null when the browser cannot say. */
+  async windowState(targetId: string): Promise<string | null> {
+    try {
+      const res = await (await this.connFor(targetId)).browserCommand<{ bounds?: { windowState?: string } }>(
+        "Browser.getWindowForTarget", { targetId });
+      return res.bounds?.windowState ?? null;
+    } catch {
+      return null;
+    }
   }
 
   async pageCommand<T = unknown>(targetId: string, method: string, params: JsonObject = {}): Promise<T> {
@@ -602,8 +628,11 @@ export class BrowserPool {
   // Attach / detach
   // ---------------------------------------------------------------------------
 
-  /** Attach a browser at `addr`. Returns false if it was already attached. */
-  async attach(addr: CdpAddress): Promise<{ id: string; already: boolean }> {
+  /**
+   * Attach a browser at `addr`. Returns false if it was already attached.
+   * `persist: false` keeps it out of the list re-attached on the next start.
+   */
+  async attach(addr: CdpAddress, options: { persist?: boolean } = {}): Promise<{ id: string; already: boolean }> {
     const id = browserIdFor(addr.host, addr.port);
     const existing = this.find(id);
     if (existing && (existing !== this.main || this.main.connected)) return { id, already: true };
@@ -612,14 +641,14 @@ export class BrowserPool {
     if (inFlight) return inFlight.result;
 
     const pending = { controller: new AbortController() } as Attaching;
-    pending.result = this.connectExtra(id, addr, pending).finally(() => {
+    pending.result = this.connectExtra(id, addr, pending, options.persist !== false).finally(() => {
       if (this.attaching.get(id) === pending) this.attaching.delete(id);
     });
     this.attaching.set(id, pending);
     return pending.result;
   }
 
-  private async connectExtra(id: string, addr: CdpAddress, pending: Attaching): Promise<AttachmentResult> {
+  private async connectExtra(id: string, addr: CdpAddress, pending: Attaching, persist: boolean): Promise<AttachmentResult> {
     const { signal } = pending.controller;
     const ep = await inspectCdp(addr.host, addr.port);
     if (!ep) {
@@ -640,9 +669,11 @@ export class BrowserPool {
       throw new Error(`Attach to ${id} was interrupted: ${err instanceof Error ? err.message : String(err)}`);
     }
     conn.onUnexpectedClose = () => void this.reconnect(id, conn);
-    this.desired.set(id, { host: addr.host, port: addr.port });
+    if (persist) {
+      this.desired.set(id, { host: addr.host, port: addr.port });
+      this.saveAttachments();
+    }
     this.clearRetry(id);
-    this.saveAttachments();
     console.error(`[Daemon] Attached browser ${id} (${conn.tabManager.allTabs().filter((t) => t.browserId === id).length} tab(s))`);
     return { id, already: false };
   }
@@ -685,6 +716,57 @@ export class BrowserPool {
     }
     console.error(`[Daemon] Detached browser ${id}`);
     return id;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Isolated instances (gray tier)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Start a disposable browser (temp profile, random loopback port, headless
+   * unless `headed`) and attach it. It is never saved for re-attachment: it
+   * lives until `stopIsolated`, its own exit, or daemon shutdown.
+   */
+  async startIsolated(headed: boolean): Promise<{ id: string; instance: IsolatedBrowser }> {
+    if (this.stopped) throw new Error("The daemon is shutting down");
+    const instance = await launchIsolatedBrowser({ headed });
+    const id = browserIdFor(instance.host, instance.port);
+    this.isolated.set(id, instance);
+    instance.child.once("exit", () => {
+      // Closed by hand or crashed: clean up as if stopped.
+      if (this.isolated.get(id) === instance) void this.stopIsolated(id).catch(() => {});
+    });
+    try {
+      await this.attach({ host: instance.host, port: instance.port }, { persist: false });
+    } catch (err) {
+      await this.stopIsolated(id).catch(() => {});
+      throw err;
+    }
+    console.error(`[Daemon] Started isolated browser ${id} (${headed ? "headed" : "headless"}, ${instance.dir})`);
+    return { id, instance };
+  }
+
+  /** Stop an isolated instance: detach it, drop its tabs, end the process and delete its temp profile. */
+  async stopIsolated(ref: string): Promise<string> {
+    const id = this.isolated.has(ref) ? ref : [...this.isolated.keys()].find((k) => this.find(ref)?.browserId === k);
+    const instance = id ? this.isolated.get(id) : undefined;
+    if (!id || !instance) {
+      const known = [...this.isolated.keys()];
+      throw new Error(`Not an isolated browser started by this daemon: ${ref}. Running: ${known.join(", ") || "none"}`);
+    }
+    this.isolated.delete(id);
+    if (this.extra.has(id) || this.attaching.has(id)) this.detach(id);
+    for (const tab of this.tabManager.allTabs()) {
+      if (tab.browserId === id) this.tabManager.removeTab(tab.targetId);
+    }
+    await stopIsolatedBrowser(instance);
+    console.error(`[Daemon] Stopped isolated browser ${id}; removed ${instance.dir}`);
+    return id;
+  }
+
+  /** Stop every isolated instance (daemon shutdown). */
+  async stopAllIsolated(): Promise<void> {
+    await Promise.all([...this.isolated.keys()].map((id) => this.stopIsolated(id).catch(() => {})));
   }
 
   /** Restore a stealth-hidden external browser before detaching so it never becomes a lost ghost window. */
@@ -763,7 +845,7 @@ export class BrowserPool {
         port: c.port,
         connected: c.connected,
         default: c === primary,
-        origin: c === this.main ? "auto" as const : "attached" as const,
+        origin: c === this.main ? "auto" as const : this.isolated.has(c.browserId) ? "isolated" as const : "attached" as const,
         chromeVersion: c.chromeVersion ?? undefined,
         tabs: tabs.filter((t) => t.browserId === c.browserId).length,
         lastError: c.connected ? undefined : c.lastError ?? undefined,
@@ -1716,6 +1798,21 @@ export async function dispatchCdpRequest(pool: BrowserPool, request: Request): P
       }
       const r = await pool.attach(addr);
       return ok(request.id, { attached: r.already ? [] : [r.id], already: r.already, browser: r.id, browsers: pool.info() });
+    }
+
+    if (request.action === "isolated_start") {
+      const { id, instance } = await pool.startIsolated(request.headed === true);
+      return ok(request.id, {
+        browser: id,
+        isolated: { port: instance.port, headed: instance.headed, dir: instance.dir },
+        browsers: pool.info(),
+      });
+    }
+
+    if (request.action === "isolated_stop") {
+      if (!request.browser) return fail(request.id, "Missing browser: pass the ID that isolated start returned");
+      const id = await pool.stopIsolated(request.browser);
+      return ok(request.id, { stopped: id, browsers: pool.info() });
     }
 
     if (request.action === "cdp_detach") {

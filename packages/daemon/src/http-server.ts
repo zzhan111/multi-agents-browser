@@ -300,7 +300,8 @@ export class HttpServer {
       }
 
       // Browser discovery/attach must work while no browser is connected yet.
-      if (request.action === "cdp_list" || request.action === "cdp_attach" || request.action === "cdp_detach") {
+      if (request.action === "cdp_list" || request.action === "cdp_attach" || request.action === "cdp_detach" ||
+          request.action === "isolated_start" || request.action === "isolated_stop") {
         const finish = this.history?.record(request.action, request, (req.headers["x-bb-session"] as string | undefined) ?? "default");
         const response = await dispatchCdpRequest(this.cdp, request);
         finish?.(response.success);

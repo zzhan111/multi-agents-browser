@@ -23,7 +23,9 @@ import {
   envCdpAddresses,
   inspectCdp,
   isLoopbackHost,
+  orangeTierEnabled,
   resolveCdpEndpoint,
+  sweepIsolatedBrowsers,
   windowsStealth,
   type CdpAddress,
 } from "@ma-browser/shared";
@@ -232,14 +234,17 @@ async function discoverCdpPort(
     throw new Error(`No Chrome reachable at ${options.cdpHost}:${options.cdpPort} (--strict-cdp)`);
   }
 
-  const managedOnly = process.env.MA_BROWSER_TRAY_MANAGED === "1";
+  // Orange tier: the default browser is ma's own login browser and nothing
+  // else, on a port Chromium picks (never 19825, which the user's browser held).
+  const orange = orangeTierEnabled();
+  const managedOnly = orange || process.env.MA_BROWSER_TRAY_MANAGED === "1";
   const launch = managedOnly || !pool.hasLiveExtra();
   const resolved = await resolveCdpEndpoint({
     explicit: explicitEndpoints(options),
     managedOnly,
     exclude: pool.extraIds(),
     launch,
-    launchPort: options.cdpPort,
+    launchPort: orange ? 0 : options.cdpPort,
   });
   if (resolved) {
     if (resolved.source === "discovered") {
@@ -301,6 +306,8 @@ async function main(): Promise<void> {
   process.on("unhandledRejection", fatal("unhandled rejection"));
 
   const options = parseOptions();
+  // Isolated instances of a daemon that died without stopping them.
+  for (const dir of sweepIsolatedBrowsers()) console.error(`[Daemon] Removed leftover isolated browser ${dir}`);
 
   // Create tab state manager and CDP connection. The CDP endpoint is not yet
   // known — the background bring-up loop (below) discovers/launches Chrome and
@@ -340,6 +347,7 @@ async function main(): Promise<void> {
         pool.restoreExternalHiddenWindows().catch(() => {}),
         new Promise((r) => setTimeout(r, 2000)),
       ]);
+      await pool.stopAllIsolated();
       pool.disconnectAll();
       windowsStealth.close();
     }

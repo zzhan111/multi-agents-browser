@@ -24,6 +24,7 @@ import { remoteCommand } from "./commands/remote.js";
 import { evalCommand } from "./commands/eval.js";
 import { tabCommand } from "./commands/tab.js";
 import { cdpCommand } from "./commands/cdp.js";
+import { isolatedCommand } from "./commands/isolated.js";
 import { frameCommand, frameMainCommand } from "./commands/frame.js";
 import { dialogCommand } from "./commands/dialog.js";
 import { networkCommand } from "./commands/network.js";
@@ -98,6 +99,8 @@ ma-browser - AI Agent 浏览器自动化工具
   cdp [list]                   发现本机已开 remote debugging 的浏览器
   cdp attach <port>|--all      接管指定/全部浏览器（不重启、不关闭）
   cdp detach <id>              停止接管
+  isolated start [--headed]    起一次性隔离浏览器（临时 profile，无登录态，默认无头）
+  isolated stop <id>           关掉隔离浏览器并删除临时目录
 
 导航：
   back / forward / refresh     后退 / 前进 / 刷新
@@ -685,6 +688,11 @@ async function main(): Promise<void> {
 
       case "cdp": {
         await cdpCommand(parsed.args, { json: parsed.flags.json });
+        break;
+      }
+
+      case "isolated": {
+        await isolatedCommand(parsed.args, { json: parsed.flags.json });
         break;
       }
 

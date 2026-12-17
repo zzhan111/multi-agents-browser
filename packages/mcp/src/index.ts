@@ -544,6 +544,7 @@ Multiple browsers:
 - browser_cdp_list: find browsers started with --remote-debugging-port (user Chrome, sandboxes) and see which are attached
 - browser_cdp_attach: take one over (browser: "9222") or all of them (all: true) — tabs keep working in parallel
 - tab_list shows each tab's browser; pass browser to open/tab_new/tab_list/site_run to pick one. Tab IDs are unique across browsers
+- browser_isolated_start: a disposable browser with no logins (temp profile) for public pages; open with its browser ID, then browser_isolated_stop
 
 Site adapters (pre-built commands for popular sites):
 - site_list/site_search/site_info: Discover installed adapters and their signatures. list/search return {status, adapters, hint, action, sources}; status is ok | no_match | not_installed | empty | degraded
