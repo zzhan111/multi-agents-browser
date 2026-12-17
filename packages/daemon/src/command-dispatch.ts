@@ -138,8 +138,21 @@ function unresponsiveResponse(id: string, tab: TabState, session?: AgentSession)
     "tab_unresponsive",
     `Tab ${tab.shortId} is not responding (tab_unresponsive)`,
     own
-      ? "这个标签页的渲染进程没有响应（页面卡死，或在 chrome://crash 之类的操作后挂住），本次命令没有发给页面；刷新或重新打开网址可恢复，不需要时直接关闭"
+      ? "这个标签页的渲染进程没有响应（页面卡死，或在 chrome://crash 之类的操作后挂住），本次命令没有发给页面。open 一个网址或 refresh 会先停掉卡住的脚本再加载，通常几秒内恢复；仍不行就 open 一个不同源的地址（如 about:blank），或关掉这个标签再重新 open"
       : "这个标签页的渲染进程没有响应，本次命令没有发给页面。这个标签不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户",
+    own ? `ma-browser tab close --id ${tab.shortId}` : "",
+  );
+}
+
+/** open could not replace a hung or crashed page within a few seconds. */
+function openStuckResponse(id: string, tab: TabState, session?: AgentSession): Response {
+  const own = isOwnTab(tab, session?.id);
+  return errorResponse(
+    id,
+    "tab_unresponsive",
+    `Tab ${tab.shortId} is not responding: the new page did not load in it (tab_unresponsive)`,
+    "原来的页面卡死，新页面没能在这个标签里加载（同源的地址会沿用卡住的渲染进程）。打开一个不同源的地址（如 about:blank）通常能恢复" +
+      (own ? "；也可以关掉这个标签再重新 open" : "；这个标签不是当前会话打开的，不要关闭它，必要时告诉用户"),
     own ? `ma-browser tab close --id ${tab.shortId}` : "",
   );
 }
@@ -325,6 +338,10 @@ const WAIT_ELEMENT_DEFAULT_MS = 10_000;
 const WAIT_POLL_MS = 100;
 /** How long `open` waits for the page to finish loading. */
 const OPEN_LOAD_TIMEOUT_MS = 30_000;
+/** How long open waits for a hung or crashed tab's renderer before giving up on it. */
+const OPEN_PROBE_MS = 2_000;
+/** How long open waits for the new page in a tab whose old renderer was hung or crashed. */
+const OPEN_RECOVER_MS = 5_000;
 
 /** Page script: is the element found by `locate` attached, rendered and not hidden? */
 function isShownScript(locate: string): string {
@@ -368,20 +385,21 @@ async function waitForLoad(
   targetId: string,
   url: string,
   oldDocumentMarker?: string,
+  // After a hung or crashed renderer: each poll waits this long at most, and the whole wait is short.
+  recovering = false,
 ): Promise<{ readyState: string; url: string; title: string; loaded: boolean }> {
   const started = Date.now();
   const wantsBlank = url.startsWith("about:");
   const stillOld = oldDocumentMarker ? `${JSON.stringify(oldDocumentMarker)} in window` : "false";
   let last = { readyState: "", url: "", title: "", old: true };
   for (;;) {
-    last = await cdp.evaluate<typeof last>(
-      targetId,
-      `({ readyState: document.readyState, url: location.href, title: document.title, old: ${stillOld} })`,
-      true,
-    ).catch(rethrowCancel({ ...last, old: true }));
+    last = await cdp.sessionCommand<{ result: { value?: typeof last } }>(targetId, "Runtime.evaluate", {
+      expression: `({ readyState: document.readyState, url: location.href, title: document.title, old: ${stillOld} })`,
+      returnByValue: true,
+    }, recovering ? OPEN_PROBE_MS : undefined).then((r) => r.result.value ?? { ...last, old: true }, rethrowCancel({ ...last, old: true }));
     const { old, ...state } = last;
     if (!old && state.readyState === "complete" && (wantsBlank || state.url !== "about:blank")) return { ...state, loaded: true };
-    if (Date.now() - started >= OPEN_LOAD_TIMEOUT_MS) return { ...state, loaded: false };
+    if (Date.now() - started >= (recovering ? OPEN_RECOVER_MS : OPEN_LOAD_TIMEOUT_MS)) return { ...state, loaded: false };
     await sleep(WAIT_POLL_MS);
   }
 }
@@ -1336,9 +1354,19 @@ async function dispatchUnchecked(
       if (!request.url) return fail(request.id, "Missing url parameter");
       const seq = tab.recordAction();
       const marker = `__maOpen${Date.now()}`;
-      // A hung renderer would never answer the marker; the new page's does.
-      const hung = tab.unresponsive;
-      if (!hung) await cdp.evaluate(target.id, `window[${JSON.stringify(marker)}] = true; undefined`, true).catch(rethrowCancel(undefined));
+      // A crashed or hung renderer never answers the marker: ask it for
+      // OPEN_PROBE_MS at most, so open cannot wait out its budget before navigating.
+      const crashed = tab.crashed;
+      const hung = crashed || tab.unresponsive || await cdp.sessionCommand(target.id, "Runtime.evaluate", {
+        expression: `window[${JSON.stringify(marker)}] = true; undefined`,
+        returnByValue: true,
+      }, OPEN_PROBE_MS).then(() => false, (err) => {
+        if (err instanceof CommandCancelledError) throw err;
+        return err instanceof CdpCallTimeoutError;
+      });
+      // The page is being replaced anyway: stop the script that holds its main
+      // thread, so the renderer can let the old document go.
+      if (hung && !crashed) await cdp.sessionCommand(target.id, "Runtime.terminateExecution", {}, OPEN_PROBE_MS).catch(rethrowCancel(undefined));
       const nav = await cdp.pageCommand<{ loaderId?: string; errorText?: string }>(target.id, "Page.navigate", { url: request.url });
       if (nav.errorText) {
         // chrome://crash in a sandboxed renderer reports ERR_ABORTED and leaves
@@ -1348,7 +1376,12 @@ async function dispatchUnchecked(
         return failWithHint(request.id, `Navigation to ${request.url} failed: ${nav.errorText}`, "页面没能打开，请检查网址和网络后重试。", "");
       }
       // A same-document navigation (only the #hash changes) keeps the old window.
-      const page = await waitForLoad(cdp, target.id, request.url, nav.loaderId && !hung ? marker : undefined);
+      const page = await waitForLoad(cdp, target.id, request.url, nav.loaderId && !hung ? marker : undefined, hung);
+      // Nothing answered from the tab at all: the new page never replaced the stuck one.
+      if (hung && !page.loaded && !page.readyState) {
+        if (!crashed) tab.unresponsive = true;
+        return openStuckResponse(request.id, tab, session);
+      }
       return ok(request.id, {
         ...openResult(page, request.url),
         tabId: target.id,
@@ -1371,6 +1404,8 @@ async function dispatchUnchecked(
 
     case "refresh": {
       const seq = tab.recordAction();
+      // A hung page's renderer runs the reload itself: stop its stuck script first.
+      if (tab.unresponsive && !tab.crashed) await cdp.sessionCommand(target.id, "Runtime.terminateExecution", {}, OPEN_PROBE_MS).catch(rethrowCancel(undefined));
       await cdp.sessionCommand(target.id, "Page.reload", { ignoreCache: false });
       return ok(request.id, { tab: shortId, seq });
     }

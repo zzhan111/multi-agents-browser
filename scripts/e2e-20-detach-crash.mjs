@@ -150,6 +150,18 @@ await h.run(async () => {
     const [next, nextMs] = await timed(() => cli(other, ["get", "url", "--tab", healthy]));
     assert.equal(next.data.value, `${origin}/healthy-2`);
     assert.ok(nextMs < 3000, `a command on another tab took ${Math.round(nextMs)}ms`);
+    // Opening a new address answers within seconds: the page loads, or (where the
+    // renderer stays stuck) a tab_unresponsive that says how to recover.
+    const [opened, openMs] = await timed(() => cli(owner, ["open", `${origin}/after`, "--tab", tab], { allowFailure: true }));
+    console.log(`  open after chrome://crash: ${opened.success ? opened.data.url : opened.code} in ${Math.round(openMs)}ms`);
+    assert.ok(openMs < 10000, `open took ${Math.round(openMs)}ms`);
+    if (opened.success) {
+      assert.equal(opened.data.url, `${origin}/after`);
+      assert.equal((await cli(owner, ["get", "url", "--tab", tab])).data.value, `${origin}/after`);
+    } else {
+      assert.equal(opened.code, "tab_unresponsive", JSON.stringify(opened));
+      assert.match(opened.hint, /不同源/, "says how to recover");
+    }
     await cli(owner, ["tab", "close", "--id", tab]);
     await sleep(300);
     assert.ok(!(await cli(owner, ["tab", "list"])).data.tabs.some((t) => t.tab === tab), "the broken tab closes");
@@ -169,6 +181,38 @@ await h.run(async () => {
     await cli(owner, ["open", `${origin}/recovered`, "--tab", tab], { allowFailure: true });
     await sleep(500);
     assert.equal((await cli(owner, ["get", "url", "--tab", tab])).data.value, `${origin}/recovered`, "a new page in the tab works again");
+    await cli(owner, ["tab", "close", "--id", tab]);
+  });
+
+  await check("open on a hung tab returns in seconds and loads the page, same-origin or not; refresh recovers it too", async () => {
+    const loc = origin.replace("127.0.0.1", "localhost");
+    const cases = [
+      ["same-origin, not yet known hung", `${loc}/same`, false],
+      ["cross-origin, not yet known hung", `${origin}/cross`, false],
+      ["same-origin, after tab_unresponsive", `${loc}/same-2`, true],
+    ];
+    for (const [name, url, marked] of cases) {
+      const tab = (await cli(owner, ["tab", "new", `${loc}/hang`])).data.tab;
+      await sleep(1500);
+      if (marked) await cli({ ...owner, BB_COMMAND_TIMEOUT_GET_MS: "3000" }, ["get", "title", "--tab", tab], { allowFailure: true });
+      const [r, ms] = await timed(() => cli(owner, ["open", url, "--tab", tab], { allowFailure: true }));
+      console.log(`  open on hung tab (${name}): ${r.success ? r.data.url : r.code} in ${Math.round(ms)}ms`);
+      assert.equal(r.success, true, `${name}: ${JSON.stringify(r)}`);
+      assert.equal(r.data.url, url);
+      assert.equal(r.data.readyState, "complete");
+      assert.ok(ms < 6000, `${name}: open took ${Math.round(ms)}ms`);
+      assert.equal((await cli(owner, ["get", "url", "--tab", tab])).data.value, url);
+      await cli(owner, ["tab", "close", "--id", tab]);
+    }
+    const tab = (await cli(owner, ["tab", "new", `${loc}/hang`])).data.tab;
+    await sleep(1500);
+    await cli({ ...owner, BB_COMMAND_TIMEOUT_GET_MS: "3000" }, ["get", "title", "--tab", tab], { allowFailure: true });
+    const [r, ms] = await timed(() => cli(owner, ["refresh", "--tab", tab], { allowFailure: true }));
+    assert.equal(r.success, true, JSON.stringify(r));
+    // The reloaded page hangs again 500 ms after load; ask before that.
+    const url = await cli(owner, ["get", "url", "--tab", tab], { allowFailure: true });
+    console.log(`  refresh on hung tab: ${Math.round(ms)}ms, then get url ${url.success ? "ok" : url.code}`);
+    assert.equal(url.data?.value, `${loc}/hang`, JSON.stringify(url));
     await cli(owner, ["tab", "close", "--id", tab]);
   });
 
