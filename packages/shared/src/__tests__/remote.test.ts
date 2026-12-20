@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { errorInfoProblems } from "../errors.js";
-import { listRemotes, loadRemote, saveRemote, sshArgs, validRemoteName, type RemoteConfig } from "../remote.js";
+import { listRemotes, loadRemote, saveRemote, selectedRemoteName, setRemote, sshArgs, validRemoteName, type RemoteConfig } from "../remote.js";
 
 const remote = (stateDir: string): RemoteConfig => ({
   name: "win", ssh: "work-pc", port: 19824, tokenFile: join(stateDir, "win.token"),
@@ -106,5 +106,22 @@ test("saveRemote refuses unsafe names and values, writes nothing, and words the 
   } finally {
     if (saved === undefined) delete process.env.BB_BROWSER_HOME; else process.env.BB_BROWSER_HOME = saved;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("selectedRemoteName takes MA_BROWSER_REMOTE exactly as given; only unset or empty means no remote (review R3h)", () => {
+  const saved = process.env.MA_BROWSER_REMOTE;
+  setRemote(undefined);
+  try {
+    for (const value of ["   ", "\n", "win\n", " win ", "win"]) {
+      process.env.MA_BROWSER_REMOTE = value;
+      assert.equal(selectedRemoteName(), value, `${JSON.stringify(value)} is returned untrimmed`);
+    }
+    process.env.MA_BROWSER_REMOTE = "";
+    assert.equal(selectedRemoteName(), undefined, "an empty variable means no remote");
+    delete process.env.MA_BROWSER_REMOTE;
+    assert.equal(selectedRemoteName(), undefined, "an unset variable means no remote");
+  } finally {
+    if (saved === undefined) delete process.env.MA_BROWSER_REMOTE; else process.env.MA_BROWSER_REMOTE = saved;
   }
 });

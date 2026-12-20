@@ -19,6 +19,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
 
+const { errorInfoProblems } = await import(new URL("../packages/shared/dist/index.js", import.meta.url).href);
+
 const SSHD = ["/usr/sbin/sshd", "/usr/bin/sshd"].find(existsSync);
 if (!SSHD) {
   console.log("SKIP e2e-b3-09-remote: no sshd on this machine");
@@ -345,6 +347,52 @@ try {
       console.log(`  100 CLI calls ms min/p50/p95/max ${c.min}/${c.p50}/${c.p95}/${c.max}; 100 MCP calls ${p.min}/${p.p50}/${p.p95}/${p.max}`);
       assert.ok(c.p95 < 1000 && p.p95 < 1000, "p95 under 1 s");
       assert.ok(c.max < 5000 && p.max < 5000, "no call hung");
+    });
+
+    await check("item 9: MCP reports a channel that broke after POST /command as outcome_unknown, with the host quoted (review R3h)", async () => {
+      // A fake ssh: every call goes to the real one, except a forward that carries POST /command,
+      // which it answers with a line that is not HTTP and then hangs up.
+      const dir = join(client, "cut-ssh");
+      mkdirSync(dir, { recursive: true });
+      const realSsh = execFileSync("sh", ["-c", "command -v ssh"], { encoding: "utf8" }).trim();
+      writeFileSync(join(dir, "cut.mjs"), `
+import { spawn } from "node:child_process";
+const args = process.argv.slice(2);
+const run = () => { const c = spawn(${JSON.stringify(realSsh)}, args, { stdio: ["pipe", "inherit", "inherit"] }); c.on("exit", (code) => process.exit(code ?? 1)); return c; };
+if (!args.includes("-W")) { const c = run(); process.stdin.pipe(c.stdin); }
+else {
+  let head = Buffer.alloc(0), child;
+  process.stdin.on("data", (chunk) => {
+    if (child) return child.stdin.write(chunk);
+    head = Buffer.concat([head, chunk]);
+    if (!head.includes("\\r\\n")) return;
+    if (head.toString().startsWith("POST /command")) { process.stdout.write("garbage\\r\\n\\r\\n", () => process.exit(0)); return; }
+    child = run();
+    child.stdin.write(head);
+  });
+  process.stdin.on("end", () => child?.stdin.end());
+}
+`);
+      writeFileSync(join(dir, "ssh"), `#!/bin/sh\nexec "${process.execPath}" "${join(dir, "cut.mjs")}" "$@"\n`);
+      chmodSync(join(dir, "ssh"), 0o755);
+      const c = new Client({ name: "e2e-remote-cut", version: "0" });
+      await c.connect(new StdioClientTransport({
+        command: process.execPath, args: [join(h.dist, "mcp.js"), "--remote", "box"],
+        env: { ...process.env, ...env, PATH: `${dir}:${process.env.PATH}`, BB_SESSION_ID: "remote-e2e-cut", BB_SESSION_SCOPE: "" }, stderr: "ignore",
+      }));
+      try {
+        const r = await c.callTool({ name: "browser_tab_list", arguments: {} });
+        const text = r.content.map((x) => x.text ?? "").join("\n");
+        outputs.push(text);
+        assert.equal(!!r.isError, true, text);
+        const info = JSON.parse(text);
+        console.log(`  channel cut after POST /command: ${info.error}`);
+        assert.equal(info.code, "outcome_unknown", text);
+        assert.match(info.error, /the SSH channel to "127\.0\.0\.1" dropped/, `the host is quoted: ${info.error}`);
+        assert.deepEqual(errorInfoProblems(info), [], text);
+      } finally {
+        await c.close();
+      }
     });
 
     await check("item 9: a closed port on a live connection is reported as no daemon running", async () => {
