@@ -259,8 +259,8 @@ function parseArgs(argv: string[]): ParsedArgs {
       // download --out <dir>，由子命令通过 process.argv 解析
       skipNext = true;
     } else if (arg === "--ssh" || arg === "--daemon-json") {
-      // remote add 的参数，由子命令通过 process.argv 解析
-      skipNext = true;
+      // remote add 的参数，由子命令通过 process.argv 解析；值缺失（下一个是选项）时由 remote add 报错
+      skipNext = !args[i + 1]?.startsWith("-");
     } else if (arg === "--intent") {
       // tab claim --intent <text>，由子命令通过 process.argv 解析
       skipNext = true;

@@ -244,13 +244,14 @@ function masterPid(remote: RemoteConfig): number | undefined {
  * /proc, only among this user's processes) and delete the socket, so the next
  * call starts a new shared connection instead of waiting on a hung one.
  */
-function removeHungMaster(remote: RemoteConfig): void {
+function removeHungMaster(remote: RemoteConfig, sparePid?: number): void {
   const path = controlPath(remote);
   if (process.platform === "linux") {
     try {
       // ssh binds under a temporary name and renames it; /proc keeps the bind name.
       const inodes = new Set(readFileSync("/proc/net/unix", "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((c) => c[6] !== "0" && (c[7] === path || c[7]?.startsWith(`${path}.`))).map((c) => c[6]));
-      for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
+      // sparePid: the ssh that reported the hang; it may hold its own aborted bind under the same prefix.
+      for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d) && Number(d) !== sparePid)) {
         let fds: string[];
         try { fds = readdirSync(`/proc/${pid}/fd`); } catch { continue; }
         if (fds.some((fd) => { try { return inodes.has(/^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${pid}/fd/${fd}`))?.[1] ?? ""); } catch { return false; } })) {
@@ -388,11 +389,16 @@ export function remoteSocket(remote: RemoteConfig): Duplex {
   ensureStateDir(remote);
   const child = spawn("ssh", sshArgs(remote, ["-W", `127.0.0.1:${remote.port}`]), { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   const stderr: Buffer[] = [];
-  child.stderr.on("data", (c: Buffer) => stderr.push(c));
-  child.once("close", () => {
-    // ssh fell back to its own connection because the shared one is hung (it
-    // waited ConnectTimeout for it): clear it so later calls are fast again.
-    if (/master hello exchange failed|disabling multiplexing/i.test(Buffer.concat(stderr).toString("utf8"))) removeHungMaster(remote);
+  let hungCleared = false;
+  child.stderr.on("data", (c: Buffer) => {
+    stderr.push(c);
+    // ssh gave up on a hung shared connection (after ConnectTimeout) and falls
+    // back to its own. Clear the hung one now, before the reply arrives: a CLI
+    // exits right after the reply, before ssh's own exit would be seen.
+    if (!hungCleared && /master hello exchange failed|disabling multiplexing/i.test(Buffer.concat(stderr).toString("utf8"))) {
+      hungCleared = true;
+      removeHungMaster(remote, child.pid);
+    }
   });
   child.stdin.on("error", () => { /* ssh exited; its close event reports why */ });
   let gotData = false;

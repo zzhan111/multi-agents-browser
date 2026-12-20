@@ -93,10 +93,10 @@ const tokenFile = join(client, "remotes", "box.token");
 const env = { BB_BROWSER_HOME: client, BB_SESSION_ID: "remote-e2e" };
 
 /** CLI as the remote client: `ma-browser --remote <name> ...args --json`, with stdout and stderr. */
-function cli(args, { remote = "box", allowFailure = false } = {}) {
+function cli(args, { remote = "box", allowFailure = false, extraEnv = {} } = {}) {
   return new Promise((resolve, reject) => {
     execFile(process.execPath, [join(h.dist, "cli.js"), "--remote", remote, ...args, "--json"], {
-      env: { ...process.env, ...env }, timeout: 60_000,
+      env: { ...process.env, ...env, ...extraEnv }, timeout: 60_000,
     }, (error, stdout, stderr) => {
       outputs.push(stdout, stderr);
       let json;
@@ -285,23 +285,39 @@ try {
     });
 
     await check("item 9: a hung or dead SSH connection is replaced on the next call; 100 calls stay under 1 s at p95", async () => {
-      await cli(["tab", "list"]);
-      const [frozen] = masterPids();
+      // On a real link ssh exits well after the reply, and the CLI exits 25 ms after it:
+      // an ssh that holds its output open for 1 s after a forward reproduces that here.
+      const shim = join(client, "slow-ssh");
+      mkdirSync(shim, { recursive: true });
+      const realSsh = execFileSync("sh", ["-c", "command -v ssh"], { encoding: "utf8" }).trim();
+      writeFileSync(join(shim, "ssh"), `#!/bin/sh\ncase " $* " in *" -W "*) "${realSsh}" "$@"; rc=$?; sleep 1; exit $rc;; esac\nexec "${realSsh}" "$@"\n`);
+      chmodSync(join(shim, "ssh"), 0o755);
+      const slow = { extraEnv: { PATH: `${shim}:${process.env.PATH}` } };
+      await cli(["tab", "list"], slow);
+      // The master renames itself "ssh: <ControlPath> [mux]"; the shim's sh also carries the path in its argv.
+      const mux = () => { try { return execFileSync("pgrep", ["-f", `${join(client, "remotes")}/.*\\.ctl \\[mux\\]`], { encoding: "utf8" }).trim().split("\n").filter(Boolean).map(Number); } catch { return []; } };
+      const [frozen] = mux();
       assert.ok(frozen, "the shared SSH connection is up");
       process.kill(frozen, "SIGSTOP");
+      const runs = [];
       try {
-        const [r, ms] = await timed(() => cli(["tab", "list"], { allowFailure: true }));
-        console.log(`  call on a frozen connection: ${ms}ms, ${r.success ? "ok" : r.code}`);
-        assert.ok(r.success || ["remote_timeout", "remote_connection_lost"].includes(r.code), JSON.stringify(r));
-        assert.ok(ms < 30_000, `the call on a frozen connection returned (${ms}ms)`);
+        for (let i = 0; i < 6; i++) {
+          const [r, ms] = await timed(() => cli(["tab", "list"], { ...slow, allowFailure: true }));
+          runs.push(`${ms}ms ${r.success ? "ok" : r.code}`);
+          if (i === 0) {
+            assert.ok(r.success || ["remote_timeout", "remote_connection_lost"].includes(r.code), JSON.stringify(r));
+            assert.ok(ms < 30_000, `the call on a frozen connection returned (${ms}ms)`);
+          } else {
+            assert.equal(r.success, true, JSON.stringify(r));
+            assert.ok(ms < (i === 1 ? 5000 : 1000), `call ${i + 1} after freezing took ${ms}ms: ${runs.join(", ")}`);
+          }
+        }
       } finally {
         try { process.kill(frozen, "SIGCONT"); } catch { /* already gone */ }
       }
-      await sleep(300);
-      assert.ok(!masterPids().includes(frozen), "the frozen connection was removed");
-      const [again, msAgain] = await timed(() => cli(["tab", "list"]));
-      assert.equal(again.success, true);
-      assert.ok(msAgain < 5000, `the next call rebuilt the connection in ${msAgain}ms`);
+      console.log(`  frozen connection, 6 calls in a row: ${runs.join(", ")}`);
+      assert.ok(!mux().includes(frozen), "the frozen connection was removed");
+      await sleep(1200); // the shim's last sleep
 
       const [dead] = masterPids();
       process.kill(dead, "SIGKILL");

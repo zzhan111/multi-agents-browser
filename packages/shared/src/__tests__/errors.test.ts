@@ -74,6 +74,8 @@ test("the hint checker sees prose inside backticks and after a command; action i
   assert.match(hintProblem("先 snapshot 一下，先 snapshot 一下。") ?? "", /repeats/);
   assert.deepEqual(errorInfoProblems({ action: "systemctl --user restart ma-browser-daemon" }), []);
   assert.deepEqual(errorInfoProblems({ action: "browser_snapshot" }), []);
+  assert.deepEqual(errorInfoProblems({ action: "chmod 600 /home/u/.bb-browser/remotes/win.token" }), []);
+  assert.deepEqual(errorInfoProblems({ action: "ls -ld /tmp/ma-browser-ssh-1000" }), []);
   assert.notDeepEqual(errorInfoProblems({ action: "ma-browser status\nma-browser tab list" }), []);
   assert.notDeepEqual(errorInfoProblems({ action: "restart the daemon" }), []);
 });

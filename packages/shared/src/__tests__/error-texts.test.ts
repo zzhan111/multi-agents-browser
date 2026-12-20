@@ -160,7 +160,16 @@ export function scanSources(files: string[]): Found[] {
         else if (callee === "HintedError" || callee === "hintedError") { add(a[1], "error"); add(a[2], "hint"); add(a[3], "action"); }
         else if (callee === "usageError") { add(a[0], "error"); add(a[1], "hint"); }
         else if (callee === "exitUsage") { add(a[1], "error"); add(a[2], "hint"); add(a[3], "action"); }
-        else if (callee === "exitJsonError" || /^(?:[A-Z]\w*)?Error$/.test(callee) && callee !== "HintedError") add(a[0], "error");
+        else if (callee === "exitJsonError" || /^(?:[A-Z]\w*)?Error$/.test(callee) && callee !== "HintedError") {
+          add(a[0], "error");
+          // An error class of our own (RemoteError, ...) whose constructor takes `hint` / `action` parameters.
+          const cls = ts.isNewExpression(node) ? declarationOf(ts.isPropertyAccessExpression(node.expression) ? node.expression.name : node.expression) : undefined;
+          const ctor = cls && ts.isClassDeclaration(cls) ? cls.members.find(ts.isConstructorDeclaration) : undefined;
+          ctor?.parameters.forEach((p, i) => {
+            const name = p.name.getText();
+            if (name === "hint" || name === "action") add(a[i], name);
+          });
+        }
         else if (callee === "fail") add(a[1], "error");
       }
       if (ts.isObjectLiteralExpression(node.parent ?? node) && (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node))) {
@@ -205,11 +214,14 @@ test("the scan follows constants, return values, shorthand properties, interpola
       `export function f() { let m = "Tab has no binding"; m += " — claim it first"; throw new Error(m); }`,
       `export function g() { return { error: "Tab gone", hint: "标签没了。", action: "restart the browser" }; }`,
       `export function h() { return { action: "click" }; }`,
+      `class LinkError extends Error { constructor(m: string, readonly hint: string, readonly action: string) { super(m); } }`,
+      `export function i() { throw new LinkError("Link down", "链接断了。", "reconnect the link"); }`,
+      `export function j() { throw new LinkError("Link down", "The link is down", "ma-browser status"); }`,
     ].join("\n"));
     const leaks = scanSources([join(dir, "lib.ts"), join(dir, "use.ts")])
       .filter((f) => errorInfoProblems({ [f.role]: f.text }).length)
       .map((f) => `${f.where.replace(/^.*[\\/]/, "")} ${f.text}`);
-    for (const line of [4, 5, 6, 7, 8, 9, 10]) assert.ok(leaks.some((l) => l.startsWith(`use.ts:${line} `)), `line ${line} is caught:\n${leaks.join("\n")}`);
+    for (const line of [4, 5, 6, 7, 8, 9, 10, 13, 14]) assert.ok(leaks.some((l) => l.startsWith(`use.ts:${line} `)), `line ${line} is caught:\n${leaks.join("\n")}`);
     assert.ok(!leaks.some((l) => l.startsWith("use.ts:11 ")), "a protocol request's action is not a fix command");
   } finally {
     rmSync(dir, { recursive: true, force: true });

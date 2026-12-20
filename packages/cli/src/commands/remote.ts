@@ -17,8 +17,17 @@ export function remoteCommand(sub: string | undefined, name: string | undefined,
   if (sub === "add") {
     const ssh = flagValue("--ssh");
     if (!name || !ssh) throw hintedError("bad_request", "remote add: missing <name> or --ssh <host>", "用法：ma-browser remote add <name> --ssh <host> [--port <n>] [--daemon-json <path>]", "ma-browser remote list");
+    if (ssh.startsWith("-")) {
+      throw hintedError("bad_request", `remote add: --ssh needs a host, got ${JSON.stringify(ssh)}`, "--ssh 后面要跟 SSH 主机名（~/.ssh/config 里的 Host），不能是另一个选项。没有写入任何配置。", "ma-browser remote list");
+    }
     const port = flagValue("--port");
+    if (port !== undefined && !/^\d{1,5}$/.test(port)) {
+      throw hintedError("bad_request", `remote add: --port needs a number, got ${JSON.stringify(port)}`, "--port 后面要跟远程 daemon 的端口号，默认是 19824。没有写入任何配置。", `ma-browser remote add ${name} --ssh ${ssh}`);
+    }
     const remoteDaemonJson = flagValue("--daemon-json");
+    if (remoteDaemonJson?.startsWith("-")) {
+      throw hintedError("bad_request", `remote add: --daemon-json needs a path, got ${JSON.stringify(remoteDaemonJson)}`, "--daemon-json 后面要跟远程主机上 daemon.json 的路径。没有写入任何配置。", `ma-browser remote add ${name} --ssh ${ssh}`);
+    }
     const file = saveRemote(name, {
       ssh,
       ...(port ? { port: parseInt(port, 10) } : {}),

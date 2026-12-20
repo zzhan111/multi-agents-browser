@@ -175,6 +175,21 @@ await h.run(async () => {
     assert.doesNotMatch(jq.out, /^\{/m, jq.out);
     assert.match(jq.out, /提示：jq 表达式/, jq.out);
 
+    // Remote and download (batch 3 items 9 and 10): usage errors, bad values and an unknown remote.
+    expectHint("remote add without --ssh", await cli(owner, ["remote", "add", "win"], { allowFailure: true }), "bad_request");
+    const flagAsHost = await cli(owner, ["remote", "add", "win", "--ssh"], { allowFailure: true }); // `--ssh --json`
+    expectHint("remote add --ssh followed by an option", flagAsHost, "bad_request");
+    expectHint("remote add --ssh -oProxyCommand", await cli(owner, ["remote", "add", "win", "--ssh", "-oProxyCommand=x"], { allowFailure: true }), "bad_request");
+    expectHint("remote add --port abc", await cli(owner, ["remote", "add", "win", "--ssh", "host", "--port", "abc"], { allowFailure: true }), "bad_request");
+    assert.deepEqual((await cli(owner, ["remote", "list"])).remotes, [], "no bad remote was written");
+    expectHint("remote unknown subcommand", await cli(owner, ["remote", "frobnicate"], { allowFailure: true }), "bad_request");
+    expectHint("--remote not configured", await cli(owner, ["--remote", "nope", "tab", "list"], { allowFailure: true }), "remote_not_configured");
+    expectHint("--remote without a command", await cli(owner, ["--remote", "nope"], { allowFailure: true }), "bad_request");
+    expectHint("download without a target", await cli(owner, ["download"], { allowFailure: true }), "bad_request");
+    expectText("remote add --ssh followed by an option", await cliText(owner, ["remote", "add", "win", "--ssh", "--port", "1"]), flagAsHost.hint);
+    expectText("download without a target", await cliText(owner, ["download"]));
+    expectText("--remote not configured", await cliText(owner, ["--remote", "nope", "tab", "list"]));
+
     // Another session's exclusive claim.
     await cli(other, ["tab", "claim", "--id", tab]);
     expectHint("lease conflict", await cli(owner, ["tab", "release", "--id", tab], { allowFailure: true }), "lease_conflict");
