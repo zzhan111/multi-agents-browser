@@ -371,6 +371,7 @@ try {
       assert.match(down.error, /remote_daemon_not_running/, JSON.stringify(down));
       assert.doesNotMatch(down.error, /ECONNREFUSED/);
       assert.ok(!down.hint.includes("127.0.0.1"), `the hint does not repeat the host: ${down.hint}`);
+      assert.match(down.error, /"127\.0\.0\.1"/, `the error quotes the host: ${down.error}`);
       // Every unusable --remote spelling fails; none reaches a local daemon.
       for (const argv of [["--remote=nope-not-set", "tab", "list"], ["--remote"], ["--remote-box", "tab", "list"], ["--remote", "--json"]]) {
         const r = await new Promise((resolve) => execFile(process.execPath, [join(h.dist, "cli.js"), ...argv, "--json"], { env: { ...process.env, ...env } }, (e, so) => resolve({ code: e?.code ?? 0, so })));
@@ -390,6 +391,7 @@ try {
       writeFileSync(join(client, "remotes.json"), JSON.stringify({ remotes: { box: remoteEntry(), down: remoteEntry({ port: await freePort() }), nojson: remoteEntry({ remoteDaemonJson: join(h.home, "missing.json") }) } }));
       const nojson = await cli(["tab", "list"], { remote: "nojson", allowFailure: true });
       assert.equal(nojson.code, "remote_daemon_not_running", JSON.stringify(nojson));
+      assert.match(nojson.error, /no daemon\.json at "127\.0\.0\.1:/, `the error quotes host and path: ${nojson.error}`);
       // Over the size limit: refused before the file is read.
       const big = join(client, "big.bin");
       writeFileSync(big, Buffer.alloc(6 * 1024 * 1024));

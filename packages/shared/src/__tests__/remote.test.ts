@@ -98,6 +98,7 @@ test("saveRemote refuses unsafe names and values, writes nothing, and words the 
     for (const name of ["num", "str", "spaced", "badport", "blankjson", "badopts", "badpersist"]) {
       assert.throws(() => loadRemote(name), (e: Error & { code?: string; hint?: string; action?: string }) => {
         assert.equal(e.code, "remote_config_invalid", `${name}: ${e.message}`);
+        assert.ok(!e.hint!.includes(name), `the hint does not repeat the name: ${e.hint}`);
         assert.deepEqual(errorInfoProblems({ error: e.message, hint: e.hint, action: e.action }), [], `${name}: ${e.message}`);
         return true;
       });

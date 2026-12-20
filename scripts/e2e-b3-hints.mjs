@@ -231,18 +231,45 @@ await h.run(async () => {
     }
     // MCP refuses a bad --remote while parsing its arguments: it exits at once with stdin still open,
     // instead of serving and failing at the first tool call (review R3f).
-    for (const bad of ["-x", "中文", "a\nb", "CON"]) {
-      const m = await new Promise((resolve) => {
-        const child = execFile(process.execPath, [join(h.dist, "mcp.js"), "--remote", bad], {
-          env: { ...process.env, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}` }, timeout: 8000,
-        }, (e, _o, err) => resolve({ code: e?.code ?? 0, killed: e?.killed, err }));
-        child.stdin.on("error", () => {}); // keep stdin open: a running server would wait on it
-      });
-      assert.equal(m.killed, false, `MCP --remote ${JSON.stringify(bad)} did not keep running`);
-      assert.equal(m.code, 1, `MCP --remote ${JSON.stringify(bad)}: ${m.err}`);
+    /** Start the MCP with stdin left open: a server that got past its argument checks would keep waiting on it. */
+    const mcpStart = (args, env = {}) => new Promise((resolve) => {
+      const child = execFile(process.execPath, [join(h.dist, "mcp.js"), ...args], {
+        env: { ...process.env, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}`, ...env }, timeout: 8000,
+      }, (e, _o, err) => resolve({ code: e?.code ?? 0, killed: e?.killed, err }));
+      child.stdin.on("error", () => {});
+    });
+    // Review R3f/R3g: a bad --remote, --remote-<x> or MA_BROWSER_REMOTE stops the MCP while parsing, with the value escaped.
+    const badMcp = [
+      ...["-x", "中文", "a\nb", "CON", " win ", "win\n"].map((bad) => [`--remote ${JSON.stringify(bad)}`, ["--remote", bad], {}]),
+      ["--remote-中文", ["--remote-中文"], {}],
+      ...["中文", "   ", "\n", "win\n", " win "].map((bad) => [`MA_BROWSER_REMOTE=${JSON.stringify(bad)}`, [], { MA_BROWSER_REMOTE: bad }]),
+    ];
+    for (const [label, args, env] of badMcp) {
+      const m = await mcpStart(args, env);
+      assert.equal(m.killed, false, `MCP ${label} must exit while parsing, not keep running`);
+      assert.equal(m.code, 1, `MCP ${label}: ${m.err}`);
       assert.match(m.err, /invalid remote option/, m.err);
-      assert.doesNotMatch(m.err, /[\u4e00-\u9fff]/, "the name is escaped");
+      assert.doesNotMatch(m.err, /[\u4e00-\u9fff]/, `${label}: the value is escaped`);
+      seen.push(`MCP ${label}: exit ${m.code} | ${m.err.trim()}`);
     }
+    // Review R3g: names are checked exactly as given. A blank or padded MA_BROWSER_REMOTE / --remote is refused, never
+    // trimmed into "win" (registered here with an unreachable host) and never sent to this machine's daemon (the honeypot).
+    assert.equal((await cli(owner, ["remote", "add", "win", "--ssh", "unreachable.invalid"])).success, true);
+    const logBefore = h.daemonLog().length;
+    for (const [label, args, env] of [
+      ...["   ", "\n", "win\n", " win "].flatMap((v) => [["tab", "list"], ["daemon", "stop"]].map((cmd) => [`MA_BROWSER_REMOTE=${JSON.stringify(v)} ${cmd.join(" ")}`, cmd, { MA_BROWSER_REMOTE: v }])),
+      ["--remote \" win \" tab list", ["--remote", " win ", "tab", "list"], {}], ["--remote \"win\\n\" daemon stop", ["--remote", "win\n", "daemon", "stop"], {}],
+    ]) {
+      const r = await cli({ ...owner, ...env }, args, { allowFailure: true });
+      expectHint(label, r, "bad_request");
+      assert.match(r.error, /^invalid remote (name|option)/, `${label}: ${JSON.stringify(r)}`);
+      assert.equal((await h.status()).running, true, `${label}: the local daemon was not stopped`);
+      seen.push(`CLI ${label}: ${r.code} | ${r.error} | action ${r.action}`);
+    }
+    assert.doesNotMatch(h.daemonLog().slice(logBefore), /shutdown|shutting down/i, "the local daemon never received a shutdown");
+    // An empty variable is "no remote": the local daemon answers.
+    assert.equal((await cli({ ...owner, MA_BROWSER_REMOTE: "" }, ["tab", "list"])).success, true);
+    rmSync(join(h.home, "remotes.json"));
     // A bad entry next to a good one: the good one is listed, the bad one skipped with a reason, and using it says the config is wrong.
     writeFileSync(join(h.home, "remotes.json"), JSON.stringify({ remotes: { good: { ssh: "h" }, num: { ssh: 123 } } }));
     const listed = await cli(owner, ["remote", "list"]);

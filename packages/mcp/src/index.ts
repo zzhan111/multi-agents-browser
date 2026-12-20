@@ -46,15 +46,16 @@ const sessionOpenedTabs = new Set<string>();
     const arg = args[i];
     if (!/^--?remote(?:$|[=_-])/.test(arg)) continue;
     const name = arg === "--remote" ? args[++i] : arg.startsWith("--remote=") ? arg.slice("--remote=".length) : undefined;
-    if (!name?.trim() || name.startsWith("-")) {
+    if (!name || name.startsWith("-")) {
       // Never fall back to the local daemon, i.e. the user's own browser.
-      console.error(`invalid remote option: ${JSON.stringify(arg)} needs a remote name, e.g. --remote win`);
+      console.error(`invalid remote option: ${quoteValue(arg)} needs a remote name, e.g. --remote win`);
       process.exit(1);
     }
     process.env.MA_BROWSER_REMOTE = name;
   }
-  // Checked before any tool call, so a bad name never reaches an error text or a command.
-  const name = process.env.MA_BROWSER_REMOTE?.trim();
+  // Checked before any tool call and exactly as given (" win " is not win), so a bad
+  // name never reaches an error text or a command. Only an unset or empty variable means no remote.
+  const name = process.env.MA_BROWSER_REMOTE;
   if (name && !validRemoteName(name)) {
     console.error(`invalid remote option: ${quoteValue(name)} is not a valid remote name`);
     process.exit(1);
@@ -335,7 +336,7 @@ async function sendRemoteCommand(info: DaemonInfo, request: Request): Promise<Re
     return errorResponse(
       request.id,
       "outcome_unknown",
-      `outcome_unknown: the SSH channel to ${info.remote!.ssh} dropped after "${request.action}" was sent (${errorCode(error)}); it may or may not have run`,
+      `outcome_unknown: the SSH channel to ${quoteValue(info.remote!.ssh)} dropped after "${request.action}" was sent (${errorCode(error)}); it may or may not have run`,
       "这条命令可能已经执行，也可能没有。为避免重复点击或重复填写，没有自动重发。请先 snapshot 查看页面现状，确认没生效再手动重试。",
       "browser_snapshot",
     );

@@ -306,7 +306,7 @@ async function main(): Promise<void> {
   // `--remote ""` would select no remote, i.e. the local daemon and the user's own browser.
   if (parsed.flags.remote !== undefined && !parsed.flags.remote.trim()) parsed.badRemote = `--remote ${parsed.flags.remote}`;
   // A remote name that breaks the naming rule is refused here, before it can reach any error text or command.
-  const remoteName = parsed.flags.remote ?? (process.env.MA_BROWSER_REMOTE?.trim() || undefined);
+  const remoteName = parsed.flags.remote ?? (process.env.MA_BROWSER_REMOTE || undefined);
   if (parsed.badRemote === undefined && remoteName !== undefined && !validRemoteName(remoteName)) {
     const info = errorInfoOf(hintedError("bad_request", `invalid remote name ${quoteValue(remoteName)}`, "远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。", "ma-browser remote list"));
     if (parsed.flags.json) console.log(JSON.stringify({ success: false, ...info }));

@@ -69,9 +69,13 @@ export function setRemote(name: string | undefined): void {
   selected = name || undefined;
 }
 
-/** The selected remote's name: `--remote`, else MA_BROWSER_REMOTE. */
+/**
+ * The selected remote's name: `--remote`, else MA_BROWSER_REMOTE, exactly as
+ * given. Only an unset or empty variable means "no remote"; any other value,
+ * blanks included, is checked as a name and never trimmed into another one.
+ */
 export function selectedRemoteName(): string | undefined {
-  return selected ?? (process.env.MA_BROWSER_REMOTE?.trim() || undefined);
+  return selected ?? (process.env.MA_BROWSER_REMOTE || undefined);
 }
 
 export class RemoteError extends Error {
