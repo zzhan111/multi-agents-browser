@@ -44,7 +44,7 @@ const sessionOpenedTabs = new Set<string>();
     const arg = args[i];
     if (!/^--?remote(?:$|[=_-])/.test(arg)) continue;
     const name = arg === "--remote" ? args[++i] : arg.startsWith("--remote=") ? arg.slice("--remote=".length) : undefined;
-    if (!name || name.startsWith("-")) {
+    if (!name?.trim() || name.startsWith("-")) {
       // Never fall back to the local daemon, i.e. the user's own browser.
       console.error(`invalid remote option: ${JSON.stringify(arg)} needs a remote name, e.g. --remote win`);
       process.exit(1);

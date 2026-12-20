@@ -303,6 +303,8 @@ async function main(): Promise<void> {
   if (parsed.flags.remote !== undefined && !parsed.command && !parsed.flags.help && !parsed.flags.version && !process.argv.includes("--mcp")) {
     parsed.badRemote = `--remote ${parsed.flags.remote}`;
   }
+  // `--remote ""` would select no remote, i.e. the local daemon and the user's own browser.
+  if (parsed.flags.remote !== undefined && !parsed.flags.remote.trim()) parsed.badRemote = `--remote ${parsed.flags.remote}`;
   if (parsed.badRemote !== undefined) {
     const error = usageError(`invalid remote option: ${quoteValue(parsed.badRemote)} needs a remote name followed by a command`, [
       "用法：ma-browser --remote <name> <command>",

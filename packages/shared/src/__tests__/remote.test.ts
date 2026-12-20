@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { errorInfoProblems } from "../errors.js";
-import { listRemotes, loadRemote, saveRemote, sshArgs, type RemoteConfig } from "../remote.js";
+import { listRemotes, loadRemote, saveRemote, sshArgs, validRemoteName, type RemoteConfig } from "../remote.js";
 
 const remote = (stateDir: string): RemoteConfig => ({
   name: "win", ssh: "work-pc", port: 19824, tokenFile: join(stateDir, "win.token"),
@@ -51,6 +51,10 @@ test("saveRemote refuses unsafe names and values, writes nothing, and words the 
       ["win", { ssh: "" }], ["win", { ssh: "a b" }], ["win", { ssh: "h\nx" }], ["win", { ssh: "-oProxyCommand=x" }], ["win", { ssh: "主机" }],
       ["win", { ssh: "h", port: 0 }], ["win", { ssh: "h", port: 65536 }], ["win", { ssh: "h", port: "70000" }], ["win", { ssh: "h", port: "abc" }], ["win", { ssh: "h", port: "1.5" }],
       ["win", { ssh: "h", remoteDaemonJson: "" }], ["win", { ssh: "h", remoteDaemonJson: "-x" }],
+      // Review R3e: prototype and Windows device names, a blank or control-character daemon.json path.
+      ["constructor", { ssh: "h" }], ["toString", { ssh: "h" }], ["hasOwnProperty", { ssh: "h" }], ["valueOf", { ssh: "h" }],
+      ["CON", { ssh: "h" }], ["prn", { ssh: "h" }], ["Aux", { ssh: "h" }], ["nul", { ssh: "h" }], ["COM1", { ssh: "h" }], ["lpt9", { ssh: "h" }],
+      ["win", { ssh: "h", remoteDaemonJson: "   " }], ["win", { ssh: "h", remoteDaemonJson: "a\u0001b" }], ["win", { ssh: "h", remoteDaemonJson: "a\u007fb" }],
     ];
     for (const [name, entry] of bad) {
       assert.throws(() => saveRemote(name, entry), (e: Error & { code?: string }) => {
@@ -63,11 +67,33 @@ test("saveRemote refuses unsafe names and values, writes nothing, and words the 
     saveRemote("w-2_b", { ssh: "user@host", port: "65535" });
     assert.equal(loadRemote("w-2_b").port, 65535, "the port is stored as a number");
 
-    // A hand-edited file: only own entries with a name that could have been added count.
-    writeFileSync(join(dir, "remotes.json"), '{"remotes":{"win":{"ssh":"h"},"../evil":{"ssh":"h"},"__proto__":{"ssh":"h"}}}');
-    assert.deepEqual(listRemotes().map((r) => r.name), ["win"]);
-    for (const name of ["../evil", "__proto__", "constructor", "toString"]) {
-      assert.throws(() => loadRemote(name), (e: Error & { code?: string }) => e.code === "remote_not_configured", name);
+    assert.equal(validRemoteName("COM10"), true, "only COM1 to COM9 are devices");
+    saveRemote("lead0", { ssh: "h", port: "010" });
+    assert.equal(loadRemote("lead0").port, 10, "a leading zero is read as a number");
+
+    // A hand-edited file: entries are read by the same rules; a bad one is reported, the rest still work.
+    writeFileSync(join(dir, "remotes.json"), JSON.stringify({ remotes: {
+      win: { ssh: "h", tokenFile: "/tmp/elsewhere.token" }, "../evil": { ssh: "h" }, CON: { ssh: "h" }, num: { ssh: 123 }, str: "host",
+      spaced: { ssh: "a b" }, badport: { ssh: "h", port: 70000 }, blankjson: { ssh: "h", remoteDaemonJson: "  " },
+      badopts: { ssh: "h", sshOptions: "-oProxyCommand=x" }, badpersist: { ssh: "h", controlPersist: -1 },
+    } }).replace(/}}$/, ',"__proto__":{"ssh":"h"}}}'));
+    const { remotes, skipped } = listRemotes();
+    assert.deepEqual(remotes.map((r) => r.name), ["win"], "one bad entry does not hide the good one");
+    assert.deepEqual(skipped.map((x) => x.name).sort(), ["../evil", "CON", "__proto__", "badopts", "badpersist", "badport", "blankjson", "num", "spaced", "str"].sort());
+    assert.equal(remotes[0].tokenFile, join(dir, "remotes", "win.token"), "a tokenFile in the config is not trusted");
+    for (const name of ["../evil", "__proto__", "constructor", "toString", "CON", "a b c"]) {
+      assert.throws(() => loadRemote(name), (e: Error & { code?: string; hint?: string; action?: string }) => {
+        assert.equal(e.code, "remote_not_configured", name);
+        assert.deepEqual(errorInfoProblems({ error: e.message, hint: e.hint, action: e.action }), [], `${name}: ${e.hint}`);
+        return true;
+      });
+    }
+    for (const name of ["num", "str", "spaced", "badport", "blankjson", "badopts", "badpersist"]) {
+      assert.throws(() => loadRemote(name), (e: Error & { code?: string; hint?: string; action?: string }) => {
+        assert.equal(e.code, "remote_config_invalid", `${name}: ${e.message}`);
+        assert.deepEqual(errorInfoProblems({ error: e.message, hint: e.hint, action: e.action }), [], `${name}: ${e.message}`);
+        return true;
+      });
     }
   } finally {
     if (saved === undefined) delete process.env.BB_BROWSER_HOME; else process.env.BB_BROWSER_HOME = saved;

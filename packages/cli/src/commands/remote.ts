@@ -8,30 +8,55 @@
 
 import { hintedError, listRemotes, quoteValue, saveRemote } from "@ma-browser/shared";
 
-/**
- * The value of `remote add`'s option `name`: undefined when absent. A missing
- * value (end of the line, or another option next) and the `--name=value` form
- * are refused, so nothing is silently dropped or swallowed.
- */
-function optionValue(name: string): string | undefined {
-  const argv = process.argv.slice(2);
-  if (argv.some((a) => a.startsWith(`${name}=`))) {
-    throw hintedError("bad_request", `remote add: ${name}=<value> form is not accepted`, `选项和值之间用空格分开，例如 ${name} <值>。没有写入任何配置。`, "ma-browser remote list");
-  }
-  const i = argv.indexOf(name);
-  if (i < 0) return undefined;
-  const value = argv[i + 1];
-  if (value === undefined || value.startsWith("-")) {
-    throw hintedError("bad_request", `remote add: ${name} has no value${value === undefined ? "" : ` (followed by ${quoteValue(value)})`}`, `${name} 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。`, "ma-browser remote list");
-  }
-  return value;
+const ADD_OPTIONS = ["--ssh", "--port", "--daemon-json"] as const;
+
+function addError(error: string, hint: string): Error {
+  return hintedError("bad_request", `remote add: ${error}`, hint, "ma-browser remote list");
 }
 
-export function remoteCommand(sub: string | undefined, name: string | undefined, options: { json?: boolean }): void {
+/**
+ * The arguments after `remote add`, read strictly: one name, each of --ssh,
+ * --port and --daemon-json at most once and always with a value, and --json.
+ * Anything else (a repeated, unknown or valueless option, the --opt=value
+ * form, an extra argument) is refused, so no value is silently dropped.
+ */
+function parseAdd(argv: string[]): { name?: string; values: Partial<Record<(typeof ADD_OPTIONS)[number], string>> } {
+  const at = argv.findIndex((a, i) => a === "remote" && argv[i + 1] === "add");
+  const tokens = at < 0 ? [] : argv.slice(at + 2);
+  const values: Partial<Record<(typeof ADD_OPTIONS)[number], string>> = {};
+  let name: string | undefined;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token === "--json") continue;
+    const option = ADD_OPTIONS.find((o) => token === o || token.startsWith(`${o}=`));
+    if (option && token !== option) {
+      throw addError(`${option}=<value> form is not accepted`, `选项和值之间用空格分开，例如 ${option} <值>。没有写入任何配置。`);
+    }
+    if (option) {
+      if (values[option] !== undefined) throw addError(`${option} given more than once`, `${option} 只能写一次。没有写入任何配置。`);
+      const value = tokens[i + 1];
+      if (value === undefined || value.startsWith("-")) {
+        throw addError(`${option} has no value${value === undefined ? "" : ` (followed by ${quoteValue(value)})`}`, `${option} 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。`);
+      }
+      values[option] = value;
+      i++;
+    } else if (token.startsWith("-")) {
+      throw addError(`unknown option ${quoteValue(token)}`, "remote add 只认 --ssh、--port、--daemon-json 和 --json 这几个选项。没有写入任何配置。");
+    } else if (name !== undefined) {
+      throw addError(`unexpected argument ${quoteValue(token)}`, "remote add 只接受一个远程名，多出来的参数不认。没有写入任何配置。");
+    } else {
+      name = token;
+    }
+  }
+  return { name, values };
+}
+
+export function remoteCommand(sub: string | undefined, _name: string | undefined, options: { json?: boolean }): void {
   if (sub === "add") {
-    const ssh = optionValue("--ssh");
-    const port = optionValue("--port");
-    const remoteDaemonJson = optionValue("--daemon-json");
+    const { name, values } = parseAdd(process.argv.slice(2));
+    const ssh = values["--ssh"];
+    const port = values["--port"];
+    const remoteDaemonJson = values["--daemon-json"];
     if (!name || ssh === undefined) throw hintedError("bad_request", "remote add: missing <name> or --ssh <host>", "用法：ma-browser remote add <name> --ssh <host> [--port <n>] [--daemon-json <path>]", "ma-browser remote list");
     const file = saveRemote(name, {
       ssh,
@@ -46,10 +71,14 @@ export function remoteCommand(sub: string | undefined, name: string | undefined,
     return;
   }
   if (sub === undefined || sub === "list") {
-    const remotes = listRemotes().map(({ name: n, ssh, port, tokenFile, remoteDaemonJson }) => ({ name: n, ssh, port, tokenFile, remoteDaemonJson }));
-    if (options.json) console.log(JSON.stringify({ success: true, remotes }));
-    else if (remotes.length === 0) console.log("还没有登记远程 daemon。💡 登记：ma-browser remote add win --ssh <host>");
-    else for (const r of remotes) console.log(`${r.name.padEnd(8)} ssh ${r.ssh}  daemon 127.0.0.1:${r.port}  token ${r.tokenFile}`);
+    const { remotes: found, skipped } = listRemotes();
+    const remotes = found.map(({ name: n, ssh, port, tokenFile, remoteDaemonJson }) => ({ name: n, ssh, port, tokenFile, remoteDaemonJson }));
+    if (options.json) console.log(JSON.stringify({ success: true, remotes, skipped }));
+    else {
+      if (remotes.length === 0) console.log("还没有登记远程 daemon。💡 登记：ma-browser remote add win --ssh <host>");
+      for (const r of remotes) console.log(`${r.name.padEnd(8)} ssh ${r.ssh}  daemon 127.0.0.1:${r.port}  token ${r.tokenFile}`);
+      for (const s of skipped) console.log(`⚠️ 已跳过配置有误的远程 ${s.name}：${s.error}`);
+    }
     return;
   }
   throw hintedError("bad_request", `unknown remote subcommand: ${quoteValue(sub)}`, "用法：ma-browser remote [list|add <name> --ssh <host>]", "ma-browser remote list");

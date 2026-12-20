@@ -185,6 +185,10 @@ await h.run(async () => {
       ["win", "--ssh", "h", "--port", "0"], ["win", "--ssh", "h", "--port", "65536"], ["win", "--ssh", "h", "--port", "70000"],
       ["win", "--ssh", "h", "--port", "abc"], ["win", "--ssh", "h", "--port"], ["win", "--ssh", "h", "--port=abc"], ["win", "--ssh=h"],
       ["win", "--ssh", "h", "--daemon-json", ""], ["win", "--ssh", "h", "--daemon-json", "-x"], ["win", "--ssh", "h", "--daemon-json"], ["win", "--ssh", "h", "--daemon-json=x"],
+      // Review R3e: repeated, unknown and extra arguments; reserved names; a blank daemon.json path.
+      ["win", "--ssh", "h", "--port", "19824", "--port", "99999"], ["win", "--ssh", "a", "--ssh", "b"], ["win", "--ssh", "h", "--daemon-json", "a", "--daemon-json", "b"],
+      ["win", "--ssh", "h", "--unknown", "foo"], ["win", "--ssh", "h", "-x"], ["win", "extra", "--ssh", "h"], ["win", "--ssh", "h", "extra"],
+      ["constructor", "--ssh", "h"], ["toString", "--ssh", "h"], ["CON", "--ssh", "h"], ["com9", "--ssh", "h"], ["win", "--ssh", "h", "--daemon-json", "   "],
     ];
     for (const args of badAdds) expectHint(`remote add ${JSON.stringify(args)}`, await cli(owner, ["remote", "add", ...args], { allowFailure: true }), "bad_request");
     assert.deepEqual((await cli(owner, ["remote", "list"])).remotes, [], "no bad remote was written");
@@ -192,6 +196,25 @@ await h.run(async () => {
     assert.deepEqual((await cli(owner, ["remote", "list"])).remotes.map((r) => [r.name, r.ssh, r.port]), [["w-2_b", "user@host", 65535]]);
     rmSync(join(h.home, "remotes.json"));
     expectHint("--remote 中文", await cli(owner, ["--remote", "中文", "tab", "list"], { allowFailure: true }), "remote_not_configured");
+    // A user value is quoted in the hint too (review R3e).
+    expectHint("--remote a b c", await cli(owner, ["--remote", "a b c", "tab", "list"], { allowFailure: true }), "remote_not_configured");
+    // `--remote ""` never falls back to this machine's daemon: CLI and MCP refuse it.
+    for (const blank of ["", "   "]) {
+      const r = await cli(owner, ["--remote", blank, "tab", "list"], { allowFailure: true });
+      expectHint(`--remote ${JSON.stringify(blank)}`, r, "bad_request");
+      assert.equal(r.data, undefined, "no tab list came back from the local daemon");
+      const m = await new Promise((resolve) => execFile(process.execPath, [join(h.dist, "mcp.js"), "--remote", blank], {
+        env: { ...process.env, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}` }, timeout: 10000,
+      }, (e, _o, err) => resolve({ code: e?.code ?? 0, err })));
+      assert.equal(m.code, 1, `MCP --remote ${JSON.stringify(blank)} exits 1: ${m.err}`);
+    }
+    // A bad entry next to a good one: the good one is listed, the bad one skipped with a reason, and using it says the config is wrong.
+    writeFileSync(join(h.home, "remotes.json"), JSON.stringify({ remotes: { good: { ssh: "h" }, num: { ssh: 123 } } }));
+    const listed = await cli(owner, ["remote", "list"]);
+    assert.deepEqual(listed.remotes.map((r) => r.name), ["good"], JSON.stringify(listed));
+    assert.deepEqual(listed.skipped.map((x) => x.name), ["num"], JSON.stringify(listed));
+    expectHint("--remote with a bad config entry", await cli(owner, ["--remote", "num", "tab", "list"], { allowFailure: true }), "remote_config_invalid");
+    rmSync(join(h.home, "remotes.json"));
     const endOfLine = await cliText(owner, ["remote", "add", "win", "--ssh", "h", "--port"]);
     expectText("remote add --port at the end of the line", endOfLine);
     assert.match(endOfLine.out, /--port has no value/, endOfLine.out);

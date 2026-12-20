@@ -81,15 +81,24 @@ export class RemoteError extends Error {
   }
 }
 
-function readRemotes(): Record<string, Partial<RemoteConfig>> {
+function readRemotes(): Record<string, unknown> {
   let raw: string;
   try {
     raw = readFileSync(remotesFile(), "utf8");
   } catch {
     return {};
   }
-  const parsed = JSON.parse(raw) as { remotes?: Record<string, Partial<RemoteConfig>> };
-  return parsed.remotes ?? {};
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch (e) {
+    throw new RemoteError(
+      `remote_config_invalid: ${remotesFile()} is not valid JSON (${(e as Error).message})`,
+      "远程配置文件 remotes.json 不是合法的 JSON，所有远程都读不出来。修好或删掉这个文件后重新登记。",
+      "ma-browser remote list",
+      "remote_config_invalid",
+    );
+  }
+  const remotes = (parsed as { remotes?: unknown } | null)?.remotes;
+  return remotes && typeof remotes === "object" && !Array.isArray(remotes) ? remotes as Record<string, unknown> : {};
 }
 
 /** A user-supplied value quoted for an English error: non-ASCII is escaped, so the error stays English. */
@@ -99,6 +108,39 @@ export function quoteValue(value: string): string {
 
 /** A remote's name: it becomes a file name under remotes/, so no paths, spaces or prototype keys. */
 const REMOTE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+/** Windows device names: remotes/CON.token would open the console device. */
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+export function validRemoteName(name: string): boolean {
+  return REMOTE_NAME.test(name) && !WINDOWS_DEVICE.test(name) && !(name in Object.prototype);
+}
+
+type RemoteField = "name" | "ssh" | "port" | "daemonJson" | "sshOptions" | "controlPersist";
+
+/**
+ * The first field of a remote that breaks the rules, with an English detail,
+ * or undefined. The same rules apply when a remote is added and when it is read.
+ */
+function remoteProblem(name: string, entry: Record<string, unknown>): { field: RemoteField; detail: string } | undefined {
+  if (!validRemoteName(name)) return { field: "name", detail: `invalid remote name ${quoteValue(name)}` };
+  const { ssh, port, remoteDaemonJson, sshOptions, controlPersist } = entry;
+  if (typeof ssh !== "string" || !/^[\x21-\x7e]+$/.test(ssh) || ssh.startsWith("-")) {
+    return { field: "ssh", detail: `invalid ssh value ${typeof ssh === "string" ? quoteValue(ssh) : JSON.stringify(ssh ?? null)}` };
+  }
+  if (port !== undefined && !((typeof port === "number" || typeof port === "string") && /^\d{1,5}$/.test(String(port)) && Number(port) >= 1 && Number(port) <= 65535)) {
+    return { field: "port", detail: `invalid port value ${typeof port === "string" ? quoteValue(port) : JSON.stringify(port)}` };
+  }
+  if (remoteDaemonJson !== undefined && (typeof remoteDaemonJson !== "string" || !remoteDaemonJson.trim() || remoteDaemonJson.startsWith("-") || [...remoteDaemonJson].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f))) {
+    return { field: "daemonJson", detail: `invalid daemon-json value ${typeof remoteDaemonJson === "string" ? quoteValue(remoteDaemonJson) : JSON.stringify(remoteDaemonJson)}` };
+  }
+  if (sshOptions !== undefined && !(Array.isArray(sshOptions) && sshOptions.every((o) => typeof o === "string"))) {
+    return { field: "sshOptions", detail: "sshOptions is not a list of strings" };
+  }
+  if (controlPersist !== undefined && !(Number.isInteger(controlPersist) && (controlPersist as number) >= 1 && (controlPersist as number) <= 86400)) {
+    return { field: "controlPersist", detail: `invalid controlPersist value ${JSON.stringify(controlPersist)}` };
+  }
+  return undefined;
+}
 
 /**
  * Check a remote before it is written: a safe name, an ssh destination that
@@ -106,25 +148,32 @@ const REMOTE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
  * bad_request error naming the first bad field.
  */
 export function validateRemote(name: string, entry: { ssh: string; port?: number | string; remoteDaemonJson?: string }): void {
-  if (!REMOTE_NAME.test(name)) {
-    throw hintedError("bad_request", `remote add: invalid remote name ${quoteValue(name)}`, "远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符。没有写入任何配置。", "ma-browser remote list");
-  }
-  if (!/^[\x21-\x7e]+$/.test(entry.ssh) || entry.ssh.startsWith("-")) {
-    throw hintedError("bad_request", `remote add: invalid --ssh value ${quoteValue(entry.ssh)}`, "--ssh 要填一个 SSH 主机名（~/.ssh/config 里的 Host 或 user@host），只能用英文字符，不能为空、不能含空白，也不能以 - 开头。没有写入任何配置。", "ma-browser remote list");
-  }
-  if (entry.port !== undefined && !(/^\d{1,5}$/.test(String(entry.port)) && Number(entry.port) >= 1 && Number(entry.port) <= 65535)) {
-    throw hintedError("bad_request", `remote add: invalid --port value ${quoteValue(String(entry.port))}`, "--port 要填 1 到 65535 之间的整数，默认是 19824。没有写入任何配置。", "ma-browser remote list");
-  }
-  if (entry.remoteDaemonJson !== undefined && (!entry.remoteDaemonJson || entry.remoteDaemonJson.startsWith("-") || [...entry.remoteDaemonJson].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f))) {
-    throw hintedError("bad_request", `remote add: invalid --daemon-json value ${quoteValue(entry.remoteDaemonJson)}`, "--daemon-json 要填远程主机上 daemon.json 的路径，不能为空，也不能以 - 开头。没有写入任何配置。", "ma-browser remote list");
-  }
+  const problem = remoteProblem(name, entry);
+  if (!problem) return;
+  const hints: Record<RemoteField, string> = {
+    name: "远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。",
+    ssh: "--ssh 要填一个 SSH 主机名（~/.ssh/config 里的 Host 或 user@host），只能用英文字符，不能为空、不能含空白，也不能以 - 开头。没有写入任何配置。",
+    port: "--port 要填 1 到 65535 之间的整数，默认是 19824。没有写入任何配置。",
+    daemonJson: "--daemon-json 要填远程主机上 daemon.json 的路径，不能为空，也不能以 - 开头。没有写入任何配置。",
+    sshOptions: "没有写入任何配置。",
+    controlPersist: "没有写入任何配置。",
+  };
+  throw hintedError("bad_request", `remote add: ${problem.detail.replace(/^invalid (ssh|port|daemon-json) value/, "invalid --$1 value")}`, hints[problem.field], "ma-browser remote list");
 }
 
-/** The named remote's config with defaults filled in; throws a RemoteError when it is not configured. */
+/** The named remote's config with defaults filled in; throws a RemoteError when it is not configured or breaks the rules. */
 export function loadRemote(name: string): RemoteConfig {
+  if (!validRemoteName(name)) {
+    throw new RemoteError(
+      `remote_not_configured: ${quoteValue(name)} is not a valid remote name`,
+      "远程名只能用英文字母、数字、- 和 _，以字母或数字开头，所以不会有这个名字的远程。先查看已登记的远程。",
+      "ma-browser remote list",
+      "remote_not_configured",
+    );
+  }
   const remotes = readRemotes();
-  const entry = REMOTE_NAME.test(name) && Object.prototype.hasOwnProperty.call(remotes, name) ? remotes[name] : undefined;
-  if (!entry || typeof entry.ssh !== "string" || !entry.ssh) {
+  const raw = Object.prototype.hasOwnProperty.call(remotes, name) ? remotes[name] : undefined;
+  if (raw === undefined) {
     throw new RemoteError(
       `remote_not_configured: no remote ${quoteValue(name)} in ${remotesFile()}`,
       `这台机器还没有登记名为 ${name} 的远程 daemon。用 ma-browser remote add ${name} --ssh <ssh 主机别名> 登记后再试。`,
@@ -132,15 +181,26 @@ export function loadRemote(name: string): RemoteConfig {
       "remote_not_configured",
     );
   }
+  const entry = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+  const problem = entry ? remoteProblem(name, entry) : { field: "ssh", detail: "the entry is not an object" };
+  if (problem) {
+    throw new RemoteError(
+      `remote_config_invalid: remote ${quoteValue(name)} in ${remotesFile()}: ${problem.detail}`,
+      `remotes.json 里远程 ${name} 的配置不合规则，没有使用它。用 remote add 重新登记这个远程。`,
+      "ma-browser remote list",
+      "remote_config_invalid",
+    );
+  }
   const stateDir = join(home(), "remotes");
   return {
     name,
-    ssh: entry.ssh,
-    port: typeof entry.port === "number" ? entry.port : DAEMON_PORT,
-    tokenFile: typeof entry.tokenFile === "string" ? entry.tokenFile : join(stateDir, `${name}.token`),
-    remoteDaemonJson: typeof entry.remoteDaemonJson === "string" ? entry.remoteDaemonJson : ".bb-browser/daemon.json",
-    sshOptions: Array.isArray(entry.sshOptions) ? entry.sshOptions.map(String) : [],
-    controlPersist: typeof entry.controlPersist === "number" ? entry.controlPersist : DEFAULT_CONTROL_PERSIST_S,
+    ssh: entry!.ssh as string,
+    port: entry!.port !== undefined ? Number(entry!.port) : DAEMON_PORT,
+    // Always under remotes/: a tokenFile in the config is not trusted.
+    tokenFile: join(stateDir, `${name}.token`),
+    remoteDaemonJson: (entry!.remoteDaemonJson as string | undefined) ?? ".bb-browser/daemon.json",
+    sshOptions: (entry!.sshOptions as string[] | undefined) ?? [],
+    controlPersist: (entry!.controlPersist as number | undefined) ?? DEFAULT_CONTROL_PERSIST_S,
     stateDir,
   };
 }
@@ -164,9 +224,17 @@ export function saveRemote(name: string, input: { ssh: string; port?: number | s
   return file;
 }
 
-export function listRemotes(): RemoteConfig[] {
-  // A hand-edited entry with a name that could not have been added is skipped, not loaded.
-  return Object.keys(readRemotes()).filter((name) => REMOTE_NAME.test(name)).map((name) => loadRemote(name));
+/**
+ * Every usable remote, plus the entries that break the rules (skipped with the
+ * reason), so one bad entry does not hide the good ones.
+ */
+export function listRemotes(): { remotes: RemoteConfig[]; skipped: Array<{ name: string; error: string }> } {
+  const remotes: RemoteConfig[] = [];
+  const skipped: Array<{ name: string; error: string }> = [];
+  for (const name of Object.keys(readRemotes())) {
+    try { remotes.push(loadRemote(name)); } catch (e) { skipped.push({ name: quoteValue(name).slice(1, -1), error: (e as Error).message }); }
+  }
+  return { remotes, skipped };
 }
 
 // ---------------------------------------------------------------------------
