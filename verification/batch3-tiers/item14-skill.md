@@ -34,6 +34,26 @@ Fixed after review R4b:
 - `skill-links.sh` is executable in git (100755).
 - Request interception and mock are not claimed: `network route/unroute` are not implemented.
 
-## Waiting on thread three
+## After thread three merged (main f2dc544), 2026-12-20
 
-The `--remote win`, `remote add/list`, `download` and `browser_download` lines use the names on `origin/fix/batch3-remote`. They are run against WIN after that branch is in main and this branch is rebased.
+`ma-browser --mcp` (item 14-2): initialize answered (`serverInfo` ma-browser 0.14.1, protocol 2025-06-18), tools/list returned 47 tools, and the process stayed up until stdin closed (3 s), no longer exiting after about 90 ms.
+
+`--remote win` against the real WIN, from a scratch BB_BROWSER_HOME, read-only (no WIN tab touched):
+
+```
+$ ma-browser remote add win --ssh zzhan111-work
+已登记远程 win（ssh zzhan111-work）→ <home>/remotes.json
+$ ma-browser remote list
+win      ssh zzhan111-work  daemon 127.0.0.1:19824  token <home>/remotes/win.token
+$ ma-browser --remote win status        # 616 ms, first call opens the SSH connection
+Daemon running: yes … Browsers (1): 19825 connected, default, managed … Tabs (5)
+$ ma-browser --remote win tab list      # 107 ms
+标签页列表（共 5 个，当前 #-1）：…
+$ MA_BROWSER_REMOTE=win ma-browser tab list   # same list
+$ ma-browser --remote nope tab list
+错误：remote_not_configured: no remote "nope" in <home>/remotes.json … 下一步：ma-browser remote list
+$ ma-browser --remote win daemon stop
+错误："daemon stop" is not available with --remote win … 下一步：ma-browser --remote win status
+```
+
+remotes.json, win.token and the control socket are mode 600. The shared SSH connection closes itself after 300 s idle (thread three's design); SKILL.md now says that instead of "closed right after use", and that `--remote` takes the name immediately after it. The connection was closed with `ssh -O exit` and the scratch home removed.

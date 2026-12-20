@@ -1,97 +1,115 @@
 
 === e2e.mjs
-PASS browser control: open, snapshot, fill, click, eval (1688ms)
-PASS snapshot: no overlay by default, visible numbered boxes with --highlight (287ms)
-PASS speed: click on a background tab returns within 5s (was ~10s) (660ms)
-PASS click: a covered element is refused, never clicked through (204ms)
-PASS sessions: each agent keeps its own current tab (725ms)
-PASS leases: an exclusive claim blocks other agents until released (325ms)
-PASS tab refs: a stale short ID errors instead of hitting another tab (206ms)
-PASS adapters: site run executes in the page with the login cookie (125ms)
-PASS adapter discovery: install status instead of a bare [] (#44) (229ms)
-PASS network: captured requests keep their response bodies (63ms)
-PASS network: --with-body is refused on another session's tab (127ms)
-PASS security: a web page cannot fetch the daemon (no token, no commands) (69ms)
-PASS screenshot: saved under BB_BROWSER_HOME (113ms)
-PASS upload: ref/selector/label targets, events, custom widgets, readable errors (1634ms)
-PASS persistence: cookies survive a daemon restart and a browser restart (1373ms)
-PASS generated adapters run immediately after generation and auto-heal a domain move (783ms)
-PASS browsers: discover, attach and drive a second Chrome in parallel; detach (4715ms)
-PASS login-only news site: --browser generation, origin-exact tabs, and auto-heal with the login state (2218ms)
-PASS item 7/20: after re-attach, swapped buttons: the old ref still clicks the original element (970ms)
-PASS item 7/20: after re-attach, an element replaced in place: stale_ref, nothing clicked (938ms)
-PASS item 7/20: after re-attach with an unchanged page the old ref still clicks (1005ms)
-PASS item 7: cross-site navigation makes old refs stale; nothing is clicked (1767ms)
-PASS item 7: a re-render that replaces the element makes the ref stale; a fresh ref works (1081ms)
-PASS item 7: an unknown ref says to snapshot first (323ms)
-PASS item 8: a button under an overlay reports target_covered and nothing is clicked (1010ms)
-PASS item 9: refs from session A survive session B's snapshot of the same tab (2090ms)
-PASS item 10: snapshot and click from a fresh session refuse instead of using the first tab (1751ms)
-PASS item 10: an explicit index selects or closes a tab from a session with no current tab (1162ms)
-PASS item 11: a confirm on the user's tab stays open while the agent works elsewhere (5493ms)
-PASS item 11: an agent command cancelled at its timeout no longer counts as working on the user's tab (6716ms)
-PASS item 11: a confirm a page opens while loading in an agent tab is handled like any agent dialog (418ms)
-PASS item 12: MCP snapshot defaults to interactive+compact under 40KB; CLI -i -c applies both (3435ms)
-PASS item 13: common errors carry error, hint and action (CLI and MCP) (1633ms)
-PASS item 13: CDP disconnect is reported as disconnected, with no Windows tray advice on Linux (1619ms)
-PASS item 14: MCP tool list is honest; click/fill accept selectors; route does not pretend (3159ms)
-PASS item 15: eval runs multi-line code with return; a statement reports no return value (1217ms)
-PASS item 16: --browser does not swallow --json (site generate, tab list) (1526ms)
-PASS item 21: tab select prints the short ID and brings the tab forward; IDs like 427f stay intact (1883ms)
+PASS browser control: open, snapshot, fill, click, eval (1068ms)
+PASS snapshot: no overlay by default, visible numbered boxes with --highlight (280ms)
+PASS speed: click on a background tab returns within 5s (was ~10s) (661ms)
+PASS click: a covered element is refused, never clicked through (208ms)
+PASS sessions: each agent keeps its own current tab (720ms)
+PASS leases: an exclusive claim blocks other agents until released (330ms)
+PASS tab refs: a stale short ID errors instead of hitting another tab (141ms)
+PASS adapters: site run executes in the page with the login cookie (128ms)
+PASS adapter discovery: install status instead of a bare [] (#44) (237ms)
+PASS network: captured requests keep their response bodies (69ms)
+PASS network: --with-body is refused on another session's tab (131ms)
+PASS security: a web page cannot fetch the daemon (no token, no commands) (67ms)
+PASS screenshot: saved under BB_BROWSER_HOME (107ms)
+PASS upload: ref/selector/label targets, events, custom widgets, readable errors (1678ms)
+PASS persistence: cookies survive a daemon restart and a browser restart (1366ms)
+PASS generated adapters run immediately after generation and auto-heal a domain move (1150ms)
+PASS browsers: discover, attach and drive a second Chrome in parallel; detach (4714ms)
+PASS login-only news site: --browser generation, origin-exact tabs, and auto-heal with the login state (2160ms)
+PASS item 7/20: after re-attach, swapped buttons: the old ref still clicks the original element (1017ms)
+PASS item 7/20: after re-attach, an element replaced in place: stale_ref, nothing clicked (985ms)
+PASS item 7/20: after re-attach with an unchanged page the old ref still clicks (950ms)
+PASS item 7: cross-site navigation makes old refs stale; nothing is clicked (1836ms)
+PASS item 7: a re-render that replaces the element makes the ref stale; a fresh ref works (1067ms)
+PASS item 7: an unknown ref says to snapshot first (225ms)
+PASS item 8: a button under an overlay reports target_covered and nothing is clicked (1007ms)
+PASS item 9: refs from session A survive session B's snapshot of the same tab (2182ms)
+PASS item 10: snapshot and click from a fresh session refuse instead of using the first tab (1745ms)
+PASS item 10: an explicit index selects or closes a tab from a session with no current tab (1155ms)
+PASS item 11: a confirm on the user's tab stays open while the agent works elsewhere (5491ms)
+PASS item 11: an agent command cancelled at its timeout no longer counts as working on the user's tab (6713ms)
+PASS item 11: a confirm a page opens while loading in an agent tab is handled like any agent dialog (425ms)
+PASS item 12: MCP snapshot defaults to interactive+compact under 40KB; CLI -i -c applies both (3253ms)
+PASS item 13: common errors carry error, hint and action (CLI and MCP) (2153ms)
+PASS item 13: CDP disconnect is reported as disconnected, with no Windows tray advice on Linux (1614ms)
+PASS item 14: MCP tool list is honest; click/fill accept selectors; route does not pretend (2073ms)
+PASS item 15: eval runs multi-line code with return; a statement reports no return value (1194ms)
+PASS item 16: --browser does not swallow --json (site generate, tab list) (1640ms)
+PASS item 21: tab select prints the short ID and brings the tab forward; IDs like 427f stay intact (1934ms)
 PASS item 21: daemon log has no listener-leak warning after the suite (1ms)
-=== e2e.mjs: ok in 57s
+=== e2e.mjs: ok in 56s
 
 === e2e-18-leases.mjs
-PASS MCP restart: the new session is blocked, then force-releases the old session's lease (331ms)
-PASS CLI: tab release --force frees another session's lease (267ms)
-PASS TTL: the lease of an MCP server that went away lapses after 6s idle; an active holder keeps it (11100ms)
-PASS session expiry closes only the tabs that session opened (15676ms)
+PASS MCP restart: the new session is blocked, then force-releases the old session's lease (317ms)
+PASS CLI: tab release --force frees another session's lease (260ms)
+PASS TTL: the lease of an MCP server that went away lapses after 6s idle; an active holder keeps it (11117ms)
+PASS session expiry closes only the tabs that session opened (15687ms)
 === e2e-18-leases.mjs: ok in 28s
 
 === e2e-19-host-sessions.mjs
-PASS CLAUDE_CODE_SESSION_ID: two claude-code sessions keep their own current tab (457ms)
-PASS CODEX_THREAD_ID: two codex sessions keep their own current tab (539ms)
-PASS PI_SESSION_ID: two pi sessions keep their own current tab (338ms)
-PASS AMP_CURRENT_THREAD_ID: two amp sessions keep their own current tab (344ms)
-PASS AMP_THREAD_ID: two amp sessions keep their own current tab (343ms)
-PASS BB_SESSION_ID still wins over the host's session ID (107ms)
-PASS control: with no host session ID both callers share the default session (old behaviour) (372ms)
+PASS CLAUDE_CODE_SESSION_ID: two claude-code sessions keep their own current tab (353ms)
+PASS CODEX_THREAD_ID: two codex sessions keep their own current tab (442ms)
+PASS PI_SESSION_ID: two pi sessions keep their own current tab (535ms)
+PASS AMP_CURRENT_THREAD_ID: two amp sessions keep their own current tab (334ms)
+PASS AMP_THREAD_ID: two amp sessions keep their own current tab (327ms)
+PASS BB_SESSION_ID still wins over the host's session ID (106ms)
+PASS control: with no host session ID both callers share the default session (old behaviour) (373ms)
 === e2e-19-host-sessions.mjs: ok in 3s
 
 === e2e-20-detach-crash.mjs
-  crashed via kill -9 renderer 2417812, reported 5006ms after the first attempt
-  snapshot after chrome://crash: tab_unresponsive in 2071ms
-  get after chrome://crash: tab_unresponsive in 2078ms
-  open after chrome://crash: http://127.0.0.1:38811/after in 2190ms
-  hung tab: first 5092ms (budget 5000), next 2066ms
-  open on hung tab (same-origin, not yet known hung): http://localhost:38811/same in 2078ms
-  open on hung tab (cross-origin, not yet known hung): http://127.0.0.1:38811/cross in 2201ms
-  open on hung tab (same-origin, after tab_unresponsive): http://localhost:38811/same-2 in 80ms
-  refresh on hung tab: 76ms, then get url ok
-  refresh on unmarked hung tab: ok in 2083ms
+  crashed via kill -9 renderer 3389013, reported 5006ms after the first attempt
+  snapshot after chrome://crash: tab_unresponsive in 2068ms
+  get after chrome://crash: tab_unresponsive in 2070ms
+  open after chrome://crash: http://127.0.0.1:34643/after in 2192ms
+  hung tab: first 5090ms (budget 5000), next 2071ms
+  open on hung tab (same-origin, not yet known hung): http://localhost:34643/same in 2079ms
+  open on hung tab (cross-origin, not yet known hung): http://127.0.0.1:34643/cross in 2192ms
+  open on hung tab (same-origin, after tab_unresponsive): http://localhost:34643/same-2 in 77ms
+  refresh on hung tab: 77ms, then get url ok
+  refresh on unmarked hung tab: ok in 2078ms
   refresh on a page that loops on load: tab_unresponsive in 6273ms
-  open loop-on-load after crash: tab_unresponsive in 8389ms
-  snapshot after that: tab_unresponsive in 2085ms
-  open heavy-7s from hung tab: tab_unresponsive in 8396ms
-  open chunk-loop: tab_unresponsive in 8494ms
-  snapshot after open: tab_unresponsive in 2072ms
-  refresh chunk-loop: tab_unresponsive in 6478ms
-  snapshot after refresh: tab_unresponsive in 2065ms
-PASS detach + attach: lease, refs and captured events survive; closing the tab drops them (2283ms)
-PASS crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close (8223ms)
-PASS open chrome://crash (audit steps): the next command answers within seconds, other tabs unaffected (10669ms)
-PASS hung renderer: the first command times out on its budget, later ones fail in seconds, navigating away recovers it (9633ms)
-PASS open on a hung tab returns in seconds and loads the page, same-origin or not; refresh recovers it too (17600ms)
-PASS refresh and open on a hung or crashed tab: never a success that recovered nothing, never an unmarked tab_unresponsive (40695ms)
-PASS a page that answers "loading" once and then loops: open and refresh report tab_unresponsive, not success (21281ms)
-PASS busy but alive pages are never called unresponsive, and a click waits instead of failing (24611ms)
-PASS a hung tab the session did not open: neither the timeout nor tab_unresponsive tells the agent to close it (15737ms)
+  open loop-on-load after crash: tab_unresponsive in 8397ms
+  snapshot after that: tab_unresponsive in 2068ms
+  open heavy-7s from hung tab: tab_unresponsive in 8391ms
+  open chunk-loop: tab_unresponsive in 8495ms
+  snapshot after open: tab_unresponsive in 2066ms
+  refresh chunk-loop: tab_unresponsive in 6481ms
+  snapshot after refresh: tab_unresponsive in 2067ms
+PASS detach + attach: lease, refs and captured events survive; closing the tab drops them (2218ms)
+PASS crash: tab_crashed at once, in-flight call released, other tabs unaffected, lease kept until close (8250ms)
+PASS open chrome://crash (audit steps): the next command answers within seconds, other tabs unaffected (10674ms)
+PASS hung renderer: the first command times out on its budget, later ones fail in seconds, navigating away recovers it (9636ms)
+PASS open on a hung tab returns in seconds and loads the page, same-origin or not; refresh recovers it too (17533ms)
+PASS refresh and open on a hung or crashed tab: never a success that recovered nothing, never an unmarked tab_unresponsive (40703ms)
+PASS a page that answers "loading" once and then loops: open and refresh report tab_unresponsive, not success (21270ms)
+PASS busy but alive pages are never called unresponsive, and a click waits instead of failing (24568ms)
+PASS a hung tab the session did not open: neither the timeout nor tab_unresponsive tells the agent to close it (15685ms)
 === e2e-20-detach-crash.mjs: ok in 151s
 
 === e2e-23-headed-screenshot.mjs
-  headless, background tab: image in 114ms
-PASS headless browser: a background tab is brought forward, so its screenshot succeeds (721ms)
+  headless, background tab: image in 119ms
+PASS headless browser: a background tab is brought forward, so its screenshot succeeds (730ms)
 === e2e-23-headed-screenshot.mjs: ok in 1s
+
+=== e2e-b3-09-remote.mjs
+  first call 188ms; then 107/78/76/74ms
+  frozen connection, 6 calls in a row: 10207ms ok, 91ms ok, 92ms ok, 91ms ok, 93ms ok, 90ms ok
+  100 CLI calls ms min/p50/p95/max 61/66/70/76; 100 MCP calls 5/6/6/14
+  channel cut after POST /command: outcome_unknown: the SSH channel to "127.0.0.1" dropped after "tab_list" was sent (Parse Error: Expected HTTP/, RTSP/ or ICE/); it may or may not have run
+PASS item 9: CLI --remote runs tab list, open, snapshot, click, tab close over SSH; first call < 5 s, then < 1 s each (601ms)
+PASS item 9: MCP --remote runs the same steps over SSH (405ms)
+PASS item 9: the documented entry `ma-browser --mcp --remote` completes the MCP handshake and the same steps (409ms)
+PASS item 9: each command costs one SSH channel once the token is known (248ms)
+PASS item 10: upload sends the client's file to the remote page; download saves the remote file here; hashes match (947ms)
+PASS item 9: a restarted remote daemon's new token is fetched again; nothing listens on this machine; the channel closes after use (5383ms)
+PASS item 9: a hung or dead SSH connection is replaced on the next call; 100 calls stay under 1 s at p95 (19814ms)
+PASS item 9: MCP reports a channel that broke after POST /command as outcome_unknown, with the host quoted (review R3h) (131ms)
+PASS item 9: a closed port on a live connection is reported as no daemon running (336ms)
+PASS item 9: errors say what is wrong and never fall back to a local daemon (759ms)
+PASS item 9: the token never appears on a command line, in output or in logs (1ms)
+=== e2e-b3-09-remote.mjs: ok in 30s
 
 === e2e-b3-hints.mjs
   bad tab [tab_not_found]: 找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。
@@ -133,7 +151,7 @@ PASS headless browser: a background tab is brought forward, so its screenshot su
   fetch usage (text): 错误：Missing argument: url | 提示：用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}'] | 示例：ma-browser fetch https://www.reddit.com/api/me.json --json | 下一步：ma-browser --help
   click usage (text): 错误：Missing argument: ref | 提示：用法：ma-browser click <ref> | 示例：ma-browser click @5 | 下一步：ma-browser --help
   bad tab (text): 错误: Tab not found: zzzz | 提示：找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。 | 下一步：ma-browser tab list
-  cdp attach closed port [cdp_unreachable]: 这个端口上没有浏览器。用 --remote-debugging-port=21910 启动 Chrome（Chrome 136 起还要加非默认的 --user-data-dir），或者从下面的命令列出的浏览器里选一个。
+  cdp attach closed port [cdp_unreachable]: 这个端口上没有浏览器。用 --remote-debugging-port=25231 启动 Chrome（Chrome 136 起还要加非默认的 --user-data-dir），或者从下面的命令列出的浏览器里选一个。
   cdp detach default browser [default_browser]: 默认浏览器不能单独断开。要断开它，就停掉 daemon。
   upload not a file input [not_file_input]: 这个元素不是文件输入框，里面也没有。自定义上传控件常把真正的 <input type=file> 藏起来，改用选择器指向它。
   upload two files to a single input [upload_rejected]: 这个文件输入框一次只收一个文件。分开上传，一次传一个文件。
@@ -145,10 +163,103 @@ PASS headless browser: a background tab is brought forward, so its screenshot su
   site update that fails [site_update_failed]: 没能更新社区 adapter 库，可以运行下面的命令手动安装。
   site update that fails (text): 更新社区 site adapter 库: https://github.com/epiral/bb-sites.git | [error] site update failed: Command failed: git pull --ff-only | fatal: not a git repository (or any parent up to mount point /) | Stopping at filesystem boun
   site recommend --jq invalid (text): 错误：Unsupported jq expression: .[ | 提示：jq 表达式写法不对，或者用了不支持的语法。换一种更简单的写法再试。 | 下一步：ma-browser --help
+  remote add ["win"] [bad_request]: 用法：ma-browser remote add <name> --ssh <host> [--port <n>] [--daemon-json <path>]
+  remote add ["../evil","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["a/b","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["a b","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["__proto__","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["中文","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["win","--ssh"] [bad_request]: --ssh 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。
+  remote add ["win","--ssh",""] [bad_request]: --ssh 要填一个 SSH 主机名（~/.ssh/config 里的 Host 或 user@host），只能用英文字符，不能为空、不能含空白，也不能以 - 开头。没有写入任何配置。
+  remote add ["win","--ssh","a b"] [bad_request]: --ssh 要填一个 SSH 主机名（~/.ssh/config 里的 Host 或 user@host），只能用英文字符，不能为空、不能含空白，也不能以 - 开头。没有写入任何配置。
+  remote add ["win","--ssh","h\tx"] [bad_request]: --ssh 要填一个 SSH 主机名（~/.ssh/config 里的 Host 或 user@host），只能用英文字符，不能为空、不能含空白，也不能以 - 开头。没有写入任何配置。
+  remote add ["win","--ssh","-oProxyCommand=x"] [bad_request]: --ssh 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。
+  remote add ["win","--ssh","主机"] [bad_request]: --ssh 要填一个 SSH 主机名（~/.ssh/config 里的 Host 或 user@host），只能用英文字符，不能为空、不能含空白，也不能以 - 开头。没有写入任何配置。
+  remote add ["win","--ssh","--port","1"] [bad_request]: --ssh 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。
+  remote add ["win","--ssh","h","--port","0"] [bad_request]: --port 要填 1 到 65535 之间的整数，默认是 19824。没有写入任何配置。
+  remote add ["win","--ssh","h","--port","65536"] [bad_request]: --port 要填 1 到 65535 之间的整数，默认是 19824。没有写入任何配置。
+  remote add ["win","--ssh","h","--port","70000"] [bad_request]: --port 要填 1 到 65535 之间的整数，默认是 19824。没有写入任何配置。
+  remote add ["win","--ssh","h","--port","abc"] [bad_request]: --port 要填 1 到 65535 之间的整数，默认是 19824。没有写入任何配置。
+  remote add ["win","--ssh","h","--port"] [bad_request]: --port 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。
+  remote add ["win","--ssh","h","--port=abc"] [bad_request]: 选项和值之间用空格分开，例如 --port <值>。没有写入任何配置。
+  remote add ["win","--ssh=h"] [bad_request]: 选项和值之间用空格分开，例如 --ssh <值>。没有写入任何配置。
+  remote add ["win","--ssh","h","--daemon-json",""] [bad_request]: --daemon-json 要填远程主机上 daemon.json 的路径，不能为空，也不能以 - 开头。没有写入任何配置。
+  remote add ["win","--ssh","h","--daemon-json","-x"] [bad_request]: --daemon-json 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。
+  remote add ["win","--ssh","h","--daemon-json"] [bad_request]: --daemon-json 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。
+  remote add ["win","--ssh","h","--daemon-json=x"] [bad_request]: 选项和值之间用空格分开，例如 --daemon-json <值>。没有写入任何配置。
+  remote add ["win","--ssh","h","--port","19824","--port","99999"] [bad_request]: --port 只能写一次。没有写入任何配置。
+  remote add ["win","--ssh","a","--ssh","b"] [bad_request]: --ssh 只能写一次。没有写入任何配置。
+  remote add ["win","--ssh","h","--daemon-json","a","--daemon-json","b"] [bad_request]: --daemon-json 只能写一次。没有写入任何配置。
+  remote add ["win","--ssh","h","--unknown","foo"] [bad_request]: remote add 只认 --ssh、--port、--daemon-json 和 --json 这几个选项。没有写入任何配置。
+  remote add ["win","--ssh","h","-x"] [bad_request]: remote add 只认 --ssh、--port、--daemon-json 和 --json 这几个选项。没有写入任何配置。
+  remote add ["win","extra","--ssh","h"] [bad_request]: remote add 只接受一个远程名，多出来的参数不认。没有写入任何配置。
+  remote add ["win","--ssh","h","extra"] [bad_request]: remote add 只接受一个远程名，多出来的参数不认。没有写入任何配置。
+  remote add ["constructor","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["toString","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["CON","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["com9","--ssh","h"] [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。
+  remote add ["win","--ssh","h","--daemon-json","   "] [bad_request]: --daemon-json 要填远程主机上 daemon.json 的路径，不能为空，也不能以 - 开头。没有写入任何配置。
+  --remote 中文 [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  --remote a b c [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  --remote 中文 daemon stop [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  --remote a\nb [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  --remote env 中文 [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  unreachable host a,b,c [remote_unreachable]: 连不上远程主机。确认本机能用 ssh 免密登录它，远程主机开着机。
+  remote add over {"remotes":"abc"} [remote_config_invalid]: 远程配置文件 remotes.json 的格式不对，这次没有改动它。修好或删掉这个文件后重新登记。
+  remote add over [] [remote_config_invalid]: 远程配置文件 remotes.json 的格式不对，这次没有改动它。修好或删掉这个文件后重新登记。
+  remote add over not json [remote_config_invalid]: 远程配置文件 remotes.json 的格式不对，这次没有改动它。修好或删掉这个文件后重新登记。
+  --remote "" [bad_request]: 用法：ma-browser --remote <name> <command>
+示例：ma-browser --remote win tab list
+  --remote "   " [bad_request]: 用法：ma-browser --remote <name> <command>
+示例：ma-browser --remote win tab list
+  MCP --remote "-x": exit 1 | invalid remote option: "--remote" needs a remote name, e.g. --remote win
+  MCP --remote "中文": exit 1 | invalid remote option: "\u4e2d\u6587" is not a valid remote name
+  MCP --remote "a\nb": exit 1 | invalid remote option: "a\nb" is not a valid remote name
+  MCP --remote "CON": exit 1 | invalid remote option: "CON" is not a valid remote name
+  MCP --remote " win ": exit 1 | invalid remote option: " win " is not a valid remote name
+  MCP --remote "win\n": exit 1 | invalid remote option: "win\n" is not a valid remote name
+  MCP --remote-中文: exit 1 | invalid remote option: "--remote-\u4e2d\u6587" needs a remote name, e.g. --remote win
+  MCP MA_BROWSER_REMOTE="中文": exit 1 | invalid remote option: "\u4e2d\u6587" is not a valid remote name
+  MCP MA_BROWSER_REMOTE="   ": exit 1 | invalid remote option: "   " is not a valid remote name
+  MCP MA_BROWSER_REMOTE="\n": exit 1 | invalid remote option: "\n" is not a valid remote name
+  MCP MA_BROWSER_REMOTE="win\n": exit 1 | invalid remote option: "win\n" is not a valid remote name
+  MCP MA_BROWSER_REMOTE=" win ": exit 1 | invalid remote option: " win " is not a valid remote name
+  MA_BROWSER_REMOTE="   " tab list [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI MA_BROWSER_REMOTE="   " tab list: bad_request | invalid remote name "   " | action ma-browser remote list
+  MA_BROWSER_REMOTE="   " daemon stop [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI MA_BROWSER_REMOTE="   " daemon stop: bad_request | invalid remote name "   " | action ma-browser remote list
+  MA_BROWSER_REMOTE="\n" tab list [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI MA_BROWSER_REMOTE="\n" tab list: bad_request | invalid remote name "\n" | action ma-browser remote list
+  MA_BROWSER_REMOTE="\n" daemon stop [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI MA_BROWSER_REMOTE="\n" daemon stop: bad_request | invalid remote name "\n" | action ma-browser remote list
+  MA_BROWSER_REMOTE="win\n" tab list [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI MA_BROWSER_REMOTE="win\n" tab list: bad_request | invalid remote name "win\n" | action ma-browser remote list
+  MA_BROWSER_REMOTE="win\n" daemon stop [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI MA_BROWSER_REMOTE="win\n" daemon stop: bad_request | invalid remote name "win\n" | action ma-browser remote list
+  MA_BROWSER_REMOTE=" win " tab list [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI MA_BROWSER_REMOTE=" win " tab list: bad_request | invalid remote name " win " | action ma-browser remote list
+  MA_BROWSER_REMOTE=" win " daemon stop [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI MA_BROWSER_REMOTE=" win " daemon stop: bad_request | invalid remote name " win " | action ma-browser remote list
+  --remote " win " tab list [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI --remote " win " tab list: bad_request | invalid remote name " win " | action ma-browser remote list
+  --remote "win\n" daemon stop [bad_request]: 远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。
+  CLI --remote "win\n" daemon stop: bad_request | invalid remote name "win\n" | action ma-browser remote list
+  --remote with a bad config entry [remote_config_invalid]: remotes.json 里这个远程的配置不合规则，没有使用它。用 remote add 重新登记这个远程。
+  remote add --port at the end of the line (text): 错误：remote add: --port has no value | 提示：--port 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。 | 下一步：ma-browser remote list
+  remote unknown subcommand [bad_request]: 用法：ma-browser remote [list|add <name> --ssh <host>]
+  --remote not configured [remote_not_configured]: 这台机器还没有登记这个名字的远程 daemon。先查看已登记的远程，没有的话用 remote add 登记。
+  --remote without a command [bad_request]: 用法：ma-browser --remote <name> <command>
+示例：ma-browser --remote win tab list
+  download without a target [bad_request]: 用法：ma-browser download <ref|selector> [--out <dir>]
+示例：ma-browser download @7 --out ./files
+  remote add --ssh followed by an option (text): 错误：remote add: --ssh has no value (followed by "--port") | 提示：--ssh 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。 | 下一步：ma-browser remote list
+  download without a target (text): 错误：download: missing <ref|selector> | 提示：用法：ma-browser download <ref|selector> [--out <dir>] | 示例：ma-browser download @7 --out ./files | 下一步：ma-browser --help
+  --remote not configured (text): 错误：remote_not_configured: no remote "nope" in /tmp/ma-e2e-s-O54OPp/remotes.json | 提示：这台机器还没有登记这个名字的远程 daemon。先查看已登记的远程，没有的话用 remote add 登记。 | 下一步：ma-browser remote list
   lease conflict [lease_conflict]: 如果那个会话已经不在了（例如 agent 重启换了会话 ID），可以强制释放；它闲置 30 分钟后也会自动释放
-  first timeout, other's tab [timeout]: 浏览器不再响应 CDP 调用。先处理页面上的对话框（ma-browser dialog accept）。标签 4f9c 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户。仍然不行就重启浏览器（或运行 ma-browser daemon shutdown，下一条命令会重新连接）。如果命令只是慢，可以用环境变量 BB_COMMAND_TIMEOUT_GET_MS 调大时限。
+  first timeout, other's tab [timeout]: 浏览器不再响应 CDP 调用。先处理页面上的对话框（ma-browser dialog accept）。标签 d1e5 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户。仍然不行就重启浏览器（或运行 ma-browser daemon shutdown，下一条命令会重新连接）。如果命令只是慢，可以用环境变量 BB_COMMAND_TIMEOUT_GET_MS 调大时限。
   then tab_unresponsive, other's tab [tab_unresponsive]: 这个标签页的渲染进程没有响应，本次命令没有发给页面。这个标签不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户
-  first timeout, own tab [timeout]: 浏览器不再响应 CDP 调用。先处理页面上的对话框（ma-browser dialog accept）。可以关掉卡住的标签：ma-browser tab close --id 12d5。仍然不行就重启浏览器（或运行 ma-browser daemon shutdown，下一条命令会重新连接）。如果命令只是慢，可以用环境变量 BB_COMMAND_TIMEOUT_GET_MS 调大时限。
+  first timeout, own tab [timeout]: 浏览器不再响应 CDP 调用。先处理页面上的对话框（ma-browser dialog accept）。可以关掉卡住的标签：ma-browser tab close --id 972c。仍然不行就重启浏览器（或运行 ma-browser daemon shutdown，下一条命令会重新连接）。如果命令只是慢，可以用环境变量 BB_COMMAND_TIMEOUT_GET_MS 调大时限。
   mcp bad tab [tab_not_found]: 找不到这个标签页（可能已关闭，或 ID 拼错）。先列出标签页，用列表里的短 ID。
   mcp unknown ref [unknown_ref]: ref 来自你自己最近一次对这个标签的 snapshot；其他会话的 ref 不能用。请先重新 snapshot，再用新的 ref
   mcp no-eval [permission]: 该会话不能执行页面 JavaScript（eval、site run、trace start），MCP 会话默认如此。需要时请用户在 MCP server 的环境变量里设置 BB_SESSION_SCOPE=full，然后重启 MCP server。
@@ -160,10 +271,10 @@ PASS headless browser: a background tab is brought forward, so its screenshot su
   connect-only browser_mode [daemon_unreachable]: 这个 MCP 只连接、不自己启动 daemon。用下面的命令启动 daemon 后再重试。
   connect-only browser_tab_list [daemon_unreachable]: 这个 MCP 只连接、不自己启动 daemon。用下面的命令启动 daemon 后再重试。
   mcp site_recommend with a non-JSON CLI failure [site_cli_failed]: site 命令失败了，也没有返回结构化结果。在终端里运行下面的命令，看它的完整输出。
-PASS item 16: CLI error hints are one language and say each thing once (4747ms)
-PASS item 16: first full-budget timeout on another session's hung tab, and on the caller's own (11056ms)
-PASS item 16: MCP error hints are one language (909ms)
-=== e2e-b3-hints.mjs: ok in 18s
+PASS item 16: CLI error hints are one language and say each thing once (10190ms)
+PASS item 16: first full-budget timeout on another session's hung tab, and on the caller's own (11036ms)
+PASS item 16: MCP error hints are one language (874ms)
+=== e2e-b3-hints.mjs: ok in 23s
 
 === e2e-b3-startup-logs.mjs
   | # Generated by /home/omega/Projects/ma-batch3-tiers/scripts/install-linux.sh; rerun it instead of editing.
@@ -175,10 +286,10 @@ PASS item 16: MCP error hints are one language (909ms)
   | 
   | [Service]
   | Type=simple
-  | ExecStart="/tmp/ma-e2e-b3-PzPvuP/home/.local/lib/ma-browser/node" "/home/omega/Projects/ma-batch3-tiers/dist/daemon.js"
+  | ExecStart="/tmp/ma-e2e-b3-JFvuNW/home/.local/lib/ma-browser/node" "/home/omega/Projects/ma-batch3-tiers/dist/daemon.js"
   | Environment="WAYLAND_DISPLAY=wayland-1"
   | Environment="DISPLAY=:0"
-  | Environment="PATH=/tmp/ma-e2e-b3-PzPvuP/home/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  | Environment="PATH=/tmp/ma-e2e-b3-JFvuNW/home/.local/bin:/usr/local/bin:/usr/bin:/bin"
   | Restart=on-failure
   | RestartSec=2
   | RestartSteps=6
@@ -189,42 +300,42 @@ PASS item 16: MCP error hints are one language (909ms)
   | [Install]
   | WantedBy=default.target
   | 
-  Commit:         df5a00eec8325a0b93911c5c8058fd166f3e0b75 (落后 origin/main 3 个提交)
-  ⚠️ 部署落后 3 个提交：运行中 df5a00e，origin/main 是 f8c4dd4，以 2026-12-20T00:49:34.091Z 那次 fetch 为准。
-     更新：git -C '/tmp/ma-e2e-b3-PzPvuP/test copy' pull --ff-only && pnpm -C '/tmp/ma-e2e-b3-PzPvuP/test copy' install --frozen-lockfile && pnpm -C '/tmp/ma-e2e-b3-PzPvuP/test copy' build && ma-browser daemon shutdown
-  uncaught exception: 2026-12-20T00:49:36.201Z [error] [Daemon] Fatal uncaught exception: Error: e2e injected crash…
-  unhandled rejection: 2026-12-20T00:49:37.724Z [error] [Daemon] Fatal unhandled rejection: Error: e2e injected crash…
-  2026-12-20T00:49:42.393Z [warn] [Daemon] Command timeout [cdp] get after 3000ms (budget 3000ms) session=b3-owner tab=a007 (not opened by this session) cdpMethod=Runtime.evaluate: Command "get" timed o
-PASS item 1+2: install-linux.sh pins node, writes wrappers and the systemd unit, retires mise npm links (1280ms)
-PASS item 3: status shows the running commit, and '落后 3 个提交' with the update command when origin/main is ahead (686ms)
-PASS item 8: an uncaught exception and an unhandled rejection leave an error-level stack in daemon.log; raw stderr is kept (3046ms)
+  Commit:         6e996fcc5c564199cc7817f5538cfd771e92b423 (落后 origin/main 3 个提交)
+  ⚠️ 部署落后 3 个提交：运行中 6e996fc，origin/main 是 2ad40a7，以 2026-12-20T05:51:11.430Z 那次 fetch 为准。
+     更新：git -C '/tmp/ma-e2e-b3-JFvuNW/test copy' pull --ff-only && pnpm -C '/tmp/ma-e2e-b3-JFvuNW/test copy' install --frozen-lockfile && pnpm -C '/tmp/ma-e2e-b3-JFvuNW/test copy' build && ma-browser daemon shutdown
+  uncaught exception: 2026-12-20T05:51:13.540Z [error] [Daemon] Fatal uncaught exception: Error: e2e injected crash…
+  unhandled rejection: 2026-12-20T05:51:15.062Z [error] [Daemon] Fatal unhandled rejection: Error: e2e injected crash…
+  2026-12-20T05:51:19.722Z [warn] [Daemon] Command timeout [cdp] get after 3000ms (budget 3000ms) session=b3-owner tab=e905 (not opened by this session) cdpMethod=Runtime.evaluate: Command "get" timed o
+PASS item 1+2: install-linux.sh pins node, writes wrappers and the systemd unit, retires mise npm links (1248ms)
+PASS item 3: status shows the running commit, and '落后 3 个提交' with the update command when origin/main is ahead (698ms)
+PASS item 8: an uncaught exception and an unhandled rejection leave an error-level stack in daemon.log; raw stderr is kept (3042ms)
 PASS item 8: a command timeout is logged at warn level with its classification, without the token (5246ms)
 === e2e-b3-startup-logs.mjs: ok in 19s
 
 === e2e-batch3-tiers.mjs
-  gray instance on 127.0.0.1:42565: no cookies, screenshot ok, removed on stop
-  orange browser pid 2430301 on 127.0.0.1:46687, profile /tmp/ma-e2e-orange-fL3viG/browser/profile
-PASS gray: isolated start is headless, temp profile, random loopback port, no cookies (1198ms)
-PASS gray: two instances run side by side and stopping one leaves the other and the main browser alone (2284ms)
-PASS gray: a daemon that dies leaves nothing behind once the next daemon starts (1485ms)
-PASS orange: the daemon launches ma's own browser on a random loopback port, managed, kept across restart, never adopting another (5384ms)
-=== e2e-batch3-tiers.mjs: ok in 11s
+  gray instance on 127.0.0.1:35113: no cookies, screenshot ok, removed on stop
+  orange browser pid 3401088 on 127.0.0.1:46749, profile /tmp/ma-e2e-orange-uUTOfb/browser/profile
+PASS gray: isolated start is headless, temp profile, random loopback port, no cookies (1148ms)
+PASS gray: two instances run side by side and stopping one leaves the other and the main browser alone (1556ms)
+PASS gray: a daemon that dies leaves nothing behind once the next daemon starts (1473ms)
+PASS orange: the daemon launches ma's own browser on a random loopback port, managed, kept across restart, never adopting another (5388ms)
+=== e2e-batch3-tiers.mjs: ok in 10s
 
 === e2e-lifecycle.mjs
-PASS item 1: a click that timed out behind a 10 s command is never executed (18633ms)
-     click: 3070ms → Command "click" timed out after 3s [dispatch]: daemon-side work did no…; after 15 s clicks=0, queueDepth=0, next command 65ms
-PASS item 2: MCP returns outcome_unknown instead of resending a click; snapshot still retries (399ms)
+PASS item 1: a click that timed out behind a 10 s command is never executed (18626ms)
+     click: 3066ms → Command "click" timed out after 3s [dispatch]: daemon-side work did no…; after 15 s clicks=0, queueDepth=0, next command 67ms
+PASS item 2: MCP returns outcome_unknown instead of resending a click; snapshot still retries (294ms)
      click sent 1x, page clicks=1, error=outcome_unknown: the connection to the daemon dropped after …; snapshot sent 2x and succeeded
-PASS item 3: background-tab screenshots return fast and leave the tab usable (795ms)
-     CLI shot 107ms (image), MCP shot 46ms (image), then click 73ms, fill 72ms, tab_close 57ms
-PASS item 5: wait really waits for an element, and times out with an error (9564ms)
-     selector waited 2019ms; @ref waited 1931ms; missing @ref failed after 3113ms: wait_timeout: @1 did not appear within 3s
-PASS item 6: open returns only after the page has loaded (6312ms)
-     new tab: 3120ms, readyState=complete, url=http://127.0.0.1:34363/slow; same tab via MCP: 3043ms, readyState=complete; open about:blank 79ms
+PASS item 3: background-tab screenshots return fast and leave the tab usable (969ms)
+     CLI shot 111ms (image), MCP shot 45ms (image), then click 69ms, fill 72ms, tab_close 57ms
+PASS item 5: wait really waits for an element, and times out with an error (9621ms)
+     selector waited 1917ms; @ref waited 2029ms; missing @ref failed after 3112ms: wait_timeout: @1 did not appear within 3s
+PASS item 6: open returns only after the page has loaded (6306ms)
+     new tab: 3117ms, readyState=complete, url=http://127.0.0.1:37149/slow; same tab via MCP: 3042ms, readyState=complete; open about:blank 78ms
 === e2e-lifecycle.mjs: ok in 37s
 
 === driveby-check.mjs
 PASS localhost: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
 PASS private (LAN/intranet): page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
 PASS public, LNA allowed: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
-=== driveby-check.mjs: ok in 6s
+=== driveby-check.mjs: ok in 7s

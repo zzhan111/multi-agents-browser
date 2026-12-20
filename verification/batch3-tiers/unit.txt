@@ -6,7 +6,7 @@
 • Packages in scope: @ma-browser/cli, @ma-browser/daemon, @ma-browser/mcp, @ma-browser/shared
 • Running build in 4 packages
 • Remote caching disabled
-@ma-browser/shared:build: cache miss, executing 1d189b51677eced9
+@ma-browser/shared:build: cache miss, executing 4267f1c5e325d87b
 @ma-browser/shared:build: 
 @ma-browser/shared:build: > @ma-browser/shared@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/shared
 @ma-browser/shared:build: > tsup
@@ -18,27 +18,27 @@
 @ma-browser/shared:build: CLI Target: es2022
 @ma-browser/shared:build: CLI Cleaning output folder
 @ma-browser/shared:build: ESM Build start
-@ma-browser/shared:build: ESM dist/index.js     120.08 KB
-@ma-browser/shared:build: ESM dist/index.js.map 242.36 KB
-@ma-browser/shared:build: ESM ⚡️ Build success in 18ms
+@ma-browser/shared:build: ESM dist/index.js     146.79 KB
+@ma-browser/shared:build: ESM dist/index.js.map 293.67 KB
+@ma-browser/shared:build: ESM ⚡️ Build success in 19ms
 @ma-browser/shared:build: DTS Build start
-@ma-browser/shared:build: DTS ⚡️ Build success in 1051ms
-@ma-browser/shared:build: DTS dist/index.d.ts 53.19 KB
-@ma-browser/mcp:build: cache miss, executing 509701c9f6bc2218
-@ma-browser/daemon:build: cache miss, executing 40f884ed20cb4495
-@ma-browser/cli:build: cache miss, executing 21e3f77489b6ca97
+@ma-browser/shared:build: DTS ⚡️ Build success in 1140ms
+@ma-browser/shared:build: DTS dist/index.d.ts 58.57 KB
+@ma-browser/mcp:build: cache miss, executing 5133da90b18466b5
+@ma-browser/daemon:build: cache miss, executing 22b7e42ddf0b728c
+@ma-browser/cli:build: cache miss, executing 4cc112431858d80a
 @ma-browser/mcp:build: 
 @ma-browser/mcp:build: > @ma-browser/mcp@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/mcp
 @ma-browser/mcp:build: > tsup
 @ma-browser/mcp:build: 
-@ma-browser/daemon:build: 
-@ma-browser/daemon:build: > @ma-browser/daemon@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/daemon
-@ma-browser/daemon:build: > tsup
-@ma-browser/daemon:build: 
 @ma-browser/cli:build: 
 @ma-browser/cli:build: > @ma-browser/cli@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/cli
 @ma-browser/cli:build: > tsup
 @ma-browser/cli:build: 
+@ma-browser/daemon:build: 
+@ma-browser/daemon:build: > @ma-browser/daemon@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/daemon
+@ma-browser/daemon:build: > tsup
+@ma-browser/daemon:build: 
 @ma-browser/mcp:build: CLI Building entry: src/index.ts
 @ma-browser/mcp:build: CLI Using tsconfig: tsconfig.json
 @ma-browser/mcp:build: CLI tsup v8.5.1
@@ -46,9 +46,23 @@
 @ma-browser/mcp:build: CLI Target: node18
 @ma-browser/mcp:build: CLI Cleaning output folder
 @ma-browser/mcp:build: ESM Build start
-@ma-browser/mcp:build: ESM dist/index.js     97.88 KB
-@ma-browser/mcp:build: ESM dist/index.js.map 259.50 KB
-@ma-browser/mcp:build: ESM ⚡️ Build success in 29ms
+@ma-browser/cli:build: CLI Building entry: src/index.ts
+@ma-browser/cli:build: CLI Using tsconfig: tsconfig.json
+@ma-browser/cli:build: CLI tsup v8.5.1
+@ma-browser/cli:build: CLI Using tsup config: /home/omega/Projects/ma-batch3-tiers/packages/cli/tsup.config.ts
+@ma-browser/cli:build: CLI Target: node18
+@ma-browser/cli:build: CLI Cleaning output folder
+@ma-browser/cli:build: ESM Build start
+@ma-browser/mcp:build: ESM dist/index.js     125.13 KB
+@ma-browser/mcp:build: ESM dist/index.js.map 316.57 KB
+@ma-browser/mcp:build: ESM ⚡️ Build success in 37ms
+@ma-browser/cli:build: ESM dist/jq-Q46FKCUN.js        130.00 B
+@ma-browser/cli:build: ESM dist/chunk-EOJULUIJ.js     4.20 KB
+@ma-browser/cli:build: ESM dist/index.js              139.63 KB
+@ma-browser/cli:build: ESM dist/jq-Q46FKCUN.js.map    71.00 B
+@ma-browser/cli:build: ESM dist/chunk-EOJULUIJ.js.map 7.54 KB
+@ma-browser/cli:build: ESM dist/index.js.map          252.63 KB
+@ma-browser/cli:build: ESM ⚡️ Build success in 37ms
 @ma-browser/daemon:build: CLI Building entry: src/index.ts
 @ma-browser/daemon:build: CLI Using tsconfig: tsconfig.json
 @ma-browser/daemon:build: CLI tsup v8.5.1
@@ -56,37 +70,23 @@
 @ma-browser/daemon:build: CLI Target: node18
 @ma-browser/daemon:build: CLI Cleaning output folder
 @ma-browser/daemon:build: ESM Build start
-@ma-browser/cli:build: CLI Building entry: src/index.ts
-@ma-browser/cli:build: CLI Using tsconfig: tsconfig.json
-@ma-browser/cli:build: CLI tsup v8.5.1
-@ma-browser/cli:build: CLI Using tsup config: /home/omega/Projects/ma-batch3-tiers/packages/cli/tsup.config.ts
-@ma-browser/cli:build: CLI Target: node18
-@ma-browser/daemon:build: ESM dist/index.js     497.33 KB
-@ma-browser/daemon:build: ESM dist/index.js.map 972.70 KB
-@ma-browser/daemon:build: ESM ⚡️ Build success in 74ms
+@ma-browser/daemon:build: ESM dist/index.js     508.36 KB
+@ma-browser/daemon:build: ESM dist/index.js.map 1.00 MB
+@ma-browser/daemon:build: ESM ⚡️ Build success in 69ms
 @ma-browser/daemon:build: [tsup] copied buildDomTree.js → dist/
-@ma-browser/cli:build: CLI Cleaning output folder
-@ma-browser/cli:build: ESM Build start
-@ma-browser/cli:build: ESM dist/jq-Q46FKCUN.js        130.00 B
-@ma-browser/cli:build: ESM dist/index.js              127.71 KB
-@ma-browser/cli:build: ESM dist/chunk-EOJULUIJ.js     4.20 KB
-@ma-browser/cli:build: ESM dist/jq-Q46FKCUN.js.map    71.00 B
-@ma-browser/cli:build: ESM dist/index.js.map          232.72 KB
-@ma-browser/cli:build: ESM dist/chunk-EOJULUIJ.js.map 7.54 KB
-@ma-browser/cli:build: ESM ⚡️ Build success in 35ms
 @ma-browser/mcp:build: DTS Build start
-@ma-browser/daemon:build: DTS Build start
 @ma-browser/cli:build: DTS Build start
-@ma-browser/mcp:build: DTS ⚡️ Build success in 1195ms
-@ma-browser/mcp:build: DTS dist/index.d.ts 78.00 B
-@ma-browser/cli:build: DTS ⚡️ Build success in 1187ms
+@ma-browser/daemon:build: DTS Build start
+@ma-browser/cli:build: DTS ⚡️ Build success in 1229ms
 @ma-browser/cli:build: DTS dist/index.d.ts 13.00 B
-@ma-browser/daemon:build: DTS ⚡️ Build success in 1474ms
+@ma-browser/mcp:build: DTS ⚡️ Build success in 1302ms
+@ma-browser/mcp:build: DTS dist/index.d.ts 78.00 B
+@ma-browser/daemon:build: DTS ⚡️ Build success in 1516ms
 @ma-browser/daemon:build: DTS dist/index.d.ts 13.00 B
 
  Tasks:    4 successful, 4 total
 Cached:    0 cached, 4 total
-  Time:    3.867s 
+  Time:    4.033s 
 
 
 > ma-browser@0.14.1 build:release /home/omega/Projects/ma-batch3-tiers
@@ -98,18 +98,18 @@ CLI Using tsup config: /home/omega/Projects/ma-batch3-tiers/tsup.config.ts
 CLI Target: node18
 CLI Cleaning output folder
 ESM Build start
-ESM dist/cli.js                124.37 KB
-ESM dist/jq-5XAUE62A.js        160.00 B
-ESM dist/chunk-Q7F3CDP2.js     4.22 KB
-ESM dist/daemon.js             273.72 KB
-ESM dist/chunk-XY3XWNFB.js     239.48 KB
-ESM dist/jq-5XAUE62A.js.map    71.00 B
-ESM dist/cli.js.map            229.95 KB
-ESM dist/chunk-Q7F3CDP2.js.map 7.53 KB
-ESM dist/chunk-XY3XWNFB.js.map 469.56 KB
-ESM dist/mcp.js                621.00 KB
-ESM dist/daemon.js.map         509.70 KB
-ESM dist/mcp.js.map            973.60 KB
+ESM dist/jq-SEYYZTYR.js        160.00 B
+ESM dist/chunk-HMCRZHSL.js     4.22 KB
+ESM dist/chunk-GNM7N2MI.js     266.16 KB
+ESM dist/daemon.js             283.29 KB
+ESM dist/cli.js                135.99 KB
+ESM dist/jq-SEYYZTYR.js.map    71.00 B
+ESM dist/chunk-HMCRZHSL.js.map 7.53 KB
+ESM dist/mcp.js                625.54 KB
+ESM dist/cli.js.map            249.58 KB
+ESM dist/chunk-GNM7N2MI.js.map 519.65 KB
+ESM dist/daemon.js.map         524.99 KB
+ESM dist/mcp.js.map            982.11 KB
 ESM ⚡️ Build success in 109ms
 
 > ma-browser@0.14.1 typecheck /home/omega/Projects/ma-batch3-tiers
@@ -119,8 +119,8 @@ ESM ⚡️ Build success in 109ms
 • Packages in scope: @ma-browser/cli, @ma-browser/daemon, @ma-browser/mcp, @ma-browser/shared
 • Running typecheck in 4 packages
 • Remote caching disabled
-@ma-browser/shared:typecheck: cache miss, executing b2c1b17224136ea1
-@ma-browser/shared:build: cache hit, replaying logs 1d189b51677eced9
+@ma-browser/shared:typecheck: cache miss, executing 0828a7989231efd4
+@ma-browser/shared:build: cache hit, replaying logs 4267f1c5e325d87b
 @ma-browser/shared:build: 
 @ma-browser/shared:build: > @ma-browser/shared@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/shared
 @ma-browser/shared:build: > tsup
@@ -132,15 +132,15 @@ ESM ⚡️ Build success in 109ms
 @ma-browser/shared:build: CLI Target: es2022
 @ma-browser/shared:build: CLI Cleaning output folder
 @ma-browser/shared:build: ESM Build start
-@ma-browser/shared:build: ESM dist/index.js     120.08 KB
-@ma-browser/shared:build: ESM dist/index.js.map 242.36 KB
-@ma-browser/shared:build: ESM ⚡️ Build success in 18ms
+@ma-browser/shared:build: ESM dist/index.js     146.79 KB
+@ma-browser/shared:build: ESM dist/index.js.map 293.67 KB
+@ma-browser/shared:build: ESM ⚡️ Build success in 19ms
 @ma-browser/shared:build: DTS Build start
-@ma-browser/shared:build: DTS ⚡️ Build success in 1051ms
-@ma-browser/shared:build: DTS dist/index.d.ts 53.19 KB
-@ma-browser/mcp:typecheck: cache miss, executing 718cfd1c5ffa51e3
-@ma-browser/cli:typecheck: cache miss, executing 2a2b39860c2d6dfb
-@ma-browser/daemon:typecheck: cache miss, executing ee669d5d5fe31e74
+@ma-browser/shared:build: DTS ⚡️ Build success in 1140ms
+@ma-browser/shared:build: DTS dist/index.d.ts 58.57 KB
+@ma-browser/cli:typecheck: cache miss, executing 76bc21db3d0c1919
+@ma-browser/daemon:typecheck: cache miss, executing 76047eba523c7862
+@ma-browser/mcp:typecheck: cache miss, executing 4da555d0aacd3c06
 @ma-browser/shared:typecheck: 
 @ma-browser/shared:typecheck: > @ma-browser/shared@0.0.1 typecheck /home/omega/Projects/ma-batch3-tiers/packages/shared
 @ma-browser/shared:typecheck: > tsc --noEmit
@@ -160,7 +160,7 @@ ESM ⚡️ Build success in 109ms
 
  Tasks:    5 successful, 5 total
 Cached:    1 cached, 5 total
-  Time:    2.323s 
+  Time:    2.3s 
 
 
 > ma-browser@0.14.1 lint /home/omega/Projects/ma-batch3-tiers
@@ -170,9 +170,13 @@ Cached:    1 cached, 5 total
 • Packages in scope: @ma-browser/cli, @ma-browser/daemon, @ma-browser/mcp, @ma-browser/shared
 • Running lint in 4 packages
 • Remote caching disabled
-@ma-browser/shared:lint: cache miss, executing 9147394432fd642c
-@ma-browser/mcp:lint: cache miss, executing 5844a0c1e38bf92a
-@ma-browser/daemon:lint: cache hit, replaying logs 8ee128c726c8914f
+@ma-browser/daemon:lint: cache miss, executing 7ec1bb3bb78aa007
+@ma-browser/mcp:lint: cache miss, executing 21fcdb7cb9287f27
+@ma-browser/shared:lint: cache miss, executing 58d4b553991227ed
+@ma-browser/mcp:lint: 
+@ma-browser/mcp:lint: > @ma-browser/mcp@0.0.1 lint /home/omega/Projects/ma-batch3-tiers/packages/mcp
+@ma-browser/mcp:lint: > eslint src tsup.config.ts
+@ma-browser/mcp:lint: 
 @ma-browser/daemon:lint: 
 @ma-browser/daemon:lint: > @ma-browser/daemon@0.0.1 lint /home/omega/Projects/ma-batch3-tiers/packages/daemon
 @ma-browser/daemon:lint: > eslint src tsup.config.ts --ignore-pattern 'src/**/*.d.ts'
@@ -181,14 +185,10 @@ Cached:    1 cached, 5 total
 @ma-browser/shared:lint: > @ma-browser/shared@0.0.1 lint /home/omega/Projects/ma-batch3-tiers/packages/shared
 @ma-browser/shared:lint: > eslint src tsup.config.ts
 @ma-browser/shared:lint: 
-@ma-browser/mcp:lint: 
-@ma-browser/mcp:lint: > @ma-browser/mcp@0.0.1 lint /home/omega/Projects/ma-batch3-tiers/packages/mcp
-@ma-browser/mcp:lint: > eslint src tsup.config.ts
-@ma-browser/mcp:lint: 
 
  Tasks:    3 successful, 3 total
-Cached:    1 cached, 3 total
-  Time:    1.123s 
+Cached:    0 cached, 3 total
+  Time:    1.82s 
 
 
 > ma-browser@0.14.1 test /home/omega/Projects/ma-batch3-tiers
@@ -198,7 +198,7 @@ Cached:    1 cached, 3 total
 • Packages in scope: @ma-browser/cli, @ma-browser/daemon, @ma-browser/mcp, @ma-browser/shared
 • Running test in 4 packages
 • Remote caching disabled
-@ma-browser/shared:build: cache hit, replaying logs 1d189b51677eced9
+@ma-browser/shared:build: cache hit, replaying logs 4267f1c5e325d87b
 @ma-browser/shared:build: 
 @ma-browser/shared:build: > @ma-browser/shared@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/shared
 @ma-browser/shared:build: > tsup
@@ -210,14 +210,52 @@ Cached:    1 cached, 3 total
 @ma-browser/shared:build: CLI Target: es2022
 @ma-browser/shared:build: CLI Cleaning output folder
 @ma-browser/shared:build: ESM Build start
-@ma-browser/shared:build: ESM dist/index.js     120.08 KB
-@ma-browser/shared:build: ESM dist/index.js.map 242.36 KB
-@ma-browser/shared:build: ESM ⚡️ Build success in 18ms
+@ma-browser/shared:build: ESM dist/index.js     146.79 KB
+@ma-browser/shared:build: ESM dist/index.js.map 293.67 KB
+@ma-browser/shared:build: ESM ⚡️ Build success in 19ms
 @ma-browser/shared:build: DTS Build start
-@ma-browser/shared:build: DTS ⚡️ Build success in 1051ms
-@ma-browser/shared:build: DTS dist/index.d.ts 53.19 KB
-@ma-browser/shared:test: cache miss, executing a52893827d843df9
-@ma-browser/cli:build: cache hit, replaying logs 21e3f77489b6ca97
+@ma-browser/shared:build: DTS ⚡️ Build success in 1140ms
+@ma-browser/shared:build: DTS dist/index.d.ts 58.57 KB
+@ma-browser/shared:test: cache miss, executing 3d8eba640cd1d649
+@ma-browser/mcp:build: cache hit, replaying logs 5133da90b18466b5
+@ma-browser/mcp:build: 
+@ma-browser/mcp:build: > @ma-browser/mcp@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/mcp
+@ma-browser/mcp:build: > tsup
+@ma-browser/mcp:build: 
+@ma-browser/mcp:build: CLI Building entry: src/index.ts
+@ma-browser/mcp:build: CLI Using tsconfig: tsconfig.json
+@ma-browser/mcp:build: CLI tsup v8.5.1
+@ma-browser/mcp:build: CLI Using tsup config: /home/omega/Projects/ma-batch3-tiers/packages/mcp/tsup.config.ts
+@ma-browser/mcp:build: CLI Target: node18
+@ma-browser/mcp:build: CLI Cleaning output folder
+@ma-browser/mcp:build: ESM Build start
+@ma-browser/mcp:build: ESM dist/index.js     125.13 KB
+@ma-browser/mcp:build: ESM dist/index.js.map 316.57 KB
+@ma-browser/mcp:build: ESM ⚡️ Build success in 37ms
+@ma-browser/mcp:build: DTS Build start
+@ma-browser/mcp:build: DTS ⚡️ Build success in 1302ms
+@ma-browser/mcp:build: DTS dist/index.d.ts 78.00 B
+@ma-browser/daemon:build: cache hit, replaying logs 22b7e42ddf0b728c
+@ma-browser/daemon:build: 
+@ma-browser/daemon:build: > @ma-browser/daemon@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/daemon
+@ma-browser/daemon:build: > tsup
+@ma-browser/daemon:build: 
+@ma-browser/daemon:build: CLI Building entry: src/index.ts
+@ma-browser/daemon:build: CLI Using tsconfig: tsconfig.json
+@ma-browser/daemon:build: CLI tsup v8.5.1
+@ma-browser/daemon:build: CLI Using tsup config: /home/omega/Projects/ma-batch3-tiers/packages/daemon/tsup.config.ts
+@ma-browser/daemon:build: CLI Target: node18
+@ma-browser/daemon:build: CLI Cleaning output folder
+@ma-browser/daemon:build: ESM Build start
+@ma-browser/daemon:build: ESM dist/index.js     508.36 KB
+@ma-browser/daemon:build: ESM dist/index.js.map 1.00 MB
+@ma-browser/daemon:build: ESM ⚡️ Build success in 69ms
+@ma-browser/daemon:build: [tsup] copied buildDomTree.js → dist/
+@ma-browser/daemon:build: DTS Build start
+@ma-browser/daemon:build: DTS ⚡️ Build success in 1516ms
+@ma-browser/daemon:build: DTS dist/index.d.ts 13.00 B
+@ma-browser/mcp:test: cache miss, executing d3f7ad61f0812983
+@ma-browser/cli:build: cache hit, replaying logs 4cc112431858d80a
 @ma-browser/cli:build: 
 @ma-browser/cli:build: > @ma-browser/cli@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/cli
 @ma-browser/cli:build: > tsup
@@ -230,63 +268,21 @@ Cached:    1 cached, 3 total
 @ma-browser/cli:build: CLI Cleaning output folder
 @ma-browser/cli:build: ESM Build start
 @ma-browser/cli:build: ESM dist/jq-Q46FKCUN.js        130.00 B
-@ma-browser/cli:build: ESM dist/index.js              127.71 KB
 @ma-browser/cli:build: ESM dist/chunk-EOJULUIJ.js     4.20 KB
+@ma-browser/cli:build: ESM dist/index.js              139.63 KB
 @ma-browser/cli:build: ESM dist/jq-Q46FKCUN.js.map    71.00 B
-@ma-browser/cli:build: ESM dist/index.js.map          232.72 KB
 @ma-browser/cli:build: ESM dist/chunk-EOJULUIJ.js.map 7.54 KB
-@ma-browser/cli:build: ESM ⚡️ Build success in 35ms
+@ma-browser/cli:build: ESM dist/index.js.map          252.63 KB
+@ma-browser/cli:build: ESM ⚡️ Build success in 37ms
 @ma-browser/cli:build: DTS Build start
-@ma-browser/cli:build: DTS ⚡️ Build success in 1187ms
+@ma-browser/cli:build: DTS ⚡️ Build success in 1229ms
 @ma-browser/cli:build: DTS dist/index.d.ts 13.00 B
-@ma-browser/mcp:build: cache hit, replaying logs 509701c9f6bc2218
-@ma-browser/mcp:build: 
-@ma-browser/mcp:build: > @ma-browser/mcp@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/mcp
-@ma-browser/mcp:build: > tsup
-@ma-browser/mcp:build: 
-@ma-browser/mcp:build: CLI Building entry: src/index.ts
-@ma-browser/mcp:build: CLI Using tsconfig: tsconfig.json
-@ma-browser/mcp:build: CLI tsup v8.5.1
-@ma-browser/mcp:build: CLI Using tsup config: /home/omega/Projects/ma-batch3-tiers/packages/mcp/tsup.config.ts
-@ma-browser/mcp:build: CLI Target: node18
-@ma-browser/mcp:build: CLI Cleaning output folder
-@ma-browser/mcp:build: ESM Build start
-@ma-browser/mcp:build: ESM dist/index.js     97.88 KB
-@ma-browser/mcp:build: ESM dist/index.js.map 259.50 KB
-@ma-browser/mcp:build: ESM ⚡️ Build success in 29ms
-@ma-browser/mcp:build: DTS Build start
-@ma-browser/mcp:build: DTS ⚡️ Build success in 1195ms
-@ma-browser/mcp:build: DTS dist/index.d.ts 78.00 B
-@ma-browser/cli:test: cache miss, executing 9a51e4f18cf35a77
-@ma-browser/daemon:build: cache hit, replaying logs 40f884ed20cb4495
-@ma-browser/daemon:build: 
-@ma-browser/daemon:build: > @ma-browser/daemon@0.0.1 build /home/omega/Projects/ma-batch3-tiers/packages/daemon
-@ma-browser/daemon:build: > tsup
-@ma-browser/daemon:build: 
-@ma-browser/daemon:build: CLI Building entry: src/index.ts
-@ma-browser/daemon:build: CLI Using tsconfig: tsconfig.json
-@ma-browser/daemon:build: CLI tsup v8.5.1
-@ma-browser/daemon:build: CLI Using tsup config: /home/omega/Projects/ma-batch3-tiers/packages/daemon/tsup.config.ts
-@ma-browser/daemon:build: CLI Target: node18
-@ma-browser/daemon:build: CLI Cleaning output folder
-@ma-browser/daemon:build: ESM Build start
-@ma-browser/daemon:build: ESM dist/index.js     497.33 KB
-@ma-browser/daemon:build: ESM dist/index.js.map 972.70 KB
-@ma-browser/daemon:build: ESM ⚡️ Build success in 74ms
-@ma-browser/daemon:build: [tsup] copied buildDomTree.js → dist/
-@ma-browser/daemon:build: DTS Build start
-@ma-browser/daemon:build: DTS ⚡️ Build success in 1474ms
-@ma-browser/daemon:build: DTS dist/index.d.ts 13.00 B
-@ma-browser/mcp:test: cache miss, executing 7285c5914cd32452
-@ma-browser/daemon:test: cache miss, executing e6168e8fdde4b894
+@ma-browser/daemon:test: cache miss, executing 2230c0cfb50bc07d
+@ma-browser/cli:test: cache miss, executing 675da31382199ab3
 @ma-browser/shared:test: 
 @ma-browser/shared:test: > @ma-browser/shared@0.0.1 test /home/omega/Projects/ma-batch3-tiers/packages/shared
 @ma-browser/shared:test: > tsx --test src/__tests__/*.test.ts
 @ma-browser/shared:test: 
-@ma-browser/cli:test: 
-@ma-browser/cli:test: > @ma-browser/cli@0.0.1 test /home/omega/Projects/ma-batch3-tiers/packages/cli
-@ma-browser/cli:test: > tsx --test src/__tests__/daemon-startup.test.ts src/__tests__/site-generate.test.ts src/__tests__/site-catalog.test.ts
-@ma-browser/cli:test: 
 @ma-browser/mcp:test: 
 @ma-browser/mcp:test: > @ma-browser/mcp@0.0.1 test /home/omega/Projects/ma-batch3-tiers/packages/mcp
 @ma-browser/mcp:test: > tsx --test src/__tests__/*.test.ts
@@ -295,115 +291,69 @@ Cached:    1 cached, 3 total
 @ma-browser/daemon:test: > @ma-browser/daemon@0.0.1 test /home/omega/Projects/ma-batch3-tiers/packages/daemon
 @ma-browser/daemon:test: > tsx --test src/__tests__/*.test.ts
 @ma-browser/daemon:test: 
-@ma-browser/cli:test: (node:2399783) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/cli:test: 
+@ma-browser/cli:test: > @ma-browser/cli@0.0.1 test /home/omega/Projects/ma-batch3-tiers/packages/cli
+@ma-browser/cli:test: > tsx --test src/__tests__/daemon-startup.test.ts src/__tests__/site-generate.test.ts src/__tests__/site-catalog.test.ts
+@ma-browser/cli:test: 
+@ma-browser/shared:test: (node:3377291) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
+@ma-browser/cli:test: (node:3377525) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/cli:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: (node:2399817) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
-@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ MA_BROWSER_NO_LAUNCH=1 makes launchManagedBrowser a no-op (120.358523ms)
-@ma-browser/shared:test: ✔ sweepIsolatedBrowsers removes only dead leftovers of its own home, never another run's directories (52.523556ms)
-@ma-browser/shared:test: (node:2399823) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
-@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ browserMode delegates to daemon browser_mode, enforces read-only scope, and handles concurrency (227.030199ms)
-@ma-browser/shared:test: ﹣ WindowsWindowController hides and restores a real Win32 window without closing it (0.479122ms) # SKIP
+@ma-browser/shared:test: ✔ MA_BROWSER_NO_LAUNCH=1 makes launchManagedBrowser a no-op (312.60478ms)
+@ma-browser/shared:test: ✔ sweepIsolatedBrowsers removes only dead leftovers of its own home, never another run's directories (78.683387ms)
 @ma-browser/daemon:test: [Daemon] Journal flush failed for one: simulated disk full
-@ma-browser/daemon:test: (node:2400064) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test: (node:3377411) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ JournalManager
-@ma-browser/daemon:test:   ✔ returns empty array for unknown agent (4.083289ms)
-@ma-browser/daemon:test:   ✔ records entries and retrieves them in order (0.477881ms)
-@ma-browser/daemon:test:   ✔ limit parameter caps the returned entries (2.551795ms)
-@ma-browser/daemon:test:   ✔ journals for different agents are isolated (0.364103ms)
-@ma-browser/daemon:test:   ✔ persists entries across JournalManager restart (0.594958ms)
-@ma-browser/daemon:test:   ✔ backs off a failed journal independently and retries it during final flush (3.090645ms)
-@ma-browser/daemon:test:   ✔ seq numbers are monotonically increasing (0.460079ms)
-@ma-browser/daemon:test:   ✔ seq continues after restart (0.997894ms)
-@ma-browser/daemon:test: ✔ JournalManager (18.662272ms)
-@ma-browser/shared:test: (node:2399827) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
-@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ parseCdpAddress accepts ports, host:port, URLs and ws debugger URLs (3.590048ms)
-@ma-browser/shared:test: ✔ splitCommandLine unquotes Windows args with spaces (1.508147ms)
-@ma-browser/shared:test: ✔ browserIdFor folds every loopback form to the bare port (1.411046ms)
-@ma-browser/shared:test: ✔ envCdpAddresses merges BB_BROWSER_CDP_URL and BB_BROWSER_CDP_URLS without duplicates (0.738022ms)
-@ma-browser/shared:test: ✔ discovery lists browsers with tab counts and ignores non-browser endpoints (294.725112ms)
-@ma-browser/daemon:test: (node:2400078) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ returns empty array for unknown agent (4.495487ms)
+@ma-browser/daemon:test:   ✔ records entries and retrieves them in order (0.519295ms)
+@ma-browser/daemon:test:   ✔ limit parameter caps the returned entries (3.752251ms)
+@ma-browser/daemon:test:   ✔ journals for different agents are isolated (0.349669ms)
+@ma-browser/daemon:test:   ✔ persists entries across JournalManager restart (0.747163ms)
+@ma-browser/daemon:test:   ✔ backs off a failed journal independently and retries it during final flush (8.938016ms)
+@ma-browser/daemon:test:   ✔ seq numbers are monotonically increasing (0.449846ms)
+@ma-browser/daemon:test:   ✔ seq continues after restart (6.949701ms)
+@ma-browser/daemon:test: ✔ JournalManager (34.676588ms)
+@ma-browser/daemon:test: (node:3377413) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ AgentRegistry
-@ma-browser/daemon:test:   ✔ case 3: anonymous session uses sessionId as agentId (in-memory only) (3.833259ms)
-@ma-browser/daemon:test:   ✔ case 2: label produces stable agentId across two calls (5.982574ms)
-@ma-browser/daemon:test:   ✔ case 2: label matching is case-insensitive (0.527626ms)
-@ma-browser/daemon:test:   ✔ case 1: explicit agentId is used verbatim (0.506408ms)
-@ma-browser/daemon:test:   ✔ persists named agents and restores on new registry instance (4.647479ms)
-@ma-browser/daemon:test:   ✔ all() returns registered named agents (2.568715ms)
-@ma-browser/daemon:test: ✔ AgentRegistry (29.41539ms)
-@ma-browser/shared:test: ✔ resolve priority: explicit > running managed > discovered > launch (130.839485ms)
-@ma-browser/daemon:test: (node:2400080) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ case 3: anonymous session uses sessionId as agentId (in-memory only) (1.075023ms)
+@ma-browser/daemon:test:   ✔ case 2: label produces stable agentId across two calls (1.010138ms)
+@ma-browser/daemon:test:   ✔ case 2: label matching is case-insensitive (0.276666ms)
+@ma-browser/daemon:test:   ✔ case 1: explicit agentId is used verbatim (0.182504ms)
+@ma-browser/daemon:test:   ✔ persists named agents and restores on new registry instance (0.363954ms)
+@ma-browser/daemon:test:   ✔ all() returns registered named agents (0.461199ms)
+@ma-browser/daemon:test: ✔ AgentRegistry (4.786085ms)
+@ma-browser/daemon:test: (node:3377416) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ tray resolution never substitutes another Chrome for its managed browser (29.962468ms)
 @ma-browser/daemon:test: ▶ BindingStore
-@ma-browser/daemon:test:   ✔ starts empty (5.130944ms)
-@ma-browser/daemon:test:   ✔ upserts and retrieves a binding (0.849891ms)
-@ma-browser/daemon:test:   ✔ overwrites an existing binding on re-upsert (same agentId+anchorUrl) (0.434499ms)
-@ma-browser/daemon:test:   ✔ updateProgress returns true and updates field (0.48085ms)
-@ma-browser/daemon:test:   ✔ updateProgress returns false for unknown bbTabId (0.237919ms)
-@ma-browser/daemon:test:   ✔ remove deletes the binding (0.491505ms)
-@ma-browser/daemon:test:   ✔ forAgent filters by agentId (0.526774ms)
-@ma-browser/daemon:test:   ✔ persists across BindingStore restart (0.525264ms)
-@ma-browser/daemon:test: ✔ BindingStore (11.426311ms)
-@ma-browser/shared:test: ✔ resolve skips unreachable explicit endpoints and excluded browsers (46.181943ms)
-@ma-browser/cli:test: ▶ daemon startup without Chrome
-@ma-browser/cli:test:   ✔ daemon stays running and writes daemon.json even without Chrome (two-phase startup) (833.665223ms)
-@ma-browser/shared:test: ✔ MA_BROWSER_NO_LAUNCH=1 still finds a browser bound only to [::1] (48.656067ms)
-@ma-browser/shared:test: ✔ BB_CDP_DISCOVERY=0 disables scanning (1.755136ms)
-@ma-browser/shared:test: ✔ explainCdpFailure tells a closed port from a non-CDP service (4.449319ms)
-@ma-browser/shared:test: (node:2399830) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
-@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ▶ commandTimeoutMs
-@ma-browser/shared:test:   ✔ keeps the 30s default for ordinary actions (1.09816ms)
-@ma-browser/shared:test:   ✔ gives slow actions a larger tier (0.20931ms)
-@ma-browser/shared:test:   ✔ lets `wait` run past 30s when asked to (0.16205ms)
-@ma-browser/shared:test:   ✔ honours per-action and global env overrides (0.17399ms)
-@ma-browser/shared:test:   ✔ prefers request.timeoutMs and clamps it (0.387147ms)
-@ma-browser/shared:test:   ✔ client waits budget + grace so the daemon answers first (0.163019ms)
-@ma-browser/shared:test: ✔ commandTimeoutMs (3.976376ms)
-@ma-browser/shared:test: ▶ httpJson
-@ma-browser/shared:test:   ✔ resolves opted-in failure statuses with their JSON body (104.567427ms)
-@ma-browser/shared:test:   ✔ rejects with DaemonTimeoutError when no response arrives (118.121942ms)
-@ma-browser/shared:test: ✔ httpJson (225.222812ms)
-@ma-browser/shared:test: ▶ describeDaemonTimeout
-@ma-browser/shared:test:   ✔ blames the command when /status still answers (4.135365ms)
-@ma-browser/shared:test:   ✔ blames the daemon when /status is silent too (1.075191ms)
-@ma-browser/shared:test: ✔ describeDaemonTimeout (10.203178ms)
-@ma-browser/shared:test: ▶ describeDaemonTimeout hints
-@ma-browser/shared:test:   ✔ are plain Chinese, said once, and not repeated in the error (3.464991ms)
-@ma-browser/shared:test: ✔ describeDaemonTimeout hints (3.616924ms)
-@ma-browser/shared:test: (node:2399833) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
-@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ defaultSessionId: BB_SESSION_ID, else the innermost agent host's session, else none (2.953989ms)
-@ma-browser/shared:test: ✔ parseDefaultGatewayHex decodes the little-endian default gateway (0.405718ms)
-@ma-browser/shared:test: ✔ parseDefaultGatewayHex skips the on-link route with a 0.0.0.0 gateway (0.189563ms)
-@ma-browser/shared:test: ✔ parseDefaultGatewayHex returns null when there is no default route (0.211543ms)
-@ma-browser/shared:test: ✔ parseDefaultGatewayHex returns null on malformed input (0.161964ms)
-@ma-browser/shared:test: ✔ parseNameserver returns the first nameserver IP (1.139397ms)
-@ma-browser/shared:test: ✔ parseNameserver tolerates leading whitespace and returns null when absent (0.216032ms)
-@ma-browser/shared:test: ✔ httpJson sends the caller's session identity from the environment (71.838905ms)
-@ma-browser/daemon:test: (node:2400104) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ starts empty (1.719868ms)
+@ma-browser/daemon:test:   ✔ upserts and retrieves a binding (0.598322ms)
+@ma-browser/daemon:test:   ✔ overwrites an existing binding on re-upsert (same agentId+anchorUrl) (0.38444ms)
+@ma-browser/daemon:test:   ✔ updateProgress returns true and updates field (0.44751ms)
+@ma-browser/daemon:test:   ✔ updateProgress returns false for unknown bbTabId (0.21038ms)
+@ma-browser/daemon:test:   ✔ remove deletes the binding (0.424968ms)
+@ma-browser/daemon:test:   ✔ forAgent filters by agentId (1.97518ms)
+@ma-browser/daemon:test:   ✔ persists across BindingStore restart (0.47943ms)
+@ma-browser/daemon:test: ✔ BindingStore (8.247922ms)
+@ma-browser/mcp:test: (node:3377326) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/mcp:test: (Use `node --trace-deprecation ...` to show where the warning was created)
+@ma-browser/daemon:test: (node:3377431) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/mcp:test: (node:2399880) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
-@ma-browser/mcp:test: (Use `node --trace-deprecation ...` to show where the warning was created)
+@ma-browser/cli:test: ▶ daemon startup without Chrome
+@ma-browser/cli:test:   ✔ daemon stays running and writes daemon.json even without Chrome (two-phase startup) (833.79194ms)
 @ma-browser/daemon:test: ▶ Daemon browser_mode: stealth zero-restart & hot-swap continuity
-@ma-browser/daemon:test:   ✔ Rejects external main with different managed port despite a live managed PID (144.522366ms)
-@ma-browser/daemon:test:   ✔ Rejects external main with remote host with same port despite a live managed PID (38.251076ms)
-@ma-browser/daemon:test:   ✔ Serializes mode requests before asynchronous ownership checks and releases the lock after rejection (48.14818ms)
-@ma-browser/cli:test:   ✔ daemon writes daemon.json quickly via two-phase startup (no Chrome needed) (617.058ms)
-@ma-browser/cli:test: ✔ daemon startup without Chrome (1455.039306ms)
-@ma-browser/mcp:test: ✔ connect-only MCP refreshes its daemon token after a restart (547.738956ms)
-@ma-browser/cli:test: ▶ daemon startup with CDP available
-@ma-browser/cli:test:   ✔ daemon starts successfully when CDP port is reachable (709.875091ms)
-@ma-browser/mcp:test: ✔ MCP does not resend a click after a dropped connection, but retries snapshot (412.772838ms)
-@ma-browser/mcp:test: (node:2399881) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ Rejects external main with different managed port despite a live managed PID (100.117296ms)
+@ma-browser/daemon:test:   ✔ Rejects external main with remote host with same port despite a live managed PID (27.315063ms)
+@ma-browser/daemon:test:   ✔ Serializes mode requests before asynchronous ownership checks and releases the lock after rejection (45.192493ms)
+@ma-browser/mcp:test: ✔ connect-only MCP refreshes its daemon token after a restart (560.54933ms)
+@ma-browser/cli:test:   ✔ daemon writes daemon.json quickly via two-phase startup (no Chrome needed) (612.429669ms)
+@ma-browser/cli:test: ✔ daemon startup without Chrome (1447.750489ms)
+@ma-browser/mcp:test: ✔ MCP does not resend a click after a dropped connection, but retries snapshot (343.544987ms)
+@ma-browser/mcp:test: (node:3377337) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/mcp:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/mcp:test: ✔ daemon and offline-CLI paths agree, including domain-only search (38.893607ms)
-@ma-browser/mcp:test: ✔ remote, connect-only, HTTP errors and stale daemons never fall back to local directories (13.694034ms)
+@ma-browser/mcp:test: ✔ daemon and offline-CLI paths agree, including domain-only search (90.53842ms)
+@ma-browser/mcp:test: ✔ remote, connect-only, HTTP errors and stale daemons never fall back to local directories (18.303795ms)
 @ma-browser/mcp:test: ℹ tests 4
 @ma-browser/mcp:test: ℹ suites 0
 @ma-browser/mcp:test: ℹ pass 4
@@ -411,98 +361,159 @@ Cached:    1 cached, 3 total
 @ma-browser/mcp:test: ℹ cancelled 0
 @ma-browser/mcp:test: ℹ skipped 0
 @ma-browser/mcp:test: ℹ todo 0
-@ma-browser/mcp:test: ℹ duration_ms 2579.898024
-@ma-browser/cli:test:   ✔ daemon writes correct host/port in daemon.json (709.475931ms)
-@ma-browser/shared:test: (node:2399844) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/mcp:test: ℹ duration_ms 2241.718726
+@ma-browser/cli:test: ▶ daemon startup with CDP available
+@ma-browser/cli:test:   ✔ daemon starts successfully when CDP port is reachable (705.220733ms)
+@ma-browser/cli:test:   ✔ daemon writes correct host/port in daemon.json (705.337524ms)
+@ma-browser/cli:test:   ✔ daemon HTTP /status responds when CDP is connected (1708.791303ms)
+@ma-browser/cli:test: ✔ daemon startup with CDP available (3119.852813ms)
+@ma-browser/shared:test: (node:3377292) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ every error, hint and action written in the source follows the wording rule (5.373281ms)
-@ma-browser/shared:test: ✔ the scan follows constants, return values, shorthand properties, interpolations and joins (381.806224ms)
-@ma-browser/shared:test: (node:2399850) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: ✔ browserMode delegates to daemon browser_mode, enforces read-only scope, and handles concurrency (194.253951ms)
+@ma-browser/shared:test: ✔ browserMode explains a daemon that is gone or not answering instead of a socket error (5038.264755ms)
+@ma-browser/shared:test: ﹣ WindowsWindowController hides and restores a real Win32 window without closing it (0.210916ms) # SKIP
+@ma-browser/shared:test: (node:3377298) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ a bare daemon error gets hint, action and code; given fields win (11.809675ms)
-@ma-browser/shared:test: ✔ errorResponse carries all four fields (8.898043ms)
-@ma-browser/shared:test: ✔ a disconnect is never explained as a wedged tab, and only Windows hears about the tray (0.438993ms)
-@ma-browser/shared:test: ✔ the hint checker catches the batch 2 mixed-language timeout hint (1.193065ms)
-@ma-browser/shared:test: ✔ every shared error hint is plain Chinese, said once (7.755519ms)
-@ma-browser/shared:test: ✔ the error checker catches advice in any case and imperative clauses, not technical causes (21.309321ms)
-@ma-browser/shared:test: ✔ the hint checker sees prose inside backticks and after a command; action is one command line (8.314697ms)
-@ma-browser/shared:test: (node:2400185) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: ✔ parseCdpAddress accepts ports, host:port, URLs and ws debugger URLs (5.012741ms)
+@ma-browser/shared:test: ✔ splitCommandLine unquotes Windows args with spaces (0.415238ms)
+@ma-browser/shared:test: ✔ browserIdFor folds every loopback form to the bare port (0.255376ms)
+@ma-browser/shared:test: ✔ envCdpAddresses merges BB_BROWSER_CDP_URL and BB_BROWSER_CDP_URLS without duplicates (1.84181ms)
+@ma-browser/shared:test: ✔ discovery lists browsers with tab counts and ignores non-browser endpoints (188.377046ms)
+@ma-browser/shared:test: ✔ resolve priority: explicit > running managed > discovered > launch (48.180427ms)
+@ma-browser/shared:test: ✔ tray resolution never substitutes another Chrome for its managed browser (22.026737ms)
+@ma-browser/shared:test: ✔ resolve skips unreachable explicit endpoints and excluded browsers (39.624815ms)
+@ma-browser/shared:test: ✔ MA_BROWSER_NO_LAUNCH=1 still finds a browser bound only to [::1] (15.362102ms)
+@ma-browser/shared:test: ✔ BB_CDP_DISCOVERY=0 disables scanning (1.451156ms)
+@ma-browser/shared:test: ✔ explainCdpFailure tells a closed port from a non-CDP service (2.502532ms)
+@ma-browser/shared:test: (node:3377304) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ news generator: generate CLI package, run the task flow, survive a domain move (PASS/FAIL judge) (449.363736ms)
-@ma-browser/shared:test: ✔ news generator refuses to write a package that fails the task flow (36.414993ms)
-@ma-browser/shared:test: ✔ news package names cannot escape the sites directory (2.546381ms)
-@ma-browser/shared:test: ✔ news generator refuses existing packages even with supplied history (0.55604ms)
-@ma-browser/shared:test: ✔ heal rejects a manifest that names a different package (0.921427ms)
-@ma-browser/shared:test: ✔ a malformed feed item does not block a valid fallback feed (28.153005ms)
-@ma-browser/shared:test: ✔ browserFetcher: a login-only news site generates through the browser session without leaking the cookie (90.185192ms)
-@ma-browser/shared:test: ✔ browserFetcher: browser-side network errors fall back, HTTP errors do not (7.321494ms)
-@ma-browser/shared:test: ✔ browserFetcher: a hung browser or in-page timeout fails instead of falling back (1023.148879ms)
-@ma-browser/shared:test: ✔ createTabProbe: reuses a tab of the exact origin, opens one for another port and closes only that (0.915438ms)
-@ma-browser/shared:test: ✔ createTabProbe: a tab that never reaches its origin fails within the ready timeout and is cleaned up (32.853736ms)
-@ma-browser/shared:test: ✔ matchTabBase compares scheme, host and port (0.832098ms)
-@ma-browser/shared:test: ✔ browserFetcher: a logged-out session (401) fails generation and keeps the existing package (26.697098ms)
-@ma-browser/shared:test: (node:2400212) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: ▶ commandTimeoutMs
+@ma-browser/shared:test:   ✔ keeps the 30s default for ordinary actions (2.126944ms)
+@ma-browser/shared:test:   ✔ gives slow actions a larger tier (0.223033ms)
+@ma-browser/shared:test:   ✔ lets `wait` run past 30s when asked to (0.140338ms)
+@ma-browser/shared:test:   ✔ honours per-action and global env overrides (1.232375ms)
+@ma-browser/shared:test:   ✔ prefers request.timeoutMs and clamps it (0.222871ms)
+@ma-browser/shared:test:   ✔ client waits budget + grace so the daemon answers first (1.318754ms)
+@ma-browser/shared:test: ✔ commandTimeoutMs (8.254416ms)
+@ma-browser/shared:test: ▶ httpJson
+@ma-browser/shared:test:   ✔ resolves opted-in failure statuses with their JSON body (109.96783ms)
+@ma-browser/shared:test:   ✔ rejects with DaemonTimeoutError when no response arrives (118.426243ms)
+@ma-browser/shared:test: ✔ httpJson (232.743707ms)
+@ma-browser/shared:test: ▶ describeDaemonTimeout
+@ma-browser/shared:test:   ✔ blames the command when /status still answers (13.893799ms)
+@ma-browser/shared:test:   ✔ blames the daemon when /status is silent too (9.277431ms)
+@ma-browser/shared:test: ✔ describeDaemonTimeout (23.536311ms)
+@ma-browser/shared:test: ▶ describeDaemonTimeout hints
+@ma-browser/shared:test:   ✔ are plain Chinese, said once, and not repeated in the error (1.363749ms)
+@ma-browser/shared:test: ✔ describeDaemonTimeout hints (8.453914ms)
+@ma-browser/shared:test: (node:3377310) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ loadAdapters merges libraries with private adapters winning by name (35.447255ms)
-@ma-browser/shared:test: ✔ buildAdapterScript fills flags, named args and positionals, and reports missing ones (1.659324ms)
-@ma-browser/shared:test: ✔ matchTabOrigin accepts the domain and its subdomains only (0.232105ms)
-@ma-browser/shared:test: (node:2400253) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: ✔ defaultSessionId: BB_SESSION_ID, else the innermost agent host's session, else none (5.11046ms)
+@ma-browser/shared:test: ✔ parseDefaultGatewayHex decodes the little-endian default gateway (0.361773ms)
+@ma-browser/shared:test: ✔ parseDefaultGatewayHex skips the on-link route with a 0.0.0.0 gateway (0.163322ms)
+@ma-browser/shared:test: ✔ parseDefaultGatewayHex returns null when there is no default route (2.887157ms)
+@ma-browser/shared:test: ✔ parseDefaultGatewayHex returns null on malformed input (0.19112ms)
+@ma-browser/shared:test: ✔ parseNameserver returns the first nameserver IP (0.25708ms)
+@ma-browser/shared:test: ✔ parseNameserver tolerates leading whitespace and returns null when absent (0.147764ms)
+@ma-browser/shared:test: ✔ httpJson sends the caller's session identity from the environment (76.395804ms)
+@ma-browser/shared:test: (node:3377311) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ both directories missing → not_installed with site update action, nothing created (2.730967ms)
-@ma-browser/shared:test: ✔ existing but empty directories → empty, not not_installed (1.004886ms)
-@ma-browser/shared:test: ✔ installed library: domain-only search finds twitter/tweets; unmatched query is no_match (1.787847ms)
-@ma-browser/shared:test: ✔ private adapters only: ok, and the missing community library is still reported (0.919987ms)
-@ma-browser/shared:test: ✔ unreadable root → degraded with errno diagnostics, not missing (0.738021ms)
-@ma-browser/shared:test: ✔ a file in place of the library directory (ENOTDIR) is degraded, not missing (0.474458ms)
-@ma-browser/shared:test: ✔ one unreadable file keeps the readable adapters but marks the result degraded (1.91065ms)
-@ma-browser/shared:test: ✔ diagnostics are capped and flagged as truncated; skipped keeps the full count (8.914328ms)
-@ma-browser/shared:test: ✔ adapterNotFound points at site update when nothing is installed, else suggests names (1.830101ms)
-@ma-browser/shared:test: ✔ loadAdapters keeps its array contract (3.014823ms)
-@ma-browser/shared:test: ✔ isAdapterCatalogResult rejects a pre-#44 daemon response (0.199548ms)
-@ma-browser/shared:test: ✔ catalog hints are plain Chinese, said once (7.721402ms)
-@ma-browser/shared:test: (node:2400266) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: ✔ every error, hint and action written in the source follows the wording rule (7.469907ms)
+@ma-browser/shared:test: ℹ scanned 79 files, 762 texts
+@ma-browser/shared:test: ✔ the scan follows constants, return values, shorthand properties, interpolations and joins (443.084404ms)
+@ma-browser/shared:test: (node:3377317) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/shared:test: ✔ tray scripts keep UTF-8 BOM and LF and ship their worker (4.724163ms)
-@ma-browser/shared:test: ✔ tray delegates multi-browser focus/toggle, coalesces work, restores external windows, and polls authenticated summary (3.379367ms)
-@ma-browser/shared:test: ﹣ worker uses authenticated summary, classifies failures, toggles all controllable browsers, and restores external windows (0.159939ms) # SKIP
-@ma-browser/shared:test: ﹣ delayed substitute jobs keep the UI thread responsive, coalesce, discard stale results, and render multi-browser menu (0.206054ms) # SKIP
-@ma-browser/shared:test: ﹣ health failure recovery ignores stale PID and never starts on 404 (2.186927ms) # SKIP
-@ma-browser/shared:test: ✔ hidden tray mode registers global Ctrl+Alt+Shift+M hotkey and single-instance restore signal (0.556122ms)
-@ma-browser/shared:test: ✔ tray menu supports toggling Windows sign-in autostart (4.036545ms)
-@ma-browser/shared:test: ℹ tests 78
+@ma-browser/shared:test: ✔ a bare daemon error gets hint, action and code; given fields win (8.103172ms)
+@ma-browser/shared:test: ✔ errorResponse carries all four fields (0.258471ms)
+@ma-browser/shared:test: ✔ a disconnect is never explained as a wedged tab, and only Windows hears about the tray (0.361563ms)
+@ma-browser/shared:test: ✔ the hint checker catches the batch 2 mixed-language timeout hint (5.491077ms)
+@ma-browser/shared:test: ✔ every shared error hint is plain Chinese, said once (0.748502ms)
+@ma-browser/shared:test: ✔ the error checker catches advice in any case and imperative clauses, not technical causes (6.84714ms)
+@ma-browser/shared:test: ✔ the hint checker sees prose inside backticks and after a command; action is one command line (1.536467ms)
+@ma-browser/shared:test: (node:3377611) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
+@ma-browser/shared:test: ✔ news generator: generate CLI package, run the task flow, survive a domain move (PASS/FAIL judge) (178.556321ms)
+@ma-browser/shared:test: ✔ news generator refuses to write a package that fails the task flow (16.100413ms)
+@ma-browser/shared:test: ✔ news package names cannot escape the sites directory (4.672146ms)
+@ma-browser/shared:test: ✔ news generator refuses existing packages even with supplied history (1.796036ms)
+@ma-browser/shared:test: ✔ heal rejects a manifest that names a different package (0.643719ms)
+@ma-browser/shared:test: ✔ a malformed feed item does not block a valid fallback feed (26.276658ms)
+@ma-browser/shared:test: ✔ browserFetcher: a login-only news site generates through the browser session without leaking the cookie (87.111528ms)
+@ma-browser/shared:test: ✔ browserFetcher: browser-side network errors fall back, HTTP errors do not (5.130931ms)
+@ma-browser/shared:test: ✔ browserFetcher: a hung browser or in-page timeout fails instead of falling back (1022.027447ms)
+@ma-browser/shared:test: ✔ createTabProbe: reuses a tab of the exact origin, opens one for another port and closes only that (4.347171ms)
+@ma-browser/shared:test: ✔ createTabProbe: a tab that never reaches its origin fails within the ready timeout and is cleaned up (33.587816ms)
+@ma-browser/shared:test: ✔ matchTabBase compares scheme, host and port (0.406069ms)
+@ma-browser/shared:test: ✔ browserFetcher: a logged-out session (401) fails generation and keeps the existing package (37.014256ms)
+@ma-browser/shared:test: (node:3377621) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
+@ma-browser/shared:test: ✔ sshArgs shares one connection on Linux and macOS, and opens its own on Windows (no ControlMaster there) (13.558593ms)
+@ma-browser/shared:test: ✔ saveRemote refuses unsafe names and values, writes nothing, and words the error by the rule (43.341947ms)
+@ma-browser/shared:test: ✔ selectedRemoteName takes MA_BROWSER_REMOTE exactly as given; only unset or empty means no remote (review R3h) (0.291146ms)
+@ma-browser/shared:test: (node:3377710) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
+@ma-browser/shared:test: ✔ loadAdapters merges libraries with private adapters winning by name (14.722353ms)
+@ma-browser/shared:test: ✔ buildAdapterScript fills flags, named args and positionals, and reports missing ones (1.495338ms)
+@ma-browser/shared:test: ✔ matchTabOrigin accepts the domain and its subdomains only (0.284847ms)
+@ma-browser/shared:test: (node:3377806) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
+@ma-browser/shared:test: ✔ both directories missing → not_installed with site update action, nothing created (2.8804ms)
+@ma-browser/shared:test: ✔ existing but empty directories → empty, not not_installed (0.528231ms)
+@ma-browser/shared:test: ✔ installed library: domain-only search finds twitter/tweets; unmatched query is no_match (1.092505ms)
+@ma-browser/shared:test: ✔ private adapters only: ok, and the missing community library is still reported (1.28252ms)
+@ma-browser/shared:test: ✔ unreadable root → degraded with errno diagnostics, not missing (0.631165ms)
+@ma-browser/shared:test: ✔ a file in place of the library directory (ENOTDIR) is degraded, not missing (0.378567ms)
+@ma-browser/shared:test: ✔ one unreadable file keeps the readable adapters but marks the result degraded (0.73483ms)
+@ma-browser/shared:test: ✔ diagnostics are capped and flagged as truncated; skipped keeps the full count (6.172564ms)
+@ma-browser/shared:test: ✔ adapterNotFound points at site update when nothing is installed, else suggests names (2.371453ms)
+@ma-browser/shared:test: ✔ loadAdapters keeps its array contract (0.897633ms)
+@ma-browser/shared:test: ✔ isAdapterCatalogResult rejects a pre-#44 daemon response (0.212179ms)
+@ma-browser/shared:test: ✔ catalog hints are plain Chinese, said once (1.657718ms)
+@ma-browser/shared:test: (node:3377813) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/shared:test: (Use `node --trace-deprecation ...` to show where the warning was created)
+@ma-browser/shared:test: ✔ tray scripts keep UTF-8 BOM and LF and ship their worker (14.891691ms)
+@ma-browser/shared:test: ✔ no PowerShell script uses typographic quotes, which PowerShell reads as string delimiters (4.02962ms)
+@ma-browser/shared:test: ✔ tray delegates multi-browser focus/toggle, coalesces work, restores external windows, and polls authenticated summary (0.73373ms)
+@ma-browser/shared:test: ﹣ worker uses authenticated summary, classifies failures, toggles all controllable browsers, and restores external windows (0.121139ms) # SKIP
+@ma-browser/shared:test: ﹣ delayed substitute jobs keep the UI thread responsive, coalesce, discard stale results, and render multi-browser menu (0.136323ms) # SKIP
+@ma-browser/shared:test: ﹣ a daemon that crashes on start is restarted with growing gaps, then the tray stops and says why (0.19367ms) # SKIP
+@ma-browser/shared:test: ﹣ a daemon whose commands keep timing out shows as degraded with a reconnect item (0.205454ms) # SKIP
+@ma-browser/shared:test: ﹣ tray log rolls over by size, keeps three old files and masks tokens (0.097822ms) # SKIP
+@ma-browser/shared:test: ﹣ deploy cleanup drops a dead Codex MCP server with its subtables and keeps the rest (0.657407ms) # SKIP
+@ma-browser/shared:test: ✔ hidden tray mode registers global Ctrl+Alt+Shift+M hotkey and single-instance restore signal (1.954011ms)
+@ma-browser/shared:test: ✔ sign-in autostart is one scheduled task: at sign-in and every 5 minutes, one tray at a time (0.667215ms)
+@ma-browser/shared:test: ℹ tests 86
 @ma-browser/shared:test: ℹ suites 4
-@ma-browser/shared:test: ℹ pass 74
+@ma-browser/shared:test: ℹ pass 79
 @ma-browser/shared:test: ℹ fail 0
 @ma-browser/shared:test: ℹ cancelled 0
-@ma-browser/shared:test: ℹ skipped 4
+@ma-browser/shared:test: ℹ skipped 7
 @ma-browser/shared:test: ℹ todo 0
-@ma-browser/shared:test: ℹ duration_ms 3952.162413
-@ma-browser/cli:test:   ✔ daemon HTTP /status responds when CDP is connected (1708.573287ms)
-@ma-browser/cli:test: ✔ daemon startup with CDP available (3130.752707ms)
+@ma-browser/shared:test: ℹ duration_ms 5768.506518
 @ma-browser/cli:test: ▶ ensureDaemon passes CDP info to daemon
-@ma-browser/cli:test:   ✔ daemon discovers CDP via managed port file (603.991841ms)
-@ma-browser/cli:test: ✔ ensureDaemon passes CDP info to daemon (604.238992ms)
+@ma-browser/cli:test:   ✔ daemon discovers CDP via managed port file (602.306824ms)
+@ma-browser/cli:test: ✔ ensureDaemon passes CDP info to daemon (602.562038ms)
 @ma-browser/cli:test: ▶ two-phase startup: daemon writes daemon.json before CDP (#136 fix)
-@ma-browser/cli:test:   ✔ daemon writes daemon.json even with no Chrome on default CDP port (phase 1 is independent) (603.537359ms)
-@ma-browser/cli:test:   ✔ daemon with explicit --cdp-port pointing to fake CDP → starts successfully (602.834547ms)
-@ma-browser/cli:test: ✔ two-phase startup: daemon writes daemon.json before CDP (#136 fix) (1206.723706ms)
-@ma-browser/daemon:test:   ✔ HTTP hot-swap drains wait and queued eval, then admits new eval after rebinding (tab queue) (5756.341311ms)
+@ma-browser/cli:test:   ✔ daemon writes daemon.json even with no Chrome on default CDP port (phase 1 is independent) (603.670587ms)
+@ma-browser/cli:test:   ✔ daemon with explicit --cdp-port pointing to fake CDP → starts successfully (603.946523ms)
+@ma-browser/cli:test: ✔ two-phase startup: daemon writes daemon.json before CDP (#136 fix) (1208.017632ms)
+@ma-browser/daemon:test:   ✔ HTTP hot-swap drains wait and queued eval, then admits new eval after rebinding (tab queue) (5761.863134ms)
 @ma-browser/cli:test: ▶ CDP 503 error includes diagnostics
-@ma-browser/cli:test:   ✔ 503 response includes CDP target, reason, and hint — responds immediately not 30s (2707.025241ms)
-@ma-browser/cli:test: ✔ CDP 503 error includes diagnostics (2707.218689ms)
-@ma-browser/cli:test: (node:2399785) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/cli:test:   ✔ 503 response includes CDP target, reason, and hint — responds immediately not 30s (2706.8333ms)
+@ma-browser/cli:test: ✔ CDP 503 error includes diagnostics (2707.025373ms)
+@ma-browser/cli:test: (node:3377527) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/cli:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/cli:test: ✔ CLI discovery JSON: one shape, exit 0 for list/search, exit 1 with recovery for misses (1667.939271ms)
-@ma-browser/cli:test: (node:2399791) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/cli:test: ✔ CLI discovery JSON: one shape, exit 0 for list/search, exit 1 with recovery for misses (1476.747502ms)
+@ma-browser/cli:test: (node:3377535) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/cli:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/cli:test: ✔ site generate + site heal: CLI builds a news package and follows a domain move (1441.004725ms)
-@ma-browser/cli:test: ✔ generate and heal immediately refresh an already-running daemon catalog (498.403667ms)
-@ma-browser/cli:test: ✔ site generate does not overwrite an existing private adapter (109.135981ms)
-@ma-browser/cli:test: ✔ concurrent generation of the same name does not overwrite a package (202.468602ms)
-@ma-browser/cli:test: ✔ a live daemon refresh failure is reported and a later heal can retry it (297.316475ms)
-@ma-browser/cli:test: ✔ site generate works with a stale stopped-daemon record (141.810186ms)
-@ma-browser/cli:test: ✔ site generate --json returns a JSON error for missing arguments (173.999382ms)
-@ma-browser/cli:test: ✔ site generate fails with a non-zero exit and writes nothing when the flow does not pass (251.486218ms)
+@ma-browser/cli:test: ✔ site generate + site heal: CLI builds a news package and follows a domain move (1021.482547ms)
+@ma-browser/cli:test: ✔ generate and heal immediately refresh an already-running daemon catalog (372.592421ms)
+@ma-browser/cli:test: ✔ site generate does not overwrite an existing private adapter (83.806626ms)
+@ma-browser/cli:test: ✔ concurrent generation of the same name does not overwrite a package (189.505541ms)
+@ma-browser/cli:test: ✔ a live daemon refresh failure is reported and a later heal can retry it (306.146856ms)
+@ma-browser/cli:test: ✔ site generate works with a stale stopped-daemon record (129.762386ms)
+@ma-browser/cli:test: ✔ site generate --json returns a JSON error for missing arguments (169.347326ms)
+@ma-browser/cli:test: ✔ site generate fails with a non-zero exit and writes nothing when the flow does not pass (220.42139ms)
 @ma-browser/cli:test: ℹ tests 18
 @ma-browser/cli:test: ℹ suites 5
 @ma-browser/cli:test: ℹ pass 18
@@ -510,415 +521,422 @@ Cached:    1 cached, 3 total
 @ma-browser/cli:test: ℹ cancelled 0
 @ma-browser/cli:test: ℹ skipped 0
 @ma-browser/cli:test: ℹ todo 0
-@ma-browser/cli:test: ℹ duration_ms 9561.334613
-@ma-browser/daemon:test:   ✔ HTTP hot-swap drains wait and queued eval, then admits new eval after rebinding (session limit 1) (5723.931961ms)
-@ma-browser/daemon:test:   ✔ HTTP hot-swap drains wait and queued eval, then admits new eval after rebinding (global limit 1) (5723.197199ms)
-@ma-browser/daemon:test:   ✔ HTTP drain timeout rejects only the switch and leaves the running command and browser alive (3808.711361ms)
-@ma-browser/daemon:test:   ✔ Hot-swap preserves duplicate blank tabs, newtab URLs, leases and the selected blank session (5036.767521ms)
-@ma-browser/daemon:test:   ✔ Windows stealth mode switches without restarting Chrome or losing tab state (13.677459ms)
-@ma-browser/daemon:test:   ✔ Fallback hot-swap preserves daemon, backfills dropped tabs, rebinds shortIds & leases, and queues concurrent commands (5175.107375ms)
-@ma-browser/daemon:test: ✔ Daemon browser_mode: stealth zero-restart & hot-swap continuity (31471.576975ms)
-@ma-browser/daemon:test: (node:2400106) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/cli:test: ℹ duration_ms 9499.162464
+@ma-browser/daemon:test:   ✔ HTTP hot-swap drains wait and queued eval, then admits new eval after rebinding (session limit 1) (5728.217426ms)
+@ma-browser/daemon:test:   ✔ HTTP hot-swap drains wait and queued eval, then admits new eval after rebinding (global limit 1) (5722.066017ms)
+@ma-browser/daemon:test:   ✔ HTTP drain timeout rejects only the switch and leaves the running command and browser alive (3809.992904ms)
+@ma-browser/daemon:test:   ✔ Hot-swap preserves duplicate blank tabs, newtab URLs, leases and the selected blank session (5049.455865ms)
+@ma-browser/daemon:test:   ✔ Windows stealth mode switches without restarting Chrome or losing tab state (11.593854ms)
+@ma-browser/daemon:test:   ✔ Fallback hot-swap preserves daemon, backfills dropped tabs, rebinds shortIds & leases, and queues concurrent commands (5177.903419ms)
+@ma-browser/daemon:test: ✔ Daemon browser_mode: stealth zero-restart & hot-swap continuity (31437.434459ms)
+@ma-browser/daemon:test: (node:3377436) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/daemon:test: [Daemon] Attached browser 46511 (1 tab(s))
-@ma-browser/daemon:test: [Daemon] Attached browser 34179 (1 tab(s))
-@ma-browser/daemon:test: [Daemon] Detached browser 46511
-@ma-browser/daemon:test: [Daemon] Attached browser 46511 (1 tab(s))
+@ma-browser/daemon:test: [Daemon] Attached browser 46053 (1 tab(s))
+@ma-browser/daemon:test: [Daemon] Attached browser 33373 (1 tab(s))
+@ma-browser/daemon:test: [Daemon] Detached browser 46053
+@ma-browser/daemon:test: [Daemon] Attached browser 46053 (1 tab(s))
 @ma-browser/daemon:test: ▶ Daemon multi-browser browser_mode & safety guards
-@ma-browser/daemon:test:   ✔ lists, toggles per-browser and all, skips shared-profile readonly browsers, and restores hidden external windows on detach/shutdown (281.361993ms)
-@ma-browser/daemon:test: ✔ Daemon multi-browser browser_mode & safety guards (284.220587ms)
-@ma-browser/daemon:test: (node:2400114) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ lists, toggles per-browser and all, skips shared-profile readonly browsers, and restores hidden external windows on detach/shutdown (254.785692ms)
+@ma-browser/daemon:test: ✔ Daemon multi-browser browser_mode & safety guards (256.379276ms)
+@ma-browser/daemon:test: (node:3377449) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/daemon:test: [Daemon] Saved browser 46491 is offline (Nothing is listening on 127.0.0.1:46491); retrying in the background until it returns or is detached
-@ma-browser/daemon:test: [Daemon] Attached browser 46491 (1 tab(s))
+@ma-browser/daemon:test: [Daemon] Saved browser 46287 is offline (Nothing is listening on 127.0.0.1:46287); retrying in the background until it returns or is detached
+@ma-browser/daemon:test: [Daemon] Attached browser 46287 (1 tab(s))
 @ma-browser/daemon:test: ▶ BrowserPool saved attachments (#51)
-@ma-browser/daemon:test:   ✔ keeps an offline saved browser, retries it, and attaches once it comes up (211.889461ms)
-@ma-browser/daemon:test: [Daemon] Saved browser 41721 is offline (Nothing is listening on 127.0.0.1:41721); retrying in the background until it returns or is detached
-@ma-browser/daemon:test: [Daemon] Forgot offline browser 41721
-@ma-browser/daemon:test:   ✔ detaches an offline saved browser: forgets it and stops retrying (24.410364ms)
-@ma-browser/daemon:test: [Daemon] Saved browser 33385 is offline (Nothing is listening on 127.0.0.1:33385); retrying in the background until it returns or is detached
-@ma-browser/daemon:test: [Daemon] Attached browser 41643 (1 tab(s))
-@ma-browser/daemon:test: [Daemon] Detached browser 41643
-@ma-browser/daemon:test:   ✔ persists a new attach alongside saved ones, and detach removes it (23.794313ms)
-@ma-browser/daemon:test: [Daemon] Saved browser 35687 is offline (Nothing is listening on 127.0.0.1:35687); retrying in the background until it returns or is detached
-@ma-browser/daemon:test:   ✔ stops retrying after shutdown (7.920679ms)
-@ma-browser/daemon:test: ✔ BrowserPool saved attachments (#51) (271.548448ms)
-@ma-browser/daemon:test: (node:2400116) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ keeps an offline saved browser, retries it, and attaches once it comes up (213.420616ms)
+@ma-browser/daemon:test: [Daemon] Saved browser 40721 is offline (Nothing is listening on 127.0.0.1:40721); retrying in the background until it returns or is detached
+@ma-browser/daemon:test: [Daemon] Forgot offline browser 40721
+@ma-browser/daemon:test:   ✔ detaches an offline saved browser: forgets it and stops retrying (14.760724ms)
+@ma-browser/daemon:test: [Daemon] Saved browser 38151 is offline (Nothing is listening on 127.0.0.1:38151); retrying in the background until it returns or is detached
+@ma-browser/daemon:test: [Daemon] Attached browser 41583 (1 tab(s))
+@ma-browser/daemon:test: [Daemon] Detached browser 41583
+@ma-browser/daemon:test:   ✔ persists a new attach alongside saved ones, and detach removes it (23.19386ms)
+@ma-browser/daemon:test: [Daemon] Attached browser 33117 (1 tab(s))
+@ma-browser/daemon:test: [Daemon] Reconnect to browser 33117 failed: HTTP 503: 
+@ma-browser/daemon:test: [Daemon] Attached browser 33117 dropped; reconnecting in the background...
+@ma-browser/daemon:test: [Daemon] Attached browser 33117 reconnected
+@ma-browser/daemon:test:   ✔ an attached browser whose manual reconnect fails goes back to its background reconnect (1035.845075ms)
+@ma-browser/daemon:test: [Daemon] Saved browser 35329 is offline (Nothing is listening on 127.0.0.1:35329); retrying in the background until it returns or is detached
+@ma-browser/daemon:test:   ✔ stops retrying after shutdown (5.957339ms)
+@ma-browser/daemon:test: ✔ BrowserPool saved attachments (#51) (1296.551097ms)
+@ma-browser/daemon:test: (node:3377467) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/daemon:test: ✔ deadline covers discovery and initialization, then retries cleanly (2063.595343ms)
-@ma-browser/daemon:test: ✔ deadline terminates a stalled WebSocket handshake (102.03849ms)
-@ma-browser/daemon:test: ✔ disconnect cancels initialization and stale socket close cannot break retry (31.501355ms)
-@ma-browser/daemon:test: ✔ unexpected close rejects pending calls and allows reconnect (8.611581ms)
-@ma-browser/daemon:test: ✔ reconnect removes only this connection's missing tabs and preserves swap state (12.249625ms)
+@ma-browser/daemon:test: ✔ deadline covers discovery and initialization, then retries cleanly (2051.266607ms)
+@ma-browser/daemon:test: ✔ deadline terminates a stalled WebSocket handshake (103.267339ms)
+@ma-browser/daemon:test: ✔ disconnect cancels initialization and stale socket close cannot break retry (36.172556ms)
+@ma-browser/daemon:test: ✔ unexpected close rejects pending calls and allows reconnect (10.665694ms)
+@ma-browser/daemon:test: ✔ reconnect removes only this connection's missing tabs and preserves swap state (12.33659ms)
 @ma-browser/daemon:test: [Daemon] Tab one crashed
-@ma-browser/daemon:test: ✔ a detached session keeps its TabState; a renderer crash fails its in-flight calls at once (156.001251ms)
-@ma-browser/daemon:test: ✔ closeTarget returns only once the browser stops listing the tab (309.196738ms)
+@ma-browser/daemon:test: ✔ a detached session keeps its TabState; a renderer crash fails its in-flight calls at once (155.654577ms)
+@ma-browser/daemon:test: ✔ closeTarget returns only once the browser stops listing the tab (307.126586ms)
 @ma-browser/daemon:test: [Daemon] Tab one answered nothing for 0s (renderer hung)
-@ma-browser/daemon:test: ✔ only a tab that answered nothing for a whole command budget is marked unresponsive (9007.244587ms)
-@ma-browser/daemon:test: (node:2400385) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test: ✔ only a tab that answered nothing for a whole command budget is marked unresponsive (9007.578997ms)
+@ma-browser/daemon:test: (node:3377636) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ CommandHealth
-@ma-browser/daemon:test:   ✔ starts ok with no history (1.541115ms)
-@ma-browser/daemon:test:   ✔ is disconnected when CDP is down, whatever else happens (0.455177ms)
-@ma-browser/daemon:test:   ✔ tracks success, timeouts and orphaned commands (1.119165ms)
-@ma-browser/daemon:test:   ✔ is stalled after 3 consecutive timeouts and recovers on success (0.31243ms)
-@ma-browser/daemon:test:   ✔ records non-timeout failures as lastError without degrading (0.305299ms)
-@ma-browser/daemon:test:   ✔ derives state from event-loop lag within the window (0.310987ms)
-@ma-browser/daemon:test:   ✔ has a hint for every timeout kind (0.330014ms)
-@ma-browser/daemon:test:   ✔ tells the caller to close a tab only when it is the caller's own (0.42677ms)
-@ma-browser/daemon:test:   ✔ words every recovery hint in plain Chinese, each sentence once (batch 3 item 16) (1.977054ms)
-@ma-browser/daemon:test: ✔ CommandHealth (9.412138ms)
-@ma-browser/daemon:test: (node:2400398) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ starts ok with no history (4.163319ms)
+@ma-browser/daemon:test:   ✔ is disconnected when CDP is down, whatever else happens (0.497214ms)
+@ma-browser/daemon:test:   ✔ tracks success, timeouts and orphaned commands (3.243603ms)
+@ma-browser/daemon:test:   ✔ is stalled after 3 consecutive timeouts and recovers on success (0.30458ms)
+@ma-browser/daemon:test:   ✔ records non-timeout failures as lastError without degrading (2.869385ms)
+@ma-browser/daemon:test:   ✔ derives state from event-loop lag within the window (0.401108ms)
+@ma-browser/daemon:test:   ✔ has a hint for every timeout kind (7.150462ms)
+@ma-browser/daemon:test:   ✔ tells the caller to close a tab only when it is the caller's own (0.571677ms)
+@ma-browser/daemon:test:   ✔ words every recovery hint in plain Chinese, each sentence once (batch 3 item 16) (6.418034ms)
+@ma-browser/daemon:test: ✔ CommandHealth (27.79897ms)
+@ma-browser/daemon:test: (node:3377696) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ CommandScheduler
-@ma-browser/daemon:test:   ✔ admits immediately when under capacity and tracks in-flight (4.768828ms)
-@ma-browser/daemon:test:   ✔ enforces the global concurrency limit (10.380422ms)
-@ma-browser/daemon:test:   ✔ enforces the per-session concurrency limit (2.039965ms)
-@ma-browser/daemon:test:   ✔ serves a quiet session ahead of a noisy session's backlog (fairness) (3.438089ms)
-@ma-browser/daemon:test:   ✔ breaks ties by FIFO arrival order (2.436458ms)
-@ma-browser/daemon:test:   ✔ ignores a double release (0.642611ms)
-@ma-browser/daemon:test:   ✔ rejects a waiter that exceeds its timeout and drops it from the queue (21.317308ms)
-@ma-browser/daemon:test:   ✔ an admitted waiter is not rejected by its timeout (80.558871ms)
-@ma-browser/daemon:test: ✔ CommandScheduler (130.934301ms)
-@ma-browser/daemon:test: (node:2400456) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ admits immediately when under capacity and tracks in-flight (9.998629ms)
+@ma-browser/daemon:test:   ✔ enforces the global concurrency limit (48.167292ms)
+@ma-browser/daemon:test:   ✔ enforces the per-session concurrency limit (0.911707ms)
+@ma-browser/daemon:test:   ✔ serves a quiet session ahead of a noisy session's backlog (fairness) (4.412233ms)
+@ma-browser/daemon:test:   ✔ breaks ties by FIFO arrival order (5.944894ms)
+@ma-browser/daemon:test:   ✔ ignores a double release (0.316414ms)
+@ma-browser/daemon:test:   ✔ rejects a waiter that exceeds its timeout and drops it from the queue (23.076697ms)
+@ma-browser/daemon:test:   ✔ an admitted waiter is not rejected by its timeout (80.785478ms)
+@ma-browser/daemon:test: ✔ CommandScheduler (205.886447ms)
+@ma-browser/daemon:test: (node:3377823) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ command timeouts + health (issue #30)
-@ma-browser/daemon:test:   ✔ a healthy command succeeds and health is ok (36.430679ms)
-@ma-browser/daemon:test:   ✔ a slow command within its budget is not killed (1206.403036ms)
+@ma-browser/daemon:test:   ✔ a healthy command succeeds and health is ok (69.08252ms)
+@ma-browser/daemon:test:   ✔ a slow command within its budget is not killed (1209.295126ms)
 @ma-browser/daemon:test: [Daemon] Tab t1 answered nothing for 1s (renderer hung)
 @ma-browser/daemon:test: [Daemon] Command timeout [cdp] eval after 1001ms (budget 1000ms) session=default tab=t1 (not opened by this session) cdpMethod=Runtime.evaluate: Command "eval" timed out after 1s [cdp]: browser did not answer Runtime.evaluate for 1s. It was cancelled and will not run afterwards.
-@ma-browser/daemon:test:   ✔ a CDP call the browser never answers times out as kind=cdp with the method (1006.765139ms)
+@ma-browser/daemon:test:   ✔ a CDP call the browser never answers times out as kind=cdp with the method (1005.999611ms)
 @ma-browser/daemon:test: [Daemon] Command timeout [dispatch] wait after 1000ms (budget 1000ms) session=default tab=t1 (not opened by this session): Command "wait" timed out after 1s [dispatch]: daemon-side work did not finish. It was cancelled and will not run afterwards.
-@ma-browser/daemon:test:   ✔ daemon-side stalls time out as kind=dispatch (1001.002361ms)
+@ma-browser/daemon:test:   ✔ daemon-side stalls time out as kind=dispatch (1002.102618ms)
 @ma-browser/daemon:test: [Daemon] Tab t1 answered nothing for 1s (renderer hung)
 @ma-browser/daemon:test: [Daemon] Command timeout [cdp] eval after 1000ms (budget 1000ms) session=default tab=t1 (not opened by this session) cdpMethod=Runtime.evaluate: Command "eval" timed out after 1s [cdp]: browser did not answer Runtime.evaluate for 1s. It was cancelled and will not run afterwards.
-@ma-browser/daemon:test:   ✔ repeated timeouts mark the daemon stalled; a success resets the streak (1005.439117ms)
-@ma-browser/daemon:test: ✔ command timeouts + health (issue #30) (4302.887291ms)
+@ma-browser/daemon:test:   ✔ repeated timeouts mark the daemon stalled; a success resets the streak (1005.89525ms)
+@ma-browser/daemon:test: ✔ command timeouts + health (issue #30) (4401.97589ms)
+@ma-browser/daemon:test: [Daemon] Tab t1 answered nothing for 16s (renderer hung)
 @ma-browser/daemon:test: [Daemon] Command timeout [cdp] upload after 16000ms (budget 16000ms) session=default tab=t1 (not opened by this session) cdpMethod=DOM.setFileInputFiles: Command "upload" timed out after 16s [cdp]: browser did not answer DOM.setFileInputFiles for 16s. It was cancelled and will not run afterwards.
 @ma-browser/daemon:test: ▶ upload under the per-action budget (issues #30 + #32)
-@ma-browser/daemon:test:   ✔ a hung DOM.setFileInputFiles is a kind=cdp timeout counted in health (16003.334135ms)
-@ma-browser/daemon:test: ✔ upload under the per-action budget (issues #30 + #32) (16010.459488ms)
-@ma-browser/daemon:test: [Daemon] Command timeout [dispatch] eval after 1001ms (budget 1000ms) session=b tab=t1 (not opened by this session): Command "eval" timed out after 1s [dispatch]: daemon-side work did not finish. It was cancelled and will not run afterwards.
+@ma-browser/daemon:test:   ✔ a hung DOM.setFileInputFiles is a kind=cdp timeout counted in health (16003.205176ms)
+@ma-browser/daemon:test: ✔ upload under the per-action budget (issues #30 + #32) (16010.146275ms)
+@ma-browser/daemon:test: [Daemon] Command timeout [dispatch] eval after 1000ms (budget 1000ms) session=b tab=t1 (not opened by this session): Command "eval" timed out after 1s [dispatch]: daemon-side work did not finish. It was cancelled and will not run afterwards.
 @ma-browser/daemon:test: ▶ a timed-out command is cancelled, not run later
-@ma-browser/daemon:test:   ✔ drops the queued command from the tab queue at its timeout (1705.822537ms)
-@ma-browser/daemon:test: ✔ a timed-out command is cancelled, not run later (1710.968805ms)
-@ma-browser/daemon:test: (node:2400568) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ drops the queued command from the tab queue at its timeout (1706.319921ms)
+@ma-browser/daemon:test: ✔ a timed-out command is cancelled, not run later (1711.684883ms)
+@ma-browser/daemon:test: (node:3377911) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ TabStateManager + TabState contract tests
 @ma-browser/daemon:test:   ▶ INV-1: Operations produce seq
-@ma-browser/daemon:test:     ✔ recordAction returns a positive number (2.812177ms)
-@ma-browser/daemon:test:     ✔ successive recordAction calls produce increasing seq (0.559965ms)
-@ma-browser/daemon:test:     ✔ addNetworkRequest assigns a seq to each entry (0.629693ms)
-@ma-browser/daemon:test:   ✔ INV-1: Operations produce seq (5.344662ms)
+@ma-browser/daemon:test:     ✔ recordAction returns a positive number (2.73455ms)
+@ma-browser/daemon:test:     ✔ successive recordAction calls produce increasing seq (0.640601ms)
+@ma-browser/daemon:test:     ✔ addNetworkRequest assigns a seq to each entry (0.546506ms)
+@ma-browser/daemon:test:   ✔ INV-1: Operations produce seq (8.694187ms)
 @ma-browser/daemon:test:   ▶ INV-3: Invalid tab ID errors
-@ma-browser/daemon:test:     ✔ resolveShortId returns undefined for unknown short ID (1.23385ms)
-@ma-browser/daemon:test:     ✔ getTab returns undefined for unknown targetId (0.321861ms)
-@ma-browser/daemon:test:   ✔ INV-3: Invalid tab ID errors (2.305917ms)
+@ma-browser/daemon:test:     ✔ resolveShortId returns undefined for unknown short ID (1.412697ms)
+@ma-browser/daemon:test:     ✔ getTab returns undefined for unknown targetId (0.26323ms)
+@ma-browser/daemon:test:   ✔ INV-3: Invalid tab ID errors (3.564552ms)
 @ma-browser/daemon:test:   ▶ INV-4: seq monotonically increases
-@ma-browser/daemon:test:     ✔ interleaved recordAction and addNetworkRequest produce strictly increasing seqs (0.409939ms)
-@ma-browser/daemon:test:     ✔ console and error events also get increasing seqs (0.617103ms)
-@ma-browser/daemon:test:   ✔ INV-4: seq monotonically increases (1.505713ms)
+@ma-browser/daemon:test:     ✔ interleaved recordAction and addNetworkRequest produce strictly increasing seqs (0.438633ms)
+@ma-browser/daemon:test:     ✔ console and error events also get increasing seqs (0.756685ms)
+@ma-browser/daemon:test:   ✔ INV-4: seq monotonically increases (2.963189ms)
 @ma-browser/daemon:test:   ▶ INV-5: Per-tab isolation
-@ma-browser/daemon:test:     ✔ network events added to tab A are not visible in tab B (0.289625ms)
-@ma-browser/daemon:test:     ✔ console messages are isolated per tab (0.748669ms)
-@ma-browser/daemon:test:     ✔ JS errors are isolated per tab (2.174529ms)
-@ma-browser/daemon:test:   ✔ INV-5: Per-tab isolation (3.476356ms)
+@ma-browser/daemon:test:     ✔ network events added to tab A are not visible in tab B (0.311491ms)
+@ma-browser/daemon:test:     ✔ console messages are isolated per tab (0.957815ms)
+@ma-browser/daemon:test:     ✔ JS errors are isolated per tab (0.256004ms)
+@ma-browser/daemon:test:   ✔ INV-5: Per-tab isolation (1.766252ms)
 @ma-browser/daemon:test:   ▶ INV-6: Tab close clears state
-@ma-browser/daemon:test:     ✔ removeTab clears the tab from manager lookups (0.494128ms)
-@ma-browser/daemon:test:     ✔ tabCount decreases after removeTab (0.174006ms)
-@ma-browser/daemon:test:     ✔ removing a non-existent tab is a no-op (0.134817ms)
-@ma-browser/daemon:test:   ✔ INV-6: Tab close clears state (0.982883ms)
+@ma-browser/daemon:test:     ✔ removeTab clears the tab from manager lookups (0.193669ms)
+@ma-browser/daemon:test:     ✔ tabCount decreases after removeTab (0.130743ms)
+@ma-browser/daemon:test:     ✔ removing a non-existent tab is a no-op (0.090502ms)
+@ma-browser/daemon:test:   ✔ INV-6: Tab close clears state (0.540045ms)
 @ma-browser/daemon:test:   ▶ INV-7: tab_new with zero tabs
-@ma-browser/daemon:test:     ✔ addTab works on an empty manager (0.159162ms)
-@ma-browser/daemon:test:     ✔ short ID is generated correctly for first tab (0.11409ms)
-@ma-browser/daemon:test:   ✔ INV-7: tab_new with zero tabs (0.382324ms)
+@ma-browser/daemon:test:     ✔ addTab works on an empty manager (2.031192ms)
+@ma-browser/daemon:test:     ✔ short ID is generated correctly for first tab (0.15128ms)
+@ma-browser/daemon:test:   ✔ INV-7: tab_new with zero tabs (2.321998ms)
 @ma-browser/daemon:test:   ▶ INV-2: Cursor in observation queries
-@ma-browser/daemon:test:     ✔ getNetworkRequests returns cursor = max seq of results (0.405023ms)
-@ma-browser/daemon:test:     ✔ getNetworkRequests with since returns cursor of filtered subset (0.216613ms)
-@ma-browser/daemon:test:     ✔ getNetworkRequests with no results returns cursor = 0 (0.414216ms)
-@ma-browser/daemon:test:     ✔ getConsoleMessages returns correct cursor (0.18677ms)
-@ma-browser/daemon:test:     ✔ getJSErrors returns correct cursor (0.158486ms)
-@ma-browser/daemon:test:   ✔ INV-2: Cursor in observation queries (1.621409ms)
+@ma-browser/daemon:test:     ✔ getNetworkRequests returns cursor = max seq of results (0.613838ms)
+@ma-browser/daemon:test:     ✔ getNetworkRequests with since returns cursor of filtered subset (0.236115ms)
+@ma-browser/daemon:test:     ✔ getNetworkRequests with no results returns cursor = 0 (0.137755ms)
+@ma-browser/daemon:test:     ✔ getConsoleMessages returns correct cursor (0.148892ms)
+@ma-browser/daemon:test:     ✔ getJSErrors returns correct cursor (0.168344ms)
+@ma-browser/daemon:test:   ✔ INV-2: Cursor in observation queries (1.544089ms)
 @ma-browser/daemon:test:   ▶ Incremental query contract
-@ma-browser/daemon:test:     ✔ since: last_action returns only events after the last action (1.280573ms)
-@ma-browser/daemon:test:     ✔ since: last_action works for console messages (0.79935ms)
-@ma-browser/daemon:test:     ✔ since: last_action works for JS errors (0.221388ms)
-@ma-browser/daemon:test:     ✔ cursor reflects the filtered set after incremental query (0.153162ms)
-@ma-browser/daemon:test:     ✔ numeric since value filters correctly (0.668772ms)
-@ma-browser/daemon:test:   ✔ Incremental query contract (3.640698ms)
+@ma-browser/daemon:test:     ✔ since: last_action returns only events after the last action (0.702325ms)
+@ma-browser/daemon:test:     ✔ since: last_action works for console messages (0.460152ms)
+@ma-browser/daemon:test:     ✔ since: last_action works for JS errors (0.182234ms)
+@ma-browser/daemon:test:     ✔ cursor reflects the filtered set after incremental query (0.146731ms)
+@ma-browser/daemon:test:     ✔ numeric since value filters correctly (0.137306ms)
+@ma-browser/daemon:test:   ✔ Incremental query contract (2.030311ms)
 @ma-browser/daemon:test:   ▶ Short ID stability
-@ma-browser/daemon:test:     ✔ same targetId always generates same short ID within a session (1.272854ms)
-@ma-browser/daemon:test:     ✔ different targetIds generate different short IDs (0.198848ms)
-@ma-browser/daemon:test:     ✔ short ID collision is resolved by extending length (0.328235ms)
-@ma-browser/daemon:test:     ✔ resolveShortId maps back to the correct targetId (0.164575ms)
-@ma-browser/daemon:test:   ✔ Short ID stability (2.193044ms)
+@ma-browser/daemon:test:     ✔ same targetId always generates same short ID within a session (0.924141ms)
+@ma-browser/daemon:test:     ✔ different targetIds generate different short IDs (0.178816ms)
+@ma-browser/daemon:test:     ✔ short ID collision is resolved by extending length (0.131704ms)
+@ma-browser/daemon:test:     ✔ resolveShortId maps back to the correct targetId (0.104789ms)
+@ma-browser/daemon:test:   ✔ Short ID stability (1.580328ms)
 @ma-browser/daemon:test:   ▶ Query filtering contracts
-@ma-browser/daemon:test:     ✔ filter narrows network requests by URL substring (0.229224ms)
-@ma-browser/daemon:test:     ✔ method filter works (case-insensitive) (0.175471ms)
-@ma-browser/daemon:test:     ✔ limit returns the last N items (0.177409ms)
-@ma-browser/daemon:test:     ✔ console filter narrows by text substring (0.179233ms)
-@ma-browser/daemon:test:     ✔ error filter matches message or URL (0.185779ms)
-@ma-browser/daemon:test:   ✔ Query filtering contracts (2.79961ms)
+@ma-browser/daemon:test:     ✔ filter narrows network requests by URL substring (0.191899ms)
+@ma-browser/daemon:test:     ✔ method filter works (case-insensitive) (0.166181ms)
+@ma-browser/daemon:test:     ✔ limit returns the last N items (0.160836ms)
+@ma-browser/daemon:test:     ✔ console filter narrows by text substring (0.201866ms)
+@ma-browser/daemon:test:     ✔ error filter matches message or URL (0.177015ms)
+@ma-browser/daemon:test:   ✔ Query filtering contracts (1.133681ms)
 @ma-browser/daemon:test:   ▶ Clear operations
-@ma-browser/daemon:test:     ✔ clearNetwork empties network requests (0.918615ms)
-@ma-browser/daemon:test:     ✔ clearConsole empties console messages (0.218266ms)
-@ma-browser/daemon:test:     ✔ clearErrors empties JS errors (0.158199ms)
-@ma-browser/daemon:test:     ✔ global seq continues to increase after clear (0.176211ms)
-@ma-browser/daemon:test:   ✔ Clear operations (1.90963ms)
+@ma-browser/daemon:test:     ✔ clearNetwork empties network requests (0.496929ms)
+@ma-browser/daemon:test:     ✔ clearConsole empties console messages (0.539759ms)
+@ma-browser/daemon:test:     ✔ clearErrors empties JS errors (0.167815ms)
+@ma-browser/daemon:test:     ✔ global seq continues to increase after clear (0.173911ms)
+@ma-browser/daemon:test:   ✔ Clear operations (1.579325ms)
 @ma-browser/daemon:test:   ▶ Network response update contract
-@ma-browser/daemon:test:     ✔ updateNetworkResponse attaches status to existing request (0.246673ms)
-@ma-browser/daemon:test:     ✔ updateNetworkFailure marks request as failed (0.158824ms)
-@ma-browser/daemon:test:     ✔ updateNetworkResponse for unknown requestId is a no-op (0.111734ms)
-@ma-browser/daemon:test:     ✔ status filter works with numeric and range filters (0.220554ms)
-@ma-browser/daemon:test:   ✔ Network response update contract (0.902848ms)
+@ma-browser/daemon:test:     ✔ updateNetworkResponse attaches status to existing request (0.204152ms)
+@ma-browser/daemon:test:     ✔ updateNetworkFailure marks request as failed (0.14104ms)
+@ma-browser/daemon:test:     ✔ updateNetworkResponse for unknown requestId is a no-op (0.147074ms)
+@ma-browser/daemon:test:     ✔ status filter works with numeric and range filters (0.25894ms)
+@ma-browser/daemon:test:   ✔ Network response update contract (0.919665ms)
 @ma-browser/daemon:test:   ▶ allTabs / tabCount contract
-@ma-browser/daemon:test:     ✔ allTabs returns all registered tabs (0.156936ms)
-@ma-browser/daemon:test:     ✔ tabCount reflects adds and removes (0.138761ms)
-@ma-browser/daemon:test:   ✔ allTabs / tabCount contract (0.39291ms)
+@ma-browser/daemon:test:     ✔ allTabs returns all registered tabs (0.182301ms)
+@ma-browser/daemon:test:     ✔ tabCount reflects adds and removes (0.159443ms)
+@ma-browser/daemon:test:   ✔ allTabs / tabCount contract (0.450475ms)
 @ma-browser/daemon:test:   ▶ Global seq shared across tabs
-@ma-browser/daemon:test:     ✔ actions on different tabs share the same monotonic seq (0.132734ms)
-@ma-browser/daemon:test:     ✔ events across tabs have globally unique seqs (0.192805ms)
-@ma-browser/daemon:test:   ✔ Global seq shared across tabs (0.420052ms)
-@ma-browser/daemon:test: ✔ TabStateManager + TabState contract tests (29.758529ms)
+@ma-browser/daemon:test:     ✔ actions on different tabs share the same monotonic seq (0.177775ms)
+@ma-browser/daemon:test:     ✔ events across tabs have globally unique seqs (0.235105ms)
+@ma-browser/daemon:test:   ✔ Global seq shared across tabs (0.569516ms)
+@ma-browser/daemon:test: ✔ TabStateManager + TabState contract tests (33.548014ms)
 @ma-browser/daemon:test: ▶ daemon.json PID strategy
-@ma-browser/daemon:test:   ✔ stale daemon.json with dead PID is detected (48.839567ms)
-@ma-browser/daemon:test:   ✔ daemon.json with alive PID is accepted (0.295932ms)
-@ma-browser/daemon:test:   ✔ daemon.json contains all required fields (2.34654ms)
-@ma-browser/daemon:test: ✔ daemon.json PID strategy (51.906797ms)
-@ma-browser/daemon:test: (node:2400580) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ stale daemon.json with dead PID is detected (38.87991ms)
+@ma-browser/daemon:test:   ✔ daemon.json with alive PID is accepted (1.764243ms)
+@ma-browser/daemon:test:   ✔ daemon.json contains all required fields (0.220438ms)
+@ma-browser/daemon:test: ✔ daemon.json PID strategy (41.288785ms)
+@ma-browser/daemon:test: (node:3377942) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ daemon lifecycle (no Chrome needed)
-@ma-browser/daemon:test:   ✔ writes daemon.json on startup with pid/host/port/token (733.093739ms)
-@ma-browser/daemon:test:   ✔ GET /status returns running: true (740.258076ms)
-@ma-browser/daemon:test:   ✔ daemon.json survives graceful HTTP shutdown (1507.45298ms)
-@ma-browser/daemon:test:   ✔ successor's daemon.json survives old daemon shutdown (restart race) (1507.861094ms)
-@ma-browser/daemon:test:   ✔ stale daemon.json survives kill -9 (1703.613674ms)
-@ma-browser/daemon:test:   ✔ new daemon after kill -9 gets new PID and token (2913.076383ms)
-@ma-browser/daemon:test: ✔ daemon lifecycle (no Chrome needed) (9108.126945ms)
-@ma-browser/daemon:test: (node:2400592) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ writes daemon.json on startup with pid/host/port/token (748.025172ms)
+@ma-browser/daemon:test:   ✔ GET /status returns running: true (747.12684ms)
+@ma-browser/daemon:test:   ✔ daemon.json survives graceful HTTP shutdown (1509.137356ms)
+@ma-browser/daemon:test:   ✔ successor's daemon.json survives old daemon shutdown (restart race) (1506.5536ms)
+@ma-browser/daemon:test:   ✔ stale daemon.json survives kill -9 (1702.233772ms)
+@ma-browser/daemon:test:   ✔ new daemon after kill -9 gets new PID and token (2911.382475ms)
+@ma-browser/daemon:test: ✔ daemon lifecycle (no Chrome needed) (9127.220007ms)
+@ma-browser/daemon:test: (node:3377961) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ RotatingLogFile
-@ma-browser/daemon:test:   ✔ rotates by size while running, keeps the newest `keep` archives, and drops the oldest (2.258824ms)
-@ma-browser/daemon:test:   ✔ continues an existing file and rotates it once it is full (0.436645ms)
-@ma-browser/daemon:test: ✔ RotatingLogFile (3.743381ms)
-@ma-browser/daemon:test: (node:2400604) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ rotates by size while running, keeps the newest `keep` archives, and drops the oldest (2.850687ms)
+@ma-browser/daemon:test:   ✔ continues an existing file and rotates it once it is full (0.540827ms)
+@ma-browser/daemon:test: ✔ RotatingLogFile (4.590492ms)
+@ma-browser/daemon:test: (node:3378035) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/daemon:test: ✔ eval: expressions stay as is; statements run in an async IIFE (36.2635ms)
-@ma-browser/daemon:test: ✔ recovery hints name the Windows tray only on Windows (0.560031ms)
-@ma-browser/daemon:test: (node:2400730) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test: ✔ eval: expressions stay as is; statements run in an async IIFE (17.512836ms)
+@ma-browser/daemon:test: ✔ recovery hints name the Windows tray only on Windows (0.743129ms)
+@ma-browser/daemon:test: (node:3378119) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ acceptMatches
-@ma-browser/daemon:test:   ✔ accepts anything when accept is empty (0.990352ms)
-@ma-browser/daemon:test:   ✔ matches extensions case-insensitively (0.403574ms)
-@ma-browser/daemon:test:   ✔ matches MIME types and wildcards via the extension (0.275296ms)
-@ma-browser/daemon:test:   ✔ does not reject when the MIME type of the file is unknown (0.154324ms)
-@ma-browser/daemon:test: ✔ acceptMatches (3.503869ms)
+@ma-browser/daemon:test:   ✔ accepts anything when accept is empty (1.006581ms)
+@ma-browser/daemon:test:   ✔ matches extensions case-insensitively (0.425173ms)
+@ma-browser/daemon:test:   ✔ matches MIME types and wildcards via the extension (0.261849ms)
+@ma-browser/daemon:test:   ✔ does not reject when the MIME type of the file is unknown (0.162195ms)
+@ma-browser/daemon:test: ✔ acceptMatches (3.302573ms)
 @ma-browser/daemon:test: ▶ resolveUploadPath
-@ma-browser/daemon:test:   ✔ normalizes Windows absolute paths on win32 (0.346707ms)
-@ma-browser/daemon:test:   ✔ resolves relative POSIX paths against cwd (0.281922ms)
-@ma-browser/daemon:test: ✔ resolveUploadPath (0.956001ms)
+@ma-browser/daemon:test:   ✔ normalizes Windows absolute paths on win32 (0.313264ms)
+@ma-browser/daemon:test:   ✔ resolves relative POSIX paths against cwd (0.451302ms)
+@ma-browser/daemon:test: ✔ resolveUploadPath (0.984694ms)
 @ma-browser/daemon:test: ▶ validateUploadFiles
-@ma-browser/daemon:test:   ✔ returns absolute paths for valid files (1.323572ms)
-@ma-browser/daemon:test:   ✔ accepts Windows absolute paths on win32 (0.27138ms)
-@ma-browser/daemon:test:   ✔ rejects missing files, directories and relative paths (1.552631ms)
-@ma-browser/daemon:test:   ✔ rejects multiple files on a single-file input (0.401146ms)
-@ma-browser/daemon:test:   ✔ rejects accept mismatches unless forced (0.305873ms)
-@ma-browser/daemon:test:   ✔ rejects disabled inputs (0.161812ms)
-@ma-browser/daemon:test: ✔ validateUploadFiles (4.664032ms)
-@ma-browser/daemon:test: (node:2400768) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ returns absolute paths for valid files (1.382948ms)
+@ma-browser/daemon:test:   ✔ accepts Windows absolute paths on win32 (0.286562ms)
+@ma-browser/daemon:test:   ✔ rejects missing files, directories and relative paths (1.529612ms)
+@ma-browser/daemon:test:   ✔ rejects multiple files on a single-file input (0.379293ms)
+@ma-browser/daemon:test:   ✔ rejects accept mismatches unless forced (0.261133ms)
+@ma-browser/daemon:test:   ✔ rejects disabled inputs (0.161123ms)
+@ma-browser/daemon:test: ✔ validateUploadFiles (4.630309ms)
+@ma-browser/daemon:test: (node:3378137) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ daemon HTTP refuses web pages
-@ma-browser/daemon:test:   ✔ GET /ping with a web Origin is 403 and carries no token (4.90097ms)
-@ma-browser/daemon:test:   ✔ POST /command with a web Origin is 403 even with a valid token (2.837019ms)
-@ma-browser/daemon:test:   ✔ a rebound Host name is 403 (DNS rebinding) (2.075005ms)
-@ma-browser/daemon:test:   ✔ CLI-style requests (no Origin, loopback Host) still work; /ping never echoes the token (9.915757ms)
-@ma-browser/daemon:test:   ✔ answers no CORS preflight (1.9031ms)
-@ma-browser/daemon:test:   ✔ a 9 MiB body is rejected with 413 (5.982652ms)
-@ma-browser/daemon:test:   ✔ a no-eval session is refused eval with instructions to enable it (8.654062ms)
-@ma-browser/daemon:test:   ✔ snapshot-like page reads are marked untrusted (7.926184ms)
-@ma-browser/daemon:test:   ✔ network bodies reach only the owning session, and only with --with-body (7.345565ms)
-@ma-browser/daemon:test: ✔ daemon HTTP refuses web pages (91.648381ms)
-@ma-browser/daemon:test: (node:2400800) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ GET /ping with a web Origin is 403 and carries no token (4.38277ms)
+@ma-browser/daemon:test:   ✔ POST /command with a web Origin is 403 even with a valid token (1.783291ms)
+@ma-browser/daemon:test:   ✔ a rebound Host name is 403 (DNS rebinding) (1.312275ms)
+@ma-browser/daemon:test:   ✔ CLI-style requests (no Origin, loopback Host) still work; /ping never echoes the token (7.860067ms)
+@ma-browser/daemon:test:   ✔ answers no CORS preflight (1.556701ms)
+@ma-browser/daemon:test:   ✔ a 9 MiB body is rejected with 413 (6.798464ms)
+@ma-browser/daemon:test:   ✔ a no-eval session is refused eval with instructions to enable it (12.105546ms)
+@ma-browser/daemon:test:   ✔ snapshot-like page reads are marked untrusted (8.328694ms)
+@ma-browser/daemon:test:   ✔ network bodies reach only the owning session, and only with --with-body (6.187025ms)
+@ma-browser/daemon:test: ✔ daemon HTTP refuses web pages (84.833645ms)
+@ma-browser/daemon:test: (node:3378172) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: 
 @ma-browser/daemon:test:   ⚠ Chrome CDP not reachable at 127.0.0.1:19222 — all protocol drift tests will be skipped.
 @ma-browser/daemon:test:     To run these tests, start Chrome with: --remote-debugging-port=19222
 @ma-browser/daemon:test: 
 @ma-browser/daemon:test: ▶ Protocol drift tests (requires Chrome + daemon)
-@ma-browser/daemon:test:   ﹣ GET /status has correct shape (1.723073ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ eval response has success, data.result, data.tab (string), data.seq (number) (0.235444ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ open response has data.tab, data.seq, data.url (0.178125ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ tab_list response has data.tabs (array) with correct tab entries (0.899077ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ snapshot response has data.snapshotData.snapshot (string) (0.393871ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ network requests response has data.networkRequests (array), data.cursor (number) (0.299441ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ console get response has data.consoleMessages (array), data.cursor (number) (0.6479ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ errors get response has data.jsErrors (array), data.cursor (number) (0.287641ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ data.tab is always a string (not number) across multiple commands (0.445583ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ data.seq is always a number when present (1.036459ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ data.cursor is always a number when present (0.384551ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ error response has success: false and error (string) (0.135317ms) # Chrome CDP not available
-@ma-browser/daemon:test:   ﹣ tabs[].tab in tab_list is always a string (0.118547ms) # Chrome CDP not available
-@ma-browser/daemon:test: ✔ Protocol drift tests (requires Chrome + daemon) (58.60232ms)
-@ma-browser/daemon:test: (node:2400875) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ﹣ GET /status has correct shape (1.548181ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ eval response has success, data.result, data.tab (string), data.seq (number) (0.234735ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ open response has data.tab, data.seq, data.url (0.192652ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ tab_list response has data.tabs (array) with correct tab entries (0.513901ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ snapshot response has data.snapshotData.snapshot (string) (0.646903ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ network requests response has data.networkRequests (array), data.cursor (number) (0.193079ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ console get response has data.consoleMessages (array), data.cursor (number) (0.617652ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ errors get response has data.jsErrors (array), data.cursor (number) (0.259921ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ data.tab is always a string (not number) across multiple commands (0.469541ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ data.seq is always a number when present (0.909235ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ data.cursor is always a number when present (0.272137ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ error response has success: false and error (string) (0.097418ms) # Chrome CDP not available
+@ma-browser/daemon:test:   ﹣ tabs[].tab in tab_list is always a string (0.107021ms) # Chrome CDP not available
+@ma-browser/daemon:test: ✔ Protocol drift tests (requires Chrome + daemon) (51.129753ms)
+@ma-browser/daemon:test: (node:3378173) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ RingBuffer
 @ma-browser/daemon:test:   ▶ constructor
-@ma-browser/daemon:test:     ✔ accepts capacity 1 (0.937737ms)
-@ma-browser/daemon:test:     ✔ accepts capacity 3 (0.171071ms)
-@ma-browser/daemon:test:     ✔ accepts capacity 100 (0.149463ms)
-@ma-browser/daemon:test:     ✔ throws on capacity < 1 (0.492521ms)
-@ma-browser/daemon:test:   ✔ constructor (2.920034ms)
+@ma-browser/daemon:test:     ✔ accepts capacity 1 (0.926914ms)
+@ma-browser/daemon:test:     ✔ accepts capacity 3 (0.199308ms)
+@ma-browser/daemon:test:     ✔ accepts capacity 100 (0.143143ms)
+@ma-browser/daemon:test:     ✔ throws on capacity < 1 (2.275337ms)
+@ma-browser/daemon:test:   ✔ constructor (4.891288ms)
 @ma-browser/daemon:test:   ▶ push + toArray
-@ma-browser/daemon:test:     ✔ returns items in insertion order (0.834538ms)
-@ma-browser/daemon:test:   ✔ push + toArray (1.134455ms)
+@ma-browser/daemon:test:     ✔ returns items in insertion order (0.928724ms)
+@ma-browser/daemon:test:   ✔ push + toArray (1.248776ms)
 @ma-browser/daemon:test:   ▶ eviction
-@ma-browser/daemon:test:     ✔ evicts oldest when pushed beyond capacity (FIFO) (0.315424ms)
-@ma-browser/daemon:test:     ✔ evicts multiple oldest entries (0.419615ms)
-@ma-browser/daemon:test:   ✔ eviction (1.019198ms)
+@ma-browser/daemon:test:     ✔ evicts oldest when pushed beyond capacity (FIFO) (0.328472ms)
+@ma-browser/daemon:test:     ✔ evicts multiple oldest entries (0.201768ms)
+@ma-browser/daemon:test:   ✔ eviction (0.872413ms)
 @ma-browser/daemon:test:   ▶ size
-@ma-browser/daemon:test:     ✔ tracks correctly while filling (0.198089ms)
-@ma-browser/daemon:test:     ✔ does not exceed capacity after overflow (0.376155ms)
-@ma-browser/daemon:test:   ✔ size (0.938753ms)
+@ma-browser/daemon:test:     ✔ tracks correctly while filling (0.40114ms)
+@ma-browser/daemon:test:     ✔ does not exceed capacity after overflow (0.369356ms)
+@ma-browser/daemon:test:   ✔ size (1.034269ms)
 @ma-browser/daemon:test:   ▶ clear
-@ma-browser/daemon:test:     ✔ resets to empty (0.284428ms)
-@ma-browser/daemon:test:     ✔ allows pushes after clear (0.157971ms)
-@ma-browser/daemon:test:   ✔ clear (0.605784ms)
+@ma-browser/daemon:test:     ✔ resets to empty (0.272956ms)
+@ma-browser/daemon:test:     ✔ allows pushes after clear (0.633869ms)
+@ma-browser/daemon:test:   ✔ clear (1.247018ms)
 @ma-browser/daemon:test:   ▶ capacity 1
-@ma-browser/daemon:test:     ✔ always keeps only the latest item (0.182436ms)
-@ma-browser/daemon:test:   ✔ capacity 1 (0.481815ms)
+@ma-browser/daemon:test:     ✔ always keeps only the latest item (0.177219ms)
+@ma-browser/daemon:test:   ✔ capacity 1 (0.272953ms)
 @ma-browser/daemon:test:   ▶ toArray
-@ma-browser/daemon:test:     ✔ returns a copy, not a reference to internal storage (0.530806ms)
-@ma-browser/daemon:test:     ✔ returns empty array for empty buffer (0.098295ms)
-@ma-browser/daemon:test:   ✔ toArray (0.76031ms)
-@ma-browser/daemon:test: ✔ RingBuffer (8.878702ms)
-@ma-browser/daemon:test: (node:2400901) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:     ✔ returns a copy, not a reference to internal storage (0.201131ms)
+@ma-browser/daemon:test:     ✔ returns empty array for empty buffer (0.083977ms)
+@ma-browser/daemon:test:   ✔ toArray (0.390921ms)
+@ma-browser/daemon:test: ✔ RingBuffer (11.190799ms)
+@ma-browser/daemon:test: (node:3378228) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ ScratchpadManager
-@ma-browser/daemon:test:   ✔ returns null for unknown tab (1.076874ms)
-@ma-browser/daemon:test:   ✔ records write actions and retrieves them (0.304853ms)
-@ma-browser/daemon:test:   ✔ does not record read-only actions (snapshot, tab_list, etc.) (0.132951ms)
-@ma-browser/daemon:test:   ✔ tabs are isolated from each other (0.144019ms)
-@ma-browser/daemon:test:   ✔ isWriteAction correctly classifies actions (0.133678ms)
-@ma-browser/daemon:test:   ✔ respects capacity: keeps only the last 10 entries (0.179037ms)
-@ma-browser/daemon:test:   ✔ gc removes entries whose last write is older than TTL (0.217991ms)
-@ma-browser/daemon:test: ✔ ScratchpadManager (3.686237ms)
-@ma-browser/daemon:test: (node:2400931) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ returns null for unknown tab (2.845991ms)
+@ma-browser/daemon:test:   ✔ records write actions and retrieves them (0.415235ms)
+@ma-browser/daemon:test:   ✔ does not record read-only actions (snapshot, tab_list, etc.) (0.162234ms)
+@ma-browser/daemon:test:   ✔ tabs are isolated from each other (0.179008ms)
+@ma-browser/daemon:test:   ✔ isWriteAction correctly classifies actions (0.164177ms)
+@ma-browser/daemon:test:   ✔ respects capacity: keeps only the last 10 entries (0.178261ms)
+@ma-browser/daemon:test:   ✔ gc removes entries whose last write is older than TTL (0.271993ms)
+@ma-browser/daemon:test: ✔ ScratchpadManager (6.163547ms)
+@ma-browser/daemon:test: (node:3378234) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/daemon:test: ✔ idle sessions expire and release the tab leases they hold (5.453362ms)
-@ma-browser/daemon:test: ✔ exclusive leases lapse once the holder is idle past the TTL or unknown (restarted MCP) (0.560122ms)
-@ma-browser/daemon:test: (node:2400967) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test: ✔ idle sessions expire and release the tab leases they hold (2.708737ms)
+@ma-browser/daemon:test: ✔ exclusive leases lapse once the holder is idle past the TTL or unknown (restarted MCP) (2.343477ms)
+@ma-browser/daemon:test: (node:3378308) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ site auto-heal
-@ma-browser/daemon:test:   ✔ ignores hand-written adapters and community adapters (1.958162ms)
-@ma-browser/daemon:test:   ✔ heals with the fetcher of the run that started it (the browser session) (0.54833ms)
-@ma-browser/daemon:test:   ✔ shares one heal across concurrent failures and cools down between attempts (2.201819ms)
-@ma-browser/daemon:test:   ✔ heals a generated package after a domain move and keeps a working package when healing fails (92.652388ms)
-@ma-browser/daemon:test: ✔ site auto-heal (98.857352ms)
-@ma-browser/daemon:test: (node:2400995) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ ignores hand-written adapters and community adapters (1.791267ms)
+@ma-browser/daemon:test:   ✔ heals with the fetcher of the run that started it (the browser session) (0.538818ms)
+@ma-browser/daemon:test:   ✔ shares one heal across concurrent failures and cools down between attempts (2.027449ms)
+@ma-browser/daemon:test:   ✔ heals a generated package after a domain move and keeps a working package when healing fails (92.094114ms)
+@ma-browser/daemon:test: ✔ site auto-heal (97.764189ms)
+@ma-browser/daemon:test: (node:3378314) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/daemon:test: ✔ site_list/site_info/site_run report install status and pick up external installs (118.186419ms)
-@ma-browser/daemon:test: (node:2401050) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test: ✔ site_list/site_info/site_run report install status and pick up external installs (101.976702ms)
+@ma-browser/daemon:test: (node:3378353) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ StateStore
-@ma-browser/daemon:test:   ✔ returns null for missing file (0.615414ms)
-@ma-browser/daemon:test:   ✔ writes and reads back a value (0.409157ms)
-@ma-browser/daemon:test:   ✔ overwrites an existing file atomically (0.313576ms)
-@ma-browser/daemon:test:   ✔ returns null for corrupt JSON (0.159256ms)
-@ma-browser/daemon:test:   ✔ creates the directory if it does not exist (0.207224ms)
-@ma-browser/daemon:test: ✔ StateStore (3.305051ms)
-@ma-browser/daemon:test: (node:2401066) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ returns null for missing file (0.585664ms)
+@ma-browser/daemon:test:   ✔ writes and reads back a value (0.313793ms)
+@ma-browser/daemon:test:   ✔ overwrites an existing file atomically (0.187845ms)
+@ma-browser/daemon:test:   ✔ returns null for corrupt JSON (0.148375ms)
+@ma-browser/daemon:test:   ✔ creates the directory if it does not exist (0.196359ms)
+@ma-browser/daemon:test: ✔ StateStore (3.545174ms)
+@ma-browser/daemon:test: (node:3378366) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
 @ma-browser/daemon:test: ▶ TabStateManager
-@ma-browser/daemon:test:   ✔ evicts network index entries with the ring while preserving reused request IDs (5.834292ms)
+@ma-browser/daemon:test:   ✔ evicts network index entries with the ring while preserving reused request IDs (8.34253ms)
 @ma-browser/daemon:test:   ▶ addTab short ID generation
-@ma-browser/daemon:test:     ✔ generates 4-char short ID from last 4 chars of targetId (0.21703ms)
-@ma-browser/daemon:test:     ✔ lowercases the short ID (0.121187ms)
-@ma-browser/daemon:test:     ✔ extends to 5+ chars on collision (0.690424ms)
-@ma-browser/daemon:test:   ✔ addTab short ID generation (1.282089ms)
+@ma-browser/daemon:test:     ✔ generates 4-char short ID from last 4 chars of targetId (0.324068ms)
+@ma-browser/daemon:test:     ✔ lowercases the short ID (0.22304ms)
+@ma-browser/daemon:test:     ✔ extends to 5+ chars on collision (0.291461ms)
+@ma-browser/daemon:test:   ✔ addTab short ID generation (1.247221ms)
 @ma-browser/daemon:test:   ▶ removeTab
-@ma-browser/daemon:test:     ✔ releases short ID for reuse (0.150999ms)
-@ma-browser/daemon:test:   ✔ removeTab (0.235979ms)
+@ma-browser/daemon:test:     ✔ releases short ID for reuse (0.263337ms)
+@ma-browser/daemon:test:   ✔ removeTab (0.418355ms)
 @ma-browser/daemon:test:   ▶ resolveShortId
-@ma-browser/daemon:test:     ✔ maps short ID back to full targetId (0.119081ms)
-@ma-browser/daemon:test:     ✔ returns undefined for unknown short ID (0.094815ms)
-@ma-browser/daemon:test:   ✔ resolveShortId (0.374714ms)
+@ma-browser/daemon:test:     ✔ maps short ID back to full targetId (0.219375ms)
+@ma-browser/daemon:test:     ✔ returns undefined for unknown short ID (0.15251ms)
+@ma-browser/daemon:test:   ✔ resolveShortId (0.636601ms)
 @ma-browser/daemon:test:   ▶ nextSeq
-@ma-browser/daemon:test:     ✔ is monotonically increasing (0.107568ms)
-@ma-browser/daemon:test:   ✔ nextSeq (0.19973ms)
+@ma-browser/daemon:test:     ✔ is monotonically increasing (0.16211ms)
+@ma-browser/daemon:test:   ✔ nextSeq (0.338855ms)
 @ma-browser/daemon:test:   ▶ addTab idempotency
-@ma-browser/daemon:test:     ✔ returns existing tab when called with same targetId twice (0.11735ms)
-@ma-browser/daemon:test:   ✔ addTab idempotency (0.171642ms)
+@ma-browser/daemon:test:     ✔ returns existing tab when called with same targetId twice (0.17269ms)
+@ma-browser/daemon:test:   ✔ addTab idempotency (0.271128ms)
 @ma-browser/daemon:test:   ▶ rebindTab (hot-swap continuity)
-@ma-browser/daemon:test:     ✔ preserves shortId, bbTabId, lease, and buffers while updating targetId and clearing refs (0.438635ms)
-@ma-browser/daemon:test:   ✔ rebindTab (hot-swap continuity) (0.505225ms)
-@ma-browser/daemon:test: ✔ TabStateManager (9.803871ms)
+@ma-browser/daemon:test:     ✔ preserves shortId, bbTabId, lease, and buffers while updating targetId and clearing refs (0.828941ms)
+@ma-browser/daemon:test:   ✔ rebindTab (hot-swap continuity) (0.949596ms)
+@ma-browser/daemon:test: ✔ TabStateManager (13.759894ms)
 @ma-browser/daemon:test: ▶ TabState
 @ma-browser/daemon:test:   ▶ recordAction
-@ma-browser/daemon:test:     ✔ increments seq and sets lastActionSeq (0.138205ms)
-@ma-browser/daemon:test:   ✔ recordAction (0.239ms)
+@ma-browser/daemon:test:     ✔ increments seq and sets lastActionSeq (0.163117ms)
+@ma-browser/daemon:test:   ✔ recordAction (0.274156ms)
 @ma-browser/daemon:test:   ▶ network events
-@ma-browser/daemon:test:     ✔ addNetworkRequest stores entry with seq (0.148415ms)
-@ma-browser/daemon:test:     ✔ updateNetworkResponse updates existing entry (0.105601ms)
-@ma-browser/daemon:test:     ✔ updateNetworkResponse ignores unknown requestId (0.07197ms)
-@ma-browser/daemon:test:     ✔ updateNetworkFailure marks failure (0.086042ms)
-@ma-browser/daemon:test:     ✔ updateNetworkFailure ignores unknown requestId (0.047961ms)
-@ma-browser/daemon:test:   ✔ network events (0.606713ms)
+@ma-browser/daemon:test:     ✔ addNetworkRequest stores entry with seq (0.294949ms)
+@ma-browser/daemon:test:     ✔ updateNetworkResponse updates existing entry (0.179068ms)
+@ma-browser/daemon:test:     ✔ updateNetworkResponse ignores unknown requestId (0.108326ms)
+@ma-browser/daemon:test:     ✔ updateNetworkFailure marks failure (0.159513ms)
+@ma-browser/daemon:test:     ✔ updateNetworkFailure ignores unknown requestId (0.105379ms)
+@ma-browser/daemon:test:   ✔ network events (1.120853ms)
 @ma-browser/daemon:test:   ▶ console events
-@ma-browser/daemon:test:     ✔ addConsoleMessage stores entry with seq (0.174881ms)
-@ma-browser/daemon:test:   ✔ console events (0.244765ms)
+@ma-browser/daemon:test:     ✔ addConsoleMessage stores entry with seq (0.269213ms)
+@ma-browser/daemon:test:   ✔ console events (0.378385ms)
 @ma-browser/daemon:test:   ▶ JS error events
-@ma-browser/daemon:test:     ✔ addJSError stores entry with seq (0.142535ms)
-@ma-browser/daemon:test:   ✔ JS error events (0.185269ms)
+@ma-browser/daemon:test:     ✔ addJSError stores entry with seq (0.288313ms)
+@ma-browser/daemon:test:   ✔ JS error events (0.380589ms)
 @ma-browser/daemon:test:   ▶ getNetworkRequests
-@ma-browser/daemon:test:     ✔ without filter returns all (0.152527ms)
-@ma-browser/daemon:test:     ✔ since: number filters by seq (0.094125ms)
-@ma-browser/daemon:test:     ✔ since: 'last_action' uses lastActionSeq (0.064129ms)
-@ma-browser/daemon:test:     ✔ filter filters by URL substring (0.077541ms)
-@ma-browser/daemon:test:     ✔ method filters by HTTP method (0.085029ms)
-@ma-browser/daemon:test:     ✔ status '4xx' filters 400-499 (0.159753ms)
-@ma-browser/daemon:test:     ✔ status '200' filters exact code (0.094561ms)
-@ma-browser/daemon:test:     ✔ limit returns last N items (0.109427ms)
-@ma-browser/daemon:test:     ✔ returns cursor as max seq in results (0.090743ms)
-@ma-browser/daemon:test:     ✔ returns cursor 0 for empty results (0.104229ms)
-@ma-browser/daemon:test:   ✔ getNetworkRequests (1.276684ms)
+@ma-browser/daemon:test:     ✔ without filter returns all (0.324617ms)
+@ma-browser/daemon:test:     ✔ since: number filters by seq (0.192435ms)
+@ma-browser/daemon:test:     ✔ since: 'last_action' uses lastActionSeq (0.140129ms)
+@ma-browser/daemon:test:     ✔ filter filters by URL substring (0.153118ms)
+@ma-browser/daemon:test:     ✔ method filters by HTTP method (0.213562ms)
+@ma-browser/daemon:test:     ✔ status '4xx' filters 400-499 (0.197575ms)
+@ma-browser/daemon:test:     ✔ status '200' filters exact code (0.16917ms)
+@ma-browser/daemon:test:     ✔ limit returns last N items (0.44113ms)
+@ma-browser/daemon:test:     ✔ returns cursor as max seq in results (0.211252ms)
+@ma-browser/daemon:test:     ✔ returns cursor 0 for empty results (0.216671ms)
+@ma-browser/daemon:test:   ✔ getNetworkRequests (2.721289ms)
 @ma-browser/daemon:test:   ▶ clearNetwork
-@ma-browser/daemon:test:     ✔ empties the network buffer (0.074353ms)
-@ma-browser/daemon:test:   ✔ clearNetwork (0.11816ms)
+@ma-browser/daemon:test:     ✔ empties the network buffer (0.14107ms)
+@ma-browser/daemon:test:   ✔ clearNetwork (0.266277ms)
 @ma-browser/daemon:test:   ▶ RingBuffer eviction in network requests
-@ma-browser/daemon:test:     ✔ evicts oldest when > 500 requests added (0.713754ms)
-@ma-browser/daemon:test:   ✔ RingBuffer eviction in network requests (0.786163ms)
+@ma-browser/daemon:test:     ✔ evicts oldest when > 500 requests added (1.161963ms)
+@ma-browser/daemon:test:   ✔ RingBuffer eviction in network requests (1.256442ms)
 @ma-browser/daemon:test:   ▶ getConsoleMessages
-@ma-browser/daemon:test:     ✔ since filters by seq (0.187501ms)
-@ma-browser/daemon:test:     ✔ since 'last_action' uses lastActionSeq (0.156395ms)
-@ma-browser/daemon:test:     ✔ filter filters by text substring (0.186271ms)
-@ma-browser/daemon:test:     ✔ filter is case-sensitive (0.127379ms)
-@ma-browser/daemon:test:     ✔ limit returns last N items (0.144981ms)
-@ma-browser/daemon:test:   ✔ getConsoleMessages (1.054253ms)
+@ma-browser/daemon:test:     ✔ since filters by seq (0.255223ms)
+@ma-browser/daemon:test:     ✔ since 'last_action' uses lastActionSeq (0.183819ms)
+@ma-browser/daemon:test:     ✔ filter filters by text substring (0.177636ms)
+@ma-browser/daemon:test:     ✔ filter is case-sensitive (0.137127ms)
+@ma-browser/daemon:test:     ✔ limit returns last N items (0.139195ms)
+@ma-browser/daemon:test:   ✔ getConsoleMessages (1.149844ms)
 @ma-browser/daemon:test:   ▶ getJSErrors
-@ma-browser/daemon:test:     ✔ since filters by seq (0.256137ms)
-@ma-browser/daemon:test:     ✔ since 'last_action' uses lastActionSeq (0.122751ms)
-@ma-browser/daemon:test:     ✔ filter matches by message substring (0.146293ms)
-@ma-browser/daemon:test:     ✔ filter matches by url substring (0.132981ms)
-@ma-browser/daemon:test:     ✔ limit returns last N items (0.178889ms)
-@ma-browser/daemon:test:   ✔ getJSErrors (1.064061ms)
-@ma-browser/daemon:test: ✔ TabState (5.996237ms)
+@ma-browser/daemon:test:     ✔ since filters by seq (0.187773ms)
+@ma-browser/daemon:test:     ✔ since 'last_action' uses lastActionSeq (0.107281ms)
+@ma-browser/daemon:test:     ✔ filter matches by message substring (0.177956ms)
+@ma-browser/daemon:test:     ✔ filter matches by url substring (0.158769ms)
+@ma-browser/daemon:test:     ✔ limit returns last N items (0.161118ms)
+@ma-browser/daemon:test:   ✔ getJSErrors (1.005788ms)
+@ma-browser/daemon:test: ✔ TabState (9.132694ms)
 @ma-browser/daemon:test: ▶ parkTab (browser detached)
-@ma-browser/daemon:test:   ✔ keeps lease, refs and events for a re-attach, and frees the short ID meanwhile (1.011198ms)
-@ma-browser/daemon:test:   ✔ removeTab forgets a tab for good (0.162377ms)
-@ma-browser/daemon:test: ✔ parkTab (browser detached) (1.34806ms)
-@ma-browser/daemon:test: (node:2401095) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+@ma-browser/daemon:test:   ✔ keeps lease, refs and events for a re-attach, and frees the short ID meanwhile (0.922937ms)
+@ma-browser/daemon:test:   ✔ removeTab forgets a tab for good (0.137058ms)
+@ma-browser/daemon:test: ✔ parkTab (browser detached) (1.187522ms)
+@ma-browser/daemon:test: (node:3378389) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
 @ma-browser/daemon:test: (Use `node --trace-deprecation ...` to show where the warning was created)
-@ma-browser/daemon:test: ✔ tray polling is observational and shutdown persists an admitted command (3477.836197ms)
-@ma-browser/daemon:test: ℹ tests 238
+@ma-browser/daemon:test: ✔ tray polling is observational and shutdown persists an admitted command (3439.227977ms)
+@ma-browser/daemon:test: ✔ tray-status reports a half-dead socket and /api/reconnect recovers it on a fresh socket (3318.455252ms)
+@ma-browser/daemon:test: ℹ tests 240
 @ma-browser/daemon:test: ℹ suites 63
-@ma-browser/daemon:test: ℹ pass 225
+@ma-browser/daemon:test: ℹ pass 227
 @ma-browser/daemon:test: ℹ fail 0
 @ma-browser/daemon:test: ℹ cancelled 0
 @ma-browser/daemon:test: ℹ skipped 13
 @ma-browser/daemon:test: ℹ todo 0
-@ma-browser/daemon:test: ℹ duration_ms 32803.456557
+@ma-browser/daemon:test: ℹ duration_ms 32778.01018
 
  Tasks:    8 successful, 8 total
 Cached:    4 cached, 8 total
-  Time:    33.464s 
+  Time:    33.26s 
 
