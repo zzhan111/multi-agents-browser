@@ -11,7 +11,7 @@
 import { hintedError } from "@ma-browser/shared";
 import path from "node:path";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { sendCommand, handleJqResponse } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
 export interface UploadOptions {
@@ -46,6 +46,8 @@ export async function uploadCommand(
   };
 
   const response: Response = await sendCommand(request);
+  // --jq: print the filtered data and exit, as `site` does.
+  if (response.success) handleJqResponse(response);
 
   if (options.json) {
     console.log(JSON.stringify(response, null, 2));

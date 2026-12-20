@@ -27,6 +27,13 @@ Fixed in the skill because the real output differed:
 - The "接管已有 Chrome" section told agents to have the user start Chrome with `--remote-debugging-port`; replaced by the tier table, isolated instances and the rules (never kill the user's browser, never write CDP scripts).
 - MCP config pointed at `node /path/to/dist/mcp.js`; now `ma-browser-mcp` and `ma-browser-mcp --remote win`, and installs say not to use `npm install -g`.
 
+Fixed after review R4b:
+
+- `snapshot -s` is a keyword filter (tag, role, name, xpath, attribute values; case-insensitive), not a CSS scope. SKILL.md, `--help` and the MCP schema now say so; the example is `snapshot -i -s 登录`.
+- `upload … --jq '.uploadedFiles'` now prints the filtered data (e2e.mjs asserts it).
+- `skill-links.sh` is executable in git (100755).
+- Request interception and mock are not claimed: `network route/unroute` are not implemented.
+
 ## Waiting on thread three
 
 The `--remote win`, `remote add/list`, `download` and `browser_download` lines use the names on `origin/fix/batch3-remote`. They are run against WIN after that branch is in main and this branch is rebased.

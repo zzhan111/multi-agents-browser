@@ -82,7 +82,7 @@ ma-browser fetch https://api.example.com/export.csv --output data.csv
 
 ---
 
-## network 命令 — 网络监控与拦截
+## network 命令 — 网络监控
 
 <!-- 证据来源：packages/cli/src/commands/network.ts -->
 

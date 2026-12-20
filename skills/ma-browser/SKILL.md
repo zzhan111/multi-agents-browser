@@ -1,6 +1,6 @@
 ---
 name: ma-browser
-description: 强大的信息获取与浏览器自动化工具。通过 ma 自己的登录浏览器（橙档）或一次性隔离浏览器（灰档），获取公域和私域信息；--remote win 操作 Windows 机器上的浏览器。可访问任意网页、内部系统、登录后页面，执行表单填写、信息提取、页面操作。支持 Windows 托盘有头/无头浏览器模式查询与切换、site 系统、带登录态的 fetch、网络请求拦截与操作录制。
+description: 强大的信息获取与浏览器自动化工具。通过 ma 自己的登录浏览器（橙档）或一次性隔离浏览器（灰档），获取公域和私域信息；--remote win 操作 Windows 机器上的浏览器。可访问任意网页、内部系统、登录后页面，执行表单填写、信息提取、页面操作。支持 Windows 托盘有头/无头浏览器模式查询与切换、site 系统、带登录态的 fetch、网络请求查看与操作录制。
 allowed-tools: Bash(ma-browser:*)
 ---
 
@@ -161,7 +161,7 @@ ma-browser snapshot             # 完整页面结构
 ma-browser snapshot -i          # 只显示可交互元素（推荐）
 ma-browser snapshot -c          # 精简：去掉空结构节点，ref 写成 @12，名字截短
 ma-browser snapshot -d 3        # 限制树深度为 3 层
-ma-browser snapshot -s ".main"  # 限定 CSS 选择器范围
+ma-browser snapshot -i -s 登录  # 按关键词过滤：只留标签、角色、名字、xpath 或属性值含“登录”的元素（不是 CSS 选择器）
 ma-browser snapshot --json      # JSON 格式输出
 # 选项可组合：ma-browser snapshot -i -c -d 5
 ```
@@ -476,5 +476,5 @@ done
 |------|------|
 | [references/site-system.md](references/site-system.md) | Site 系统完整指南：常用平台列表、命令用法、自动 tab 管理 |
 | [references/adapter-development.md](references/adapter-development.md) | Adapter 开发指南：API 逆向、三层复杂度、元数据格式 |
-| [references/fetch-and-network.md](references/fetch-and-network.md) | Fetch 与 Network 高级功能：带登录态请求、请求拦截与 mock |
+| [references/fetch-and-network.md](references/fetch-and-network.md) | Fetch 与 Network 高级功能：带登录态请求、查看网络请求（请求拦截和 mock 尚未实现） |
 | [references/snapshot-refs.md](references/snapshot-refs.md) | Ref 生命周期、最佳实践、常见问题 |

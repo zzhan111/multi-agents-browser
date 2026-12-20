@@ -525,7 +525,7 @@ Page JavaScript (browser_eval, site_run, trace start) is disabled by default (sc
 
 Key capabilities:
 - browser_mode: Inspect or switch the managed browser between headed (visible window for login/verification) and headless (hidden background mode) without losing tabs or tab IDs
-- browser_snapshot: Read the page's interactive elements (refs written @12; use them to interact). Defaults to interactive + compact, capped at 30000 chars; pass interactive: false for the full tree, selector to narrow, maxChars to change the cap
+- browser_snapshot: Read the page's interactive elements (refs written @12; use them to interact). Defaults to interactive + compact, capped at 30000 chars; pass interactive: false for the full tree, selector (a keyword matched against tag, role, name, xpath and attributes; not CSS) to narrow, maxChars to change the cap
 - browser_click/fill/type: Interact with elements by ref from snapshot, or by CSS selector
 - browser_eval: Run JavaScript in page context (needs BB_SESSION_SCOPE=full; disabled by default)
 - browser_network: Capture network requests/responses (API reverse engineering). Supports incremental queries with since: "last_action"

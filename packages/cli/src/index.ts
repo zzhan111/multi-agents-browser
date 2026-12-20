@@ -126,7 +126,7 @@ ma-browser - AI Agent 浏览器自动化工具
   --highlight          在页面上画出 ref 编号框，供人对照反馈（snapshot 命令）
   -c, --compact        精简输出：去掉空结构节点，ref 写成 @12（snapshot 命令）
   -d, --depth <n>      限制树深度（snapshot 命令）
-  -s, --selector <sel> 限定 CSS 选择器范围（snapshot 命令）
+  -s, --selector <词>   按关键词过滤：只留标签、角色、名字、xpath 或属性值含这个词的元素，不是 CSS 选择器（snapshot 命令）
   --tab <tabId>        指定操作的标签页 ID
   --remote <name>      命令发给登记过的远程 daemon（也可设 MA_BROWSER_REMOTE）
   --browser <id>       未指定 --tab 时把命令/新标签页路由到该浏览器（cdp list 的 ID）

@@ -95,7 +95,7 @@ else say "  nothing to do"; fi
 # environment.d is read at login: also drop it from the running user manager.
 if "${systemctl_cmd[@]}" --user show-environment 2>/dev/null | grep -q '^MA_BROWSER_NO_LAUNCH='; then
   run "${systemctl_cmd[@]}" --user unset-environment MA_BROWSER_NO_LAUNCH
-  did "unset in the systemd user manager:" "MA_BROWSER_NO_LAUNCH"
+  did "unset in the systemd user manager" "MA_BROWSER_NO_LAUNCH"
 fi
 
 say "== magpie library"
@@ -110,7 +110,7 @@ else
   field() { python3 -c 'import json,sys; e=json.load(sys.stdin); k=sys.argv[1]
 v=e.get(k)
 if k=="agents": print(",".join(v or []) or "none")
-elif k=="args": print("\n".join(v or []))
+elif k=="args": [print(a) for a in (v or [])]  # nothing for no args, not one empty line
 elif k=="noLaunch": print(1 if "MA_BROWSER_NO_LAUNCH" in (e.get("env") or {}) else 0)
 else: print(v or "")' "$1" <<<"$entry"; }
   agents=$(field agents)
@@ -131,7 +131,7 @@ else: print(v or "")' "$1" <<<"$entry"; }
   else
     backup_lib
     run "${magpie_cmd[@]}" library mcp add ma-browser-win "$command" "${args[@]}" "agents=$agents" --local -- --remote win >/dev/null
-    did "add" "ma-browser-win ($command ${args[*]} --remote win; agents: $agents)"
+    did "add" "ma-browser-win ($command${args[*]:+ ${args[*]}} --remote win; agents: $agents)"
   fi
 fi
 

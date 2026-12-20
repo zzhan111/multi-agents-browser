@@ -1,6 +1,6 @@
 /**
  * snapshot 命令 - 获取当前页面快照
- * 用法：ma-browser snapshot [-i|--interactive] [-c|--compact] [-d|--depth N] [-s|--selector SEL] [--highlight]
+ * 用法：ma-browser snapshot [-i|--interactive] [-c|--compact] [-d|--depth N] [-s|--selector 关键词] [--highlight]
  */
 
 import { generateId, wrapUntrusted, type Request, type Response } from "@ma-browser/shared";

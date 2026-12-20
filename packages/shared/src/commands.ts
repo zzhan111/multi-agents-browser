@@ -94,7 +94,7 @@ export const COMMANDS: CommandDef[] = [
       compact: z.boolean().optional().describe("Shorter output: drop nameless structural nodes and cut long names (MCP default: true)"),
       maxDepth: z.number().optional().describe("Limit tree depth"),
       maxChars: z.number().optional().describe("Cut the text at this many characters, at a line boundary (MCP default: 30000; 0 = no limit)"),
-      selector: z.string().optional().describe("CSS selector to filter the snapshot scope"),
+      selector: z.string().optional().describe("Keyword filter, not a CSS selector: keep only elements whose tag, role, name, xpath or an attribute value contains this text (case-insensitive), e.g. \"button\" or \"登录\""),
       highlight: z.boolean().optional().describe("Draw visible numbered ref boxes on the page for a human to point at"),
     }),
   },

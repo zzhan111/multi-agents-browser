@@ -291,6 +291,9 @@ try {
     assert.deepEqual(up.data.uploadedFiles, [{ name: "note.txt", size: 12, type: "text/plain" }]);
     assert.deepEqual(up.data.uploadEvents, { input: true, change: true });
     assert.equal((await cli("agent-a", ["eval", "JSON.stringify(window.ev)", "--tab", tab])).data.result, '{"input":1,"change":1}', "events fire exactly once");
+    // --jq applies to upload too (the skill's example): stdout is just the filtered data.
+    const jq = await cli("agent-a", ["upload", "#lbl", txt, "--tab", tab, "--jq", ".uploadedFiles"]);
+    assert.deepEqual(jq, [{ name: "note.txt", size: 12, type: "text/plain" }], JSON.stringify(jq));
     const many = await cli("agent-a", ["upload", "#lbl", txt, png, "--tab", tab]);
     assert.deepEqual(many.data.uploadedFiles.map((f) => f.name), ["note.txt", "pic.png"]);
     const custom = await cli("agent-a", ["upload", "#custom", png, "--tab", tab]);
