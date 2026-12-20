@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import { Agent, request as httpRequest } from "node:http";
 import { homedir, release } from "node:os";
 import { join } from "node:path";
-import { type RemoteConfig, refreshRemoteToken, remoteSocket, remoteToken, selectedRemote } from "./remote.js";
+import { type RemoteConfig, RemoteError, refreshRemoteToken, remoteSocket, remoteTimeout, remoteToken, safeToResend, selectedRemote } from "./remote.js";
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -216,13 +216,28 @@ export async function httpJson<T>(
   timeout = 5000,
   opts: { resolveStatuses?: readonly number[]; headers?: Record<string, string> } = {},
 ): Promise<T> {
-  try {
-    return await httpJsonOnce<T>(method, urlPath, info, body, timeout, opts);
-  } catch (error) {
-    // A remote daemon rotates its token on every restart: fetch it again once.
-    if (!info.remote || !(error instanceof DaemonHttpError) || error.status !== 401) throw error;
-    info.token = await refreshRemoteToken(info.remote);
-    return httpJsonOnce<T>(method, urlPath, info, body, timeout, opts);
+  const remote = info.remote;
+  if (!remote) return httpJsonOnce<T>(method, urlPath, info, body, timeout, opts);
+  let refreshed = false;
+  let resent = false;
+  for (;;) {
+    try {
+      return await httpJsonOnce<T>(method, urlPath, info, body, timeout, opts);
+    } catch (error) {
+      // A remote daemon rotates its token on every restart: fetch it again once.
+      if (error instanceof DaemonHttpError && error.status === 401 && !refreshed) {
+        refreshed = true;
+        info.token = await refreshRemoteToken(remote);
+        continue;
+      }
+      // The shared SSH connection was stale: a read-only request goes again on a fresh one.
+      if (error instanceof RemoteError && error.code === "remote_connection_lost" && !resent && safeToResend(method, body)) {
+        resent = true;
+        continue;
+      }
+      if (error instanceof DaemonTimeoutError) throw remoteTimeout(remote, timeout);
+      throw error;
+    }
   }
 }
 

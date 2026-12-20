@@ -284,6 +284,65 @@ try {
       assert.deepEqual(readdirSync(join(client, "remotes")).filter((f) => f.endsWith(".ctl")), [], "no control socket left");
     });
 
+    await check("item 9: a hung or dead SSH connection is replaced on the next call; 100 calls stay under 1 s at p95", async () => {
+      await cli(["tab", "list"]);
+      const [frozen] = masterPids();
+      assert.ok(frozen, "the shared SSH connection is up");
+      process.kill(frozen, "SIGSTOP");
+      try {
+        const [r, ms] = await timed(() => cli(["tab", "list"], { allowFailure: true }));
+        console.log(`  call on a frozen connection: ${ms}ms, ${r.success ? "ok" : r.code}`);
+        assert.ok(r.success || ["remote_timeout", "remote_connection_lost"].includes(r.code), JSON.stringify(r));
+        assert.ok(ms < 30_000, `the call on a frozen connection returned (${ms}ms)`);
+      } finally {
+        try { process.kill(frozen, "SIGCONT"); } catch { /* already gone */ }
+      }
+      await sleep(300);
+      assert.ok(!masterPids().includes(frozen), "the frozen connection was removed");
+      const [again, msAgain] = await timed(() => cli(["tab", "list"]));
+      assert.equal(again.success, true);
+      assert.ok(msAgain < 5000, `the next call rebuilt the connection in ${msAgain}ms`);
+
+      const [dead] = masterPids();
+      process.kill(dead, "SIGKILL");
+      await sleep(200);
+      const [rebuilt, msRebuilt] = await timed(() => cli(["tab", "list"]));
+      assert.equal(rebuilt.success, true, "a killed connection is rebuilt on the next call");
+      assert.ok(msRebuilt < 5000, `rebuilt in ${msRebuilt}ms`);
+      assert.ok(masterPids().length === 1 && !masterPids().includes(dead), "one new connection");
+
+      const stats = (xs) => { const s = [...xs].sort((a, b) => a - b); const q = (p) => s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)]; return { min: s[0], p50: q(0.5), p95: q(0.95), max: s.at(-1) }; };
+      const cliMs = [];
+      for (let i = 0; i < 100; i++) cliMs.push((await timed(() => cli(["tab", "list"])))[1]);
+      const m = await mcp();
+      const mcpMs = [];
+      try {
+        for (let i = 0; i < 100; i++) {
+          const [r, ms] = await timed(() => m.call("browser_tab_list"));
+          assert.equal(r.isError, false, r.text);
+          mcpMs.push(ms);
+        }
+      } finally {
+        await m.close();
+      }
+      const c = stats(cliMs), p = stats(mcpMs);
+      console.log(`  100 CLI calls ms min/p50/p95/max ${c.min}/${c.p50}/${c.p95}/${c.max}; 100 MCP calls ${p.min}/${p.p50}/${p.p95}/${p.max}`);
+      assert.ok(c.p95 < 1000 && p.p95 < 1000, "p95 under 1 s");
+      assert.ok(c.max < 5000 && p.max < 5000, "no call hung");
+    });
+
+    await check("item 9: a closed port on a live connection is reported as no daemon running", async () => {
+      await cli(["tab", "list"]);
+      assert.ok(masters(), "the shared connection is up");
+      const down = await cli(["tab", "list"], { remote: "down", allowFailure: true });
+      // OpenSSH on Linux reports "open failed"; Windows sshd accepts the channel and closes it (exit 0, no data).
+      // Both map to the same code; the Windows path is covered against the real WIN host, not here.
+      assert.equal(down.code, "remote_daemon_not_running", JSON.stringify(down));
+      assert.doesNotMatch(down.error, /[一-鿿]/);
+      assert.match(down.hint, /[一-鿿]/);
+      assert.equal((await cli(["tab", "list"])).success, true, "the good remote still works afterwards");
+    });
+
     await check("item 9: errors say what is wrong and never fall back to a local daemon", async () => {
       const missing = await cli(["tab", "list"], { remote: "nope", allowFailure: true });
       assert.equal(missing.code, "remote_not_configured", JSON.stringify(missing));

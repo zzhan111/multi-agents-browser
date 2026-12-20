@@ -5,7 +5,7 @@
  * without any forwarded port: each HTTP request runs over its own
  * `ssh -W 127.0.0.1:<port>` stdio stream, so nothing listens on this machine.
  * The streams share one SSH master connection that exits on its own after
- * `controlPersist` idle seconds (ControlMaster/ControlPersist), so the first
+ * `controlPersist` idle seconds (default 300; ControlMaster/ControlPersist), so the first
  * call pays the SSH handshake and later ones do not. The remote daemon keeps
  * listening on its own loopback only; from its side the request comes from
  * 127.0.0.1, and it never sees an Origin header.
@@ -17,13 +17,23 @@
  * refetched once whenever the daemon answers 401.
  */
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { Duplex } from "node:stream";
 import { DAEMON_PORT } from "./constants.js";
+
+/** Idle seconds before the shared SSH connection closes itself (the contract allows up to 10 minutes). */
+export const DEFAULT_CONTROL_PERSIST_S = 300;
+
+/**
+ * Keepalives on the shared connection: when the network goes away, the master
+ * exits after about ServerAliveInterval x ServerAliveCountMax seconds instead
+ * of hanging, so the next call builds a fresh connection.
+ */
+const KEEPALIVE = ["-o", "ServerAliveInterval=3", "-o", "ServerAliveCountMax=3"];
 
 export interface RemoteConfig {
   name: string;
@@ -100,7 +110,7 @@ export function loadRemote(name: string): RemoteConfig {
     tokenFile: typeof entry.tokenFile === "string" ? entry.tokenFile : join(stateDir, `${name}.token`),
     remoteDaemonJson: typeof entry.remoteDaemonJson === "string" ? entry.remoteDaemonJson : ".bb-browser/daemon.json",
     sshOptions: Array.isArray(entry.sshOptions) ? entry.sshOptions.map(String) : [],
-    controlPersist: typeof entry.controlPersist === "number" ? entry.controlPersist : 60,
+    controlPersist: typeof entry.controlPersist === "number" ? entry.controlPersist : DEFAULT_CONTROL_PERSIST_S,
     stateDir,
   };
 }
@@ -167,6 +177,7 @@ export function sshArgs(remote: RemoteConfig, extra: string[]): string[] {
     "-o", "BatchMode=yes",
     "-o", "LogLevel=ERROR",
     "-o", "ConnectTimeout=10",
+    ...KEEPALIVE,
     // Never let a config file add a forwarded port to our connection.
     "-o", "ClearAllForwardings=yes",
     ...mux,
@@ -190,12 +201,97 @@ function daemonNotRunning(remote: RemoteConfig, detail: string): RemoteError {
 
 function sshFailure(remote: RemoteConfig, stderr: string, code: number | null): RemoteError {
   const detail = sshDetail(stderr, code);
+  if (/timed out|Timeout, server/i.test(detail)) {
+    return new RemoteError(
+      `remote_timeout: SSH connection to ${remote.ssh} timed out: ${detail}`,
+      `连远程主机 ${remote.ssh} 的 SSH 连接超时，多半是网络断了或很慢，命令没有发出去。网络恢复后重试即可，会自动建新连接。`,
+      `ssh ${remote.ssh} exit`,
+      "remote_timeout",
+    );
+  }
   return new RemoteError(
     `remote_unreachable: ssh ${remote.ssh} failed: ${detail}`,
     `连不上远程主机 ${remote.ssh}。确认本机能免密登录（ssh ${remote.ssh}），远程主机开着机。`,
     `ssh ${remote.ssh} exit`,
     "remote_unreachable",
   );
+}
+
+/**
+ * Close the shared SSH connection so the next call opens a new one. Used when
+ * the connection broke or stopped answering; a no-op without one.
+ */
+export function dropMaster(remote: RemoteConfig): void {
+  const pid = masterPid(remote);
+  // The master may be stuck on a dead network: signal it rather than ask it.
+  if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }
+}
+
+/** PID of the live shared SSH connection, or undefined (none, or Windows without multiplexing). */
+function masterPid(remote: RemoteConfig): number | undefined {
+  if (process.platform === "win32") return undefined;
+  const check = spawnSync("ssh", [...remote.sshOptions, "-o", `ControlPath=${controlPath(remote)}`, "-O", "check", remote.ssh], { encoding: "utf8", timeout: 3000 });
+  // A master that does not even answer on its own socket is hung: remove it.
+  if (check.error || check.signal) {
+    removeHungMaster(remote);
+    return undefined;
+  }
+  return Number(/pid=(\d+)/.exec(`${check.stdout}${check.stderr}`)?.[1]) || undefined;
+}
+
+/**
+ * Kill the process that listens on the control socket (Linux: found through
+ * /proc, only among this user's processes) and delete the socket, so the next
+ * call starts a new shared connection instead of waiting on a hung one.
+ */
+function removeHungMaster(remote: RemoteConfig): void {
+  const path = controlPath(remote);
+  if (process.platform === "linux") {
+    try {
+      // ssh binds under a temporary name and renames it; /proc keeps the bind name.
+      const inodes = new Set(readFileSync("/proc/net/unix", "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((c) => c[6] !== "0" && (c[7] === path || c[7]?.startsWith(`${path}.`))).map((c) => c[6]));
+      for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
+        let fds: string[];
+        try { fds = readdirSync(`/proc/${pid}/fd`); } catch { continue; }
+        if (fds.some((fd) => { try { return inodes.has(/^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${pid}/fd/${fd}`))?.[1] ?? ""); } catch { return false; } })) {
+          try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ }
+        }
+      }
+    } catch { /* no /proc */ }
+  }
+  rmSync(path, { force: true });
+}
+
+function connectionLost(remote: RemoteConfig, detail: string): RemoteError {
+  return new RemoteError(
+    `remote_connection_lost: the SSH connection to ${remote.ssh} broke during the call (${detail})`,
+    "到远程主机的 SSH 连接中途断了，这条命令可能已经执行，也可能没有。下次调用会自动重建连接。请先 snapshot 查看页面现状，确认没生效再重试。",
+    `ma-browser --remote ${remote.name} snapshot -i`,
+    "remote_connection_lost",
+  );
+}
+
+/** A timeout over SSH: the connection or the remote daemon stopped answering. */
+export function remoteTimeout(remote: RemoteConfig, timeoutMs: number): RemoteError {
+  dropMaster(remote);
+  return new RemoteError(
+    `remote_timeout: no response from ${remote.ssh} over SSH within ${Math.round(timeoutMs / 1000)}s`,
+    "经 SSH 连远程 daemon 超时了，多半是网络断了或很慢，命令也可能还在远程执行。连接已关掉，下次调用会重建。请先确认网络，再查看远程状态。",
+    `ma-browser --remote ${remote.name} status`,
+    "remote_timeout",
+  );
+}
+
+/** Actions that have no side effects: resending one after a broken connection is harmless. */
+const RESEND_SAFE_ACTIONS = new Set([
+  "snapshot", "screenshot", "get", "network", "console", "errors", "tab_list", "cdp_list",
+  "site_list", "site_search", "site_info", "wait",
+]);
+
+export function safeToResend(method: string, body: unknown): boolean {
+  if (method === "GET") return true;
+  const action = (body as { action?: unknown } | undefined)?.action;
+  return typeof action === "string" && RESEND_SAFE_ACTIONS.has(action);
 }
 
 /** Run one command on the remote host and return its stdout. */
@@ -293,6 +389,11 @@ export function remoteSocket(remote: RemoteConfig): Duplex {
   const child = spawn("ssh", sshArgs(remote, ["-W", `127.0.0.1:${remote.port}`]), { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   const stderr: Buffer[] = [];
   child.stderr.on("data", (c: Buffer) => stderr.push(c));
+  child.once("close", () => {
+    // ssh fell back to its own connection because the shared one is hung (it
+    // waited ConnectTimeout for it): clear it so later calls are fast again.
+    if (/master hello exchange failed|disabling multiplexing/i.test(Buffer.concat(stderr).toString("utf8"))) removeHungMaster(remote);
+  });
   child.stdin.on("error", () => { /* ssh exited; its close event reports why */ });
   let gotData = false;
   const stream = new Duplex({
@@ -314,9 +415,28 @@ export function remoteSocket(remote: RemoteConfig): Duplex {
   child.on("close", (code) => {
     if (code !== 0 && !gotData) {
       const text = Buffer.concat(stderr).toString("utf8");
-      stream.destroy(/refused|open failed/i.test(text)
-        ? daemonNotRunning(remote, `${remote.ssh} refused 127.0.0.1:${remote.port}`)
-        : sshFailure(remote, text, code));
+      if (/open failed|Stdio forwarding request failed/i.test(text)) {
+        stream.destroy(daemonNotRunning(remote, `${remote.ssh} refused 127.0.0.1:${remote.port}`));
+      } else if (/mux_client|master|Timeout, server|reset by peer|Broken pipe|Connection closed by|closed by remote/i.test(text) || !text.trim()) {
+        // The shared connection died under us (network gone, server restarted).
+        dropMaster(remote);
+        stream.destroy(connectionLost(remote, sshDetail(text, code)));
+      } else {
+        // Could not connect at all: nothing was sent.
+        stream.destroy(sshFailure(remote, text, code));
+      }
+    } else if (code === 0 && !gotData) {
+      // ssh opened the channel but the far end closed it without a byte. With a
+      // live shared connection (or none at all, as on Windows clients) that is
+      // the remote port being closed: Windows OpenSSH confirms the channel and
+      // then closes it instead of failing the open. Otherwise the shared
+      // connection itself died under the call.
+      const shared = process.platform !== "win32";
+      if (!shared || masterPid(remote) !== undefined) {
+        stream.destroy(daemonNotRunning(remote, `nothing answered on 127.0.0.1:${remote.port} at ${remote.ssh}`));
+      } else {
+        stream.destroy(connectionLost(remote, "the shared connection closed"));
+      }
     } else {
       stream.push(null);
     }
