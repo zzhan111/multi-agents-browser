@@ -36,7 +36,7 @@ import { historyCommand } from "./commands/history.js";
 import { reconnectCommand, shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
 import { getDaemonPath } from "./daemon-manager.js";
 import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
-import { BUILD_COMMIT, browserModeDetail, errorInfoOf, hintedError, selectedRemoteName, setRemote, type BrowserModeAction } from "@ma-browser/shared";
+import { BUILD_COMMIT, browserModeDetail, errorInfoOf, hintedError, quoteValue, selectedRemoteName, setRemote, type BrowserModeAction } from "@ma-browser/shared";
 
 declare const __BB_BROWSER_VERSION__: string;
 
@@ -193,9 +193,10 @@ function parseArgs(argv: string[]): ParsedArgs {
         result.flags.json = true;
       }
     } else if (arg === "--port") {
-      skipNext = true;
+      // A missing value must not swallow the next option (`--port --json`).
+      skipNext = !args[i + 1]?.startsWith("-");
       const nextIdx = i + 1;
-      if (nextIdx < args.length) {
+      if (skipNext && nextIdx < args.length) {
         result.flags.port = parseInt(args[nextIdx], 10);
       }
     } else if (arg === "--help" || arg === "-h") {
@@ -303,7 +304,7 @@ async function main(): Promise<void> {
     parsed.badRemote = `--remote ${parsed.flags.remote}`;
   }
   if (parsed.badRemote !== undefined) {
-    const error = usageError(`invalid remote option: ${JSON.stringify(parsed.badRemote)} needs a remote name followed by a command`, [
+    const error = usageError(`invalid remote option: ${quoteValue(parsed.badRemote)} needs a remote name followed by a command`, [
       "用法：ma-browser --remote <name> <command>",
       "示例：ma-browser --remote win tab list",
     ]);

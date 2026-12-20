@@ -176,17 +176,30 @@ await h.run(async () => {
     assert.match(jq.out, /提示：jq 表达式/, jq.out);
 
     // Remote and download (batch 3 items 9 and 10): usage errors, bad values and an unknown remote.
-    expectHint("remote add without --ssh", await cli(owner, ["remote", "add", "win"], { allowFailure: true }), "bad_request");
-    const flagAsHost = await cli(owner, ["remote", "add", "win", "--ssh"], { allowFailure: true }); // `--ssh --json`
-    expectHint("remote add --ssh followed by an option", flagAsHost, "bad_request");
-    expectHint("remote add --ssh -oProxyCommand", await cli(owner, ["remote", "add", "win", "--ssh", "-oProxyCommand=x"], { allowFailure: true }), "bad_request");
-    expectHint("remote add --port abc", await cli(owner, ["remote", "add", "win", "--ssh", "host", "--port", "abc"], { allowFailure: true }), "bad_request");
+    // Every bad `remote add` input fails with bad_request and writes nothing (review R3d 09-5(a)).
+    // The harness appends --json, so a trailing option here is followed by --json.
+    const badAdds = [
+      ["win"], ["../evil", "--ssh", "h"], ["a/b", "--ssh", "h"], ["a b", "--ssh", "h"], ["__proto__", "--ssh", "h"], ["中文", "--ssh", "h"],
+      ["x".repeat(33), "--ssh", "h"], ["win", "--ssh"], ["win", "--ssh", ""], ["win", "--ssh", "a b"], ["win", "--ssh", "h\tx"],
+      ["win", "--ssh", "-oProxyCommand=x"], ["win", "--ssh", "主机"], ["win", "--ssh", "--port", "1"],
+      ["win", "--ssh", "h", "--port", "0"], ["win", "--ssh", "h", "--port", "65536"], ["win", "--ssh", "h", "--port", "70000"],
+      ["win", "--ssh", "h", "--port", "abc"], ["win", "--ssh", "h", "--port"], ["win", "--ssh", "h", "--port=abc"], ["win", "--ssh=h"],
+      ["win", "--ssh", "h", "--daemon-json", ""], ["win", "--ssh", "h", "--daemon-json", "-x"], ["win", "--ssh", "h", "--daemon-json"], ["win", "--ssh", "h", "--daemon-json=x"],
+    ];
+    for (const args of badAdds) expectHint(`remote add ${JSON.stringify(args)}`, await cli(owner, ["remote", "add", ...args], { allowFailure: true }), "bad_request");
     assert.deepEqual((await cli(owner, ["remote", "list"])).remotes, [], "no bad remote was written");
+    assert.equal((await cli(owner, ["remote", "add", "w-2_b", "--ssh", "user@host", "--port", "65535"])).success, true, "a good remote is still added");
+    assert.deepEqual((await cli(owner, ["remote", "list"])).remotes.map((r) => [r.name, r.ssh, r.port]), [["w-2_b", "user@host", 65535]]);
+    rmSync(join(h.home, "remotes.json"));
+    expectHint("--remote 中文", await cli(owner, ["--remote", "中文", "tab", "list"], { allowFailure: true }), "remote_not_configured");
+    const endOfLine = await cliText(owner, ["remote", "add", "win", "--ssh", "h", "--port"]);
+    expectText("remote add --port at the end of the line", endOfLine);
+    assert.match(endOfLine.out, /--port has no value/, endOfLine.out);
     expectHint("remote unknown subcommand", await cli(owner, ["remote", "frobnicate"], { allowFailure: true }), "bad_request");
     expectHint("--remote not configured", await cli(owner, ["--remote", "nope", "tab", "list"], { allowFailure: true }), "remote_not_configured");
     expectHint("--remote without a command", await cli(owner, ["--remote", "nope"], { allowFailure: true }), "bad_request");
     expectHint("download without a target", await cli(owner, ["download"], { allowFailure: true }), "bad_request");
-    expectText("remote add --ssh followed by an option", await cliText(owner, ["remote", "add", "win", "--ssh", "--port", "1"]), flagAsHost.hint);
+    expectText("remote add --ssh followed by an option", await cliText(owner, ["remote", "add", "win", "--ssh", "--port", "1"]));
     expectText("download without a target", await cliText(owner, ["download"]));
     expectText("--remote not configured", await cliText(owner, ["--remote", "nope", "tab", "list"]));
 

@@ -93,6 +93,7 @@ export {
   loadRemote,
   remotesFile,
   saveRemote,
+  quoteValue,
   selectedRemote,
   selectedRemoteName,
   setRemote,

@@ -24,6 +24,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { Duplex } from "node:stream";
 import { DAEMON_PORT } from "./constants.js";
+import { hintedError } from "./errors.js";
 
 /** Idle seconds before the shared SSH connection closes itself (the contract allows up to 10 minutes). */
 export const DEFAULT_CONTROL_PERSIST_S = 300;
@@ -91,12 +92,41 @@ function readRemotes(): Record<string, Partial<RemoteConfig>> {
   return parsed.remotes ?? {};
 }
 
+/** A user-supplied value quoted for an English error: non-ASCII is escaped, so the error stays English. */
+export function quoteValue(value: string): string {
+  return JSON.stringify(value).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/** A remote's name: it becomes a file name under remotes/, so no paths, spaces or prototype keys. */
+const REMOTE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+
+/**
+ * Check a remote before it is written: a safe name, an ssh destination that
+ * ssh cannot read as an option, a real port, a daemon.json path. Throws a
+ * bad_request error naming the first bad field.
+ */
+export function validateRemote(name: string, entry: { ssh: string; port?: number | string; remoteDaemonJson?: string }): void {
+  if (!REMOTE_NAME.test(name)) {
+    throw hintedError("bad_request", `remote add: invalid remote name ${quoteValue(name)}`, "远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符。没有写入任何配置。", "ma-browser remote list");
+  }
+  if (!/^[\x21-\x7e]+$/.test(entry.ssh) || entry.ssh.startsWith("-")) {
+    throw hintedError("bad_request", `remote add: invalid --ssh value ${quoteValue(entry.ssh)}`, "--ssh 要填一个 SSH 主机名（~/.ssh/config 里的 Host 或 user@host），只能用英文字符，不能为空、不能含空白，也不能以 - 开头。没有写入任何配置。", "ma-browser remote list");
+  }
+  if (entry.port !== undefined && !(/^\d{1,5}$/.test(String(entry.port)) && Number(entry.port) >= 1 && Number(entry.port) <= 65535)) {
+    throw hintedError("bad_request", `remote add: invalid --port value ${quoteValue(String(entry.port))}`, "--port 要填 1 到 65535 之间的整数，默认是 19824。没有写入任何配置。", "ma-browser remote list");
+  }
+  if (entry.remoteDaemonJson !== undefined && (!entry.remoteDaemonJson || entry.remoteDaemonJson.startsWith("-") || [...entry.remoteDaemonJson].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f))) {
+    throw hintedError("bad_request", `remote add: invalid --daemon-json value ${quoteValue(entry.remoteDaemonJson)}`, "--daemon-json 要填远程主机上 daemon.json 的路径，不能为空，也不能以 - 开头。没有写入任何配置。", "ma-browser remote list");
+  }
+}
+
 /** The named remote's config with defaults filled in; throws a RemoteError when it is not configured. */
 export function loadRemote(name: string): RemoteConfig {
-  const entry = readRemotes()[name];
+  const remotes = readRemotes();
+  const entry = REMOTE_NAME.test(name) && Object.prototype.hasOwnProperty.call(remotes, name) ? remotes[name] : undefined;
   if (!entry || typeof entry.ssh !== "string" || !entry.ssh) {
     throw new RemoteError(
-      `remote_not_configured: no remote "${name}" in ${remotesFile()}`,
+      `remote_not_configured: no remote ${quoteValue(name)} in ${remotesFile()}`,
       `这台机器还没有登记名为 ${name} 的远程 daemon。用 ma-browser remote add ${name} --ssh <ssh 主机别名> 登记后再试。`,
       "ma-browser remote list",
       "remote_not_configured",
@@ -122,7 +152,9 @@ export function selectedRemote(): RemoteConfig | undefined {
 }
 
 /** Add or replace one remote in remotes.json; returns the file path. */
-export function saveRemote(name: string, entry: { ssh: string; port?: number; remoteDaemonJson?: string }): string {
+export function saveRemote(name: string, input: { ssh: string; port?: number | string; remoteDaemonJson?: string }): string {
+  validateRemote(name, input);
+  const entry = { ...input, ...(input.port !== undefined ? { port: Number(input.port) } : {}) };
   const file = remotesFile();
   let doc: { remotes?: Record<string, unknown> } = {};
   try { doc = JSON.parse(readFileSync(file, "utf8")); } catch { /* new file */ }
@@ -133,7 +165,8 @@ export function saveRemote(name: string, entry: { ssh: string; port?: number; re
 }
 
 export function listRemotes(): RemoteConfig[] {
-  return Object.keys(readRemotes()).map((name) => loadRemote(name));
+  // A hand-edited entry with a name that could not have been added is skipped, not loaded.
+  return Object.keys(readRemotes()).filter((name) => REMOTE_NAME.test(name)).map((name) => loadRemote(name));
 }
 
 // ---------------------------------------------------------------------------
