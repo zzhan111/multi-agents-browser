@@ -75,15 +75,16 @@ ma-browser site twitter/search "AI agent" --count 20
 
 ## 错误处理与登录提示
 
-adapter 返回 `{error: "...", hint: "..."}` 时，系统自动检测登录相关错误（匹配 `401|403|unauthorized|forbidden|not.?logged|login.?required|sign.?in|auth`），并提示用户先在浏览器中登录。
+adapter 返回 `{error: "...", hint: "..."}` 时，daemon 检查是不是登录问题（error 里有 401、403、unauthorized、forbidden、not logged、login required、sign in required）。是的话返回 `login_required`，提示先在 ma-browser 用的浏览器里登录；不是的话用 adapter 自己的 hint。
 
 ```bash
 # 错误示例
 [error] site twitter/search: HTTP 401
-  Hint: Please log in to https://twitter.com in your browser first, then retry.
+提示：在 ma-browser 用的浏览器里打开 https://x.com，确认已经登录，再重试。
+下一步：ma-browser open https://x.com
 ```
 
-<!-- 证据来源：site.ts:406-427 错误处理逻辑 -->
+`--json` 时同样的内容在 `code`（`login_required`）、`hint`、`action` 字段里。
 
 ## 常用平台
 

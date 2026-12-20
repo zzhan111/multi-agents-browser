@@ -15,7 +15,7 @@ export interface SnapshotOptions {
   compact?: boolean;
   /** 限制树深度 */
   maxDepth?: number;
-  /** CSS 选择器范围 */
+  /** 关键词过滤（匹配标签、角色、名字、xpath、属性值），不是 CSS 选择器 */
   selector?: string;
   /** 在页面上画出可见的 ref 编号框 */
   highlight?: boolean;
