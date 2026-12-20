@@ -307,7 +307,7 @@ async function main(): Promise<void> {
       "用法：ma-browser --remote <name> <command>",
       "示例：ma-browser --remote win tab list",
     ]);
-    const info = explainError(error.message, error as Partial<ErrorInfo>);
+    const info = errorInfoOf(error);
     if (parsed.flags.json) console.log(JSON.stringify({ success: false, ...info }));
     else console.error(`错误：${error.message}\n提示：${info.hint}\n下一步：${info.action}`);
     process.exitCode = 1;
@@ -530,7 +530,7 @@ async function main(): Promise<void> {
       case "download": {
         const target = parsed.args[0];
         if (!target) {
-          throw usageError("缺少 ref 或 selector", ["用法：ma-browser download <ref|selector> [--out <dir>]", "示例：ma-browser download @7 --out ./files"]);
+          throw usageError("download: missing <ref|selector>", ["用法：ma-browser download <ref|selector> [--out <dir>]", "示例：ma-browser download @7 --out ./files"]);
         }
         const outIdx = process.argv.indexOf("--out");
         await downloadCommand(target, {

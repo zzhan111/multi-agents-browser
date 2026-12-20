@@ -321,7 +321,7 @@ async function sendRemoteCommand(info: DaemonInfo, request: Request): Promise<Re
     });
   } catch (error) {
     if (error instanceof DaemonTimeoutError) {
-      return { id: request.id, success: false, error: await describeDaemonTimeout(info, request.action, clientTimeout) };
+      return { id: request.id, success: false, ...(await describeDaemonTimeout(info, request.action, clientTimeout)) };
     }
     if (error instanceof RemoteError) return errorResponse(request.id, error.code, error.message, error.hint, error.action);
     return errorResponse(

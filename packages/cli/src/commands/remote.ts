@@ -6,7 +6,7 @@
  * 之后：ma-browser --remote <name> <command>，MCP 用 --remote <name> 或 MA_BROWSER_REMOTE=<name>
  */
 
-import { listRemotes, saveRemote } from "@ma-browser/shared";
+import { hintedError, listRemotes, saveRemote } from "@ma-browser/shared";
 
 function flagValue(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -16,7 +16,7 @@ function flagValue(name: string): string | undefined {
 export function remoteCommand(sub: string | undefined, name: string | undefined, options: { json?: boolean }): void {
   if (sub === "add") {
     const ssh = flagValue("--ssh");
-    if (!name || !ssh) throw new Error("用法：ma-browser remote add <name> --ssh <host> [--port <n>] [--daemon-json <path>]");
+    if (!name || !ssh) throw hintedError("bad_request", "remote add: missing <name> or --ssh <host>", "用法：ma-browser remote add <name> --ssh <host> [--port <n>] [--daemon-json <path>]", "ma-browser remote list");
     const port = flagValue("--port");
     const remoteDaemonJson = flagValue("--daemon-json");
     const file = saveRemote(name, {
@@ -38,5 +38,5 @@ export function remoteCommand(sub: string | undefined, name: string | undefined,
     else for (const r of remotes) console.log(`${r.name.padEnd(8)} ssh ${r.ssh}  daemon 127.0.0.1:${r.port}  token ${r.tokenFile}`);
     return;
   }
-  throw new Error("用法：ma-browser remote [list|add <name> --ssh <host>]");
+  throw hintedError("bad_request", `unknown remote subcommand: ${JSON.stringify(sub)}`, "用法：ma-browser remote [list|add <name> --ssh <host>]", "ma-browser remote list");
 }
