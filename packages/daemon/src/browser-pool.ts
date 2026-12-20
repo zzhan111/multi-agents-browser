@@ -1826,7 +1826,14 @@ export async function dispatchCdpRequest(pool: BrowserPool, request: Request): P
     }
 
     if (request.action === "isolated_stop") {
-      if (!request.browser) return fail(request.id, "Missing browser: pass the ID that isolated start returned");
+      if (!request.browser) {
+        return fail(request.id, new HintedError(
+          "bad_request",
+          "isolated_stop: missing browser id",
+          "isolated stop 需要 isolated start 返回的浏览器 ID。用 status 查看各浏览器的 ID。",
+          "ma-browser status",
+        ));
+      }
       const id = await pool.stopIsolated(request.browser);
       return ok(request.id, { stopped: id, browsers: pool.info() });
     }

@@ -488,7 +488,7 @@ export interface IsolatedBrowser {
  */
 export async function launchIsolatedBrowser(options: { headed?: boolean } = {}): Promise<IsolatedBrowser> {
   const executable = findBrowserExecutable();
-  if (!executable) throw new Error("No Chrome/Chromium found. Install Chrome, Chromium, Edge or Brave");
+  if (!executable) throw new Error("no Chrome/Chromium/Edge/Brave executable found");
   const headed = options.headed === true;
   const dir = await mkdtemp(path.join(os.tmpdir(), ISOLATED_DIR_PREFIX));
   // Claim the directory before anything else, so a concurrent sweep never takes it for an orphan.
