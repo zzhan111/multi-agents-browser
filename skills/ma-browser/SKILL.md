@@ -293,7 +293,7 @@ ma-browser cdp list --json          # 本机可调试浏览器（只读查看）
 
 ## 远程：操作 WIN 的浏览器
 
-omega 上的命令加 `--remote win`（或设环境变量 `MA_BROWSER_REMOTE=win`）就发给 WIN 的 daemon。按需建 SSH 隧道、用完即关，只转 daemon 端口；token 从本机权限 600 的文件读，不要写进命令行。
+omega 上的命令加 `--remote win`（或设环境变量 `MA_BROWSER_REMOTE=win`）就发给 WIN 的 daemon。`--remote` 后面紧跟远程名，名字没登记会报 `remote_not_configured`。第一次调用时按需建 SSH 连接，空闲 5 分钟后自己关掉，只转 daemon 端口，不转浏览器调试端口；token 从本机权限 600 的文件读，不要写进命令行。WIN 的 daemon 由托盘管理，`--remote win` 下 `daemon` 只能用 `status`。
 
 ```bash
 ma-browser remote list                          # 已登记的远程
