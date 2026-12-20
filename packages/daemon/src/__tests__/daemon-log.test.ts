@@ -21,7 +21,9 @@ describe("RotatingLogFile", () => {
       assert.deepEqual(lines(`${path}.3`), ["03", "04"]);
       assert.equal(existsSync(`${path}.4`), false, "only 3 archives are kept");
       for (const p of [path, `${path}.1`, `${path}.2`, `${path}.3`]) assert.ok(statSync(p).size <= 100, p);
-      assert.equal(statSync(path).mode & 0o777, 0o600, "the log is private to its user");
+      // NTFS has no POSIX mode bits: Node reports 0o666 for any writable file, and access is
+      // governed by the profile directory's ACL instead, so the check only means something off Windows.
+      if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o777, 0o600, "the log is private to its user");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

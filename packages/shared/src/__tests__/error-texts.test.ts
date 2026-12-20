@@ -138,8 +138,14 @@ export function scanSources(files: string[]): Found[] {
     return [];
   };
 
-  for (const source of program.getSourceFiles()) {
-    if (source.isDeclarationFile || !files.includes(source.fileName)) continue;
+  // TypeScript names files with forward slashes; on Windows, join() gives backslashes.
+  const wanted = new Set(files.map((f) => f.replace(/\\/g, "/")));
+  const scanned = program.getSourceFiles().filter((s) => !s.isDeclarationFile && wanted.has(s.fileName));
+  // A scan that silently finds none of its files would pass every check.
+  if (scanned.length !== wanted.size) {
+    throw new Error(`scanned ${scanned.length} of ${wanted.size} files; missing e.g. ${[...wanted].find((f) => !scanned.some((s) => s.fileName === f))}`);
+  }
+  for (const source of scanned) {
     const add = (node: ts.Expression | undefined, role: Role) => {
       if (!node) return;
       const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
@@ -174,7 +180,8 @@ export function scanSources(files: string[]): Found[] {
 const files = ["cli", "daemon", "mcp", "shared"].flatMap((p) => sourceFiles(join(packagesDir, p, "src")));
 const found = scanSources(files);
 
-test("every error, hint and action written in the source follows the wording rule", () => {
+test("every error, hint and action written in the source follows the wording rule", (t) => {
+  t.diagnostic(`scanned ${files.length} files, ${found.length} texts`);
   assert.ok(found.filter((f) => f.role === "hint").length > 40, `the scan sees the hints (${found.length} texts)`);
   const problems = found.flatMap((f) => errorInfoProblems({ [f.role]: f.text }).map((p) => `${f.where} ${p}`));
   assert.deepEqual(problems, []);
@@ -201,7 +208,7 @@ test("the scan follows constants, return values, shorthand properties, interpola
     ].join("\n"));
     const leaks = scanSources([join(dir, "lib.ts"), join(dir, "use.ts")])
       .filter((f) => errorInfoProblems({ [f.role]: f.text }).length)
-      .map((f) => `${f.where.replace(/^.*\//, "")} ${f.text}`);
+      .map((f) => `${f.where.replace(/^.*[\\/]/, "")} ${f.text}`);
     for (const line of [4, 5, 6, 7, 8, 9, 10]) assert.ok(leaks.some((l) => l.startsWith(`use.ts:${line} `)), `line ${line} is caught:\n${leaks.join("\n")}`);
     assert.ok(!leaks.some((l) => l.startsWith("use.ts:11 ")), "a protocol request's action is not a fix command");
   } finally {
