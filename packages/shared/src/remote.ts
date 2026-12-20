@@ -125,13 +125,13 @@ function remoteProblem(name: string, entry: Record<string, unknown>): { field: R
   if (!validRemoteName(name)) return { field: "name", detail: `invalid remote name ${quoteValue(name)}` };
   const { ssh, port, remoteDaemonJson, sshOptions, controlPersist } = entry;
   if (typeof ssh !== "string" || !/^[\x21-\x7e]+$/.test(ssh) || ssh.startsWith("-")) {
-    return { field: "ssh", detail: `invalid ssh value ${typeof ssh === "string" ? quoteValue(ssh) : JSON.stringify(ssh ?? null)}` };
+    return { field: "ssh", detail: `invalid --ssh value ${typeof ssh === "string" ? quoteValue(ssh) : JSON.stringify(ssh ?? null)}` };
   }
   if (port !== undefined && !((typeof port === "number" || typeof port === "string") && /^\d{1,5}$/.test(String(port)) && Number(port) >= 1 && Number(port) <= 65535)) {
-    return { field: "port", detail: `invalid port value ${typeof port === "string" ? quoteValue(port) : JSON.stringify(port)}` };
+    return { field: "port", detail: `invalid --port value ${typeof port === "string" ? quoteValue(port) : JSON.stringify(port)}` };
   }
   if (remoteDaemonJson !== undefined && (typeof remoteDaemonJson !== "string" || !remoteDaemonJson.trim() || remoteDaemonJson.startsWith("-") || [...remoteDaemonJson].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f))) {
-    return { field: "daemonJson", detail: `invalid daemon-json value ${typeof remoteDaemonJson === "string" ? quoteValue(remoteDaemonJson) : JSON.stringify(remoteDaemonJson)}` };
+    return { field: "daemonJson", detail: `invalid --daemon-json value ${typeof remoteDaemonJson === "string" ? quoteValue(remoteDaemonJson) : JSON.stringify(remoteDaemonJson)}` };
   }
   if (sshOptions !== undefined && !(Array.isArray(sshOptions) && sshOptions.every((o) => typeof o === "string"))) {
     return { field: "sshOptions", detail: "sshOptions is not a list of strings" };
@@ -150,15 +150,19 @@ function remoteProblem(name: string, entry: Record<string, unknown>): { field: R
 export function validateRemote(name: string, entry: { ssh: string; port?: number | string; remoteDaemonJson?: string }): void {
   const problem = remoteProblem(name, entry);
   if (!problem) return;
-  const hints: Record<RemoteField, string> = {
-    name: "远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。",
-    ssh: "--ssh 要填一个 SSH 主机名（~/.ssh/config 里的 Host 或 user@host），只能用英文字符，不能为空、不能含空白，也不能以 - 开头。没有写入任何配置。",
-    port: "--port 要填 1 到 65535 之间的整数，默认是 19824。没有写入任何配置。",
-    daemonJson: "--daemon-json 要填远程主机上 daemon.json 的路径，不能为空，也不能以 - 开头。没有写入任何配置。",
-    sshOptions: "没有写入任何配置。",
-    controlPersist: "没有写入任何配置。",
-  };
-  throw hintedError("bad_request", `remote add: ${problem.detail.replace(/^invalid (ssh|port|daemon-json) value/, "invalid --$1 value")}`, hints[problem.field], "ma-browser remote list");
+  const action = "ma-browser remote list";
+  switch (problem.field) {
+    case "name":
+      throw hintedError("bad_request", `remote add: ${problem.detail}`, "远程名只能用英文字母、数字、- 和 _，以字母或数字开头，最长 32 个字符，也不能用 CON、NUL 这类 Windows 设备名或 constructor 这类保留名。没有写入任何配置。", action);
+    case "ssh":
+      throw hintedError("bad_request", `remote add: ${problem.detail}`, "--ssh 要填一个 SSH 主机名（~/.ssh/config 里的 Host 或 user@host），只能用英文字符，不能为空、不能含空白，也不能以 - 开头。没有写入任何配置。", action);
+    case "port":
+      throw hintedError("bad_request", `remote add: ${problem.detail}`, "--port 要填 1 到 65535 之间的整数，默认是 19824。没有写入任何配置。", action);
+    case "daemonJson":
+      throw hintedError("bad_request", `remote add: ${problem.detail}`, "--daemon-json 要填远程主机上 daemon.json 的路径，不能为空，也不能以 - 开头。没有写入任何配置。", action);
+    default:
+      throw hintedError("bad_request", `remote add: ${problem.detail}`, "这个远程的配置不合规则。没有写入任何配置。", action);
+  }
 }
 
 /** The named remote's config with defaults filled in; throws a RemoteError when it is not configured or breaks the rules. */
@@ -176,7 +180,7 @@ export function loadRemote(name: string): RemoteConfig {
   if (raw === undefined) {
     throw new RemoteError(
       `remote_not_configured: no remote ${quoteValue(name)} in ${remotesFile()}`,
-      `这台机器还没有登记名为 ${name} 的远程 daemon。用 ma-browser remote add ${name} --ssh <ssh 主机别名> 登记后再试。`,
+      "这台机器还没有登记这个名字的远程 daemon。先查看已登记的远程，没有的话用 remote add 登记。",
       "ma-browser remote list",
       "remote_not_configured",
     );
@@ -186,7 +190,7 @@ export function loadRemote(name: string): RemoteConfig {
   if (problem) {
     throw new RemoteError(
       `remote_config_invalid: remote ${quoteValue(name)} in ${remotesFile()}: ${problem.detail}`,
-      `remotes.json 里远程 ${name} 的配置不合规则，没有使用它。用 remote add 重新登记这个远程。`,
+      "remotes.json 里这个远程的配置不合规则，没有使用它。用 remote add 重新登记这个远程。",
       "ma-browser remote list",
       "remote_config_invalid",
     );
@@ -216,9 +220,27 @@ export function saveRemote(name: string, input: { ssh: string; port?: number | s
   validateRemote(name, input);
   const entry = { ...input, ...(input.port !== undefined ? { port: Number(input.port) } : {}) };
   const file = remotesFile();
-  let doc: { remotes?: Record<string, unknown> } = {};
-  try { doc = JSON.parse(readFileSync(file, "utf8")); } catch { /* new file */ }
-  doc.remotes = { ...(doc.remotes ?? {}), [name]: { ...entry } };
+  let raw: string | undefined;
+  try { raw = readFileSync(file, "utf8"); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  let doc: Record<string, unknown> = {};
+  if (raw !== undefined) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw); } catch { parsed = undefined; }
+    const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+    // A file we cannot read as { remotes: { ... } } is left exactly as it is.
+    if (!plain(parsed) || (parsed.remotes !== undefined && !plain(parsed.remotes))) {
+      throw new RemoteError(
+        `remote_config_invalid: ${file} is not a JSON object with a "remotes" object; left unchanged`,
+        "远程配置文件 remotes.json 的格式不对，这次没有改动它。修好或删掉这个文件后重新登记。",
+        "ma-browser remote list",
+        "remote_config_invalid",
+      );
+    }
+    doc = parsed;
+  }
+  doc.remotes = { ...((doc.remotes as Record<string, unknown> | undefined) ?? {}), [name]: { ...entry } };
   mkdirSync(home(), { recursive: true });
   writeFileSync(file, JSON.stringify(doc, null, 2) + "\n", { mode: 0o600 });
   return file;
@@ -294,7 +316,7 @@ function sshDetail(stderr: string, code: number | null): string {
 function daemonNotRunning(remote: RemoteConfig, detail: string): RemoteError {
   return new RemoteError(
     `remote_daemon_not_running: ${detail}`,
-    `远程主机 ${remote.ssh} 上的 ma-browser daemon 没在运行（Windows 上看托盘图标）。不要从这台机器去启动它。`,
+    "远程主机上的 ma-browser daemon 没在运行（Windows 上看托盘图标）。不要从这台机器去启动它。",
     "",
     "remote_daemon_not_running",
   );
@@ -304,15 +326,15 @@ function sshFailure(remote: RemoteConfig, stderr: string, code: number | null): 
   const detail = sshDetail(stderr, code);
   if (/timed out|Timeout, server/i.test(detail)) {
     return new RemoteError(
-      `remote_timeout: SSH connection to ${remote.ssh} timed out: ${detail}`,
-      `连远程主机 ${remote.ssh} 的 SSH 连接超时，多半是网络断了或很慢，命令没有发出去。网络恢复后重试即可，会自动建新连接。`,
+      `remote_timeout: SSH connection to ${quoteValue(remote.ssh)} timed out: ${detail}`,
+      "连远程主机的 SSH 连接超时，多半是网络断了或很慢，命令没有发出去。网络恢复后重试即可，会自动建新连接。",
       `ssh ${remote.ssh} exit`,
       "remote_timeout",
     );
   }
   return new RemoteError(
-    `remote_unreachable: ssh ${remote.ssh} failed: ${detail}`,
-    `连不上远程主机 ${remote.ssh}。确认本机能免密登录（ssh ${remote.ssh}），远程主机开着机。`,
+    `remote_unreachable: ssh ${quoteValue(remote.ssh)} failed: ${detail}`,
+    "连不上远程主机。确认本机能用 ssh 免密登录它，远程主机开着机。",
     `ssh ${remote.ssh} exit`,
     "remote_unreachable",
   );
@@ -366,7 +388,7 @@ function removeHungMaster(remote: RemoteConfig, sparePid?: number): void {
 
 function connectionLost(remote: RemoteConfig, detail: string): RemoteError {
   return new RemoteError(
-    `remote_connection_lost: the SSH connection to ${remote.ssh} broke during the call (${detail})`,
+    `remote_connection_lost: the SSH connection to ${quoteValue(remote.ssh)} broke during the call (${detail})`,
     "到远程主机的 SSH 连接中途断了，这条命令可能已经执行，也可能没有。下次调用会自动重建连接。请先 snapshot 查看页面现状，确认没生效再重试。",
     `ma-browser --remote ${remote.name} snapshot -i`,
     "remote_connection_lost",
@@ -377,7 +399,7 @@ function connectionLost(remote: RemoteConfig, detail: string): RemoteError {
 export function remoteTimeout(remote: RemoteConfig, timeoutMs: number): RemoteError {
   dropMaster(remote);
   return new RemoteError(
-    `remote_timeout: no response from ${remote.ssh} over SSH within ${Math.round(timeoutMs / 1000)}s`,
+    `remote_timeout: no response from ${quoteValue(remote.ssh)} over SSH within ${Math.round(timeoutMs / 1000)}s`,
     "经 SSH 连远程 daemon 超时了，多半是网络断了或很慢，命令也可能还在远程执行。连接已关掉，下次调用会重建。请先确认网络，再查看远程状态。",
     `ma-browser --remote ${remote.name} status`,
     "remote_timeout",
@@ -456,7 +478,7 @@ export async function refreshRemoteToken(remote: RemoteConfig): Promise<string> 
     // ssh reports its own failures as 255; any other code is cat's: no daemon.json there.
     const exitCode = (error as { exitCode?: number | null }).exitCode;
     if (exitCode === 255 || exitCode === null || exitCode === undefined) throw error;
-    throw daemonNotRunning(remote, `no daemon.json at ${remote.ssh}:${remote.remoteDaemonJson}`);
+    throw daemonNotRunning(remote, `no daemon.json at ${quoteValue(`${remote.ssh}:${remote.remoteDaemonJson}`)}`);
   }
   let token: unknown;
   try {
@@ -465,7 +487,7 @@ export async function refreshRemoteToken(remote: RemoteConfig): Promise<string> 
     token = undefined;
   }
   if (typeof token !== "string" || !token) {
-    throw daemonNotRunning(remote, `no token in ${remote.ssh}:${remote.remoteDaemonJson}`);
+    throw daemonNotRunning(remote, `no token in ${quoteValue(`${remote.ssh}:${remote.remoteDaemonJson}`)}`);
   }
   ensureStateDir(remote);
   writeFileSync(remote.tokenFile, token, { mode: 0o600 });
@@ -523,7 +545,7 @@ export function remoteSocket(remote: RemoteConfig): Duplex {
     if (code !== 0 && !gotData) {
       const text = Buffer.concat(stderr).toString("utf8");
       if (/open failed|Stdio forwarding request failed/i.test(text)) {
-        stream.destroy(daemonNotRunning(remote, `${remote.ssh} refused 127.0.0.1:${remote.port}`));
+        stream.destroy(daemonNotRunning(remote, `${quoteValue(remote.ssh)} refused 127.0.0.1:${remote.port}`));
       } else if (/mux_client|master|Timeout, server|reset by peer|Broken pipe|Connection closed by|closed by remote/i.test(text) || !text.trim()) {
         // The shared connection died under us (network gone, server restarted).
         dropMaster(remote);
@@ -540,7 +562,7 @@ export function remoteSocket(remote: RemoteConfig): Duplex {
       // connection itself died under the call.
       const shared = process.platform !== "win32";
       if (!shared || masterPid(remote) !== undefined) {
-        stream.destroy(daemonNotRunning(remote, `nothing answered on 127.0.0.1:${remote.port} at ${remote.ssh}`));
+        stream.destroy(daemonNotRunning(remote, `nothing answered on 127.0.0.1:${remote.port} at ${quoteValue(remote.ssh)}`));
       } else {
         stream.destroy(connectionLost(remote, "the shared connection closed"));
       }

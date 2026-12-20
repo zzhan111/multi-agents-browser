@@ -22,6 +22,8 @@ import {
   saveDownload,
   DEFAULT_DOWNLOAD_DIR,
   selectedRemoteName,
+  validRemoteName,
+  quoteValue,
 } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, CommandDef, Request, Response, DaemonInfo } from "@ma-browser/shared";
 import { execFile, spawn } from "node:child_process";
@@ -50,6 +52,12 @@ const sessionOpenedTabs = new Set<string>();
       process.exit(1);
     }
     process.env.MA_BROWSER_REMOTE = name;
+  }
+  // Checked before any tool call, so a bad name never reaches an error text or a command.
+  const name = process.env.MA_BROWSER_REMOTE?.trim();
+  if (name && !validRemoteName(name)) {
+    console.error(`invalid remote option: ${quoteValue(name)} is not a valid remote name`);
+    process.exit(1);
   }
 }
 const REMOTE = selectedRemoteName();

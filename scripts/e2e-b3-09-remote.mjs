@@ -363,12 +363,14 @@ try {
       const missing = await cli(["tab", "list"], { remote: "nope", allowFailure: true });
       assert.equal(missing.code, "remote_not_configured", JSON.stringify(missing));
       assert.equal(missing.action, "ma-browser remote list", "the action is a command that runs as is");
-      assert.match(missing.hint, /ma-browser remote add nope --ssh/);
+      assert.match(missing.hint, /remote add/, "the hint says how to add one");
+      assert.ok(!missing.hint.includes("nope"), `the hint does not repeat the name: ${missing.hint}`);
       assert.doesNotMatch(missing.error, /[\u4e00-\u9fff]/, "error is English only");
       const down = await cli(["tab", "list"], { remote: "down", allowFailure: true });
       assert.equal(down.success, false, `a remote with no daemon fails: ${JSON.stringify(down)}`);
       assert.match(down.error, /remote_daemon_not_running/, JSON.stringify(down));
       assert.doesNotMatch(down.error, /ECONNREFUSED/);
+      assert.ok(!down.hint.includes("127.0.0.1"), `the hint does not repeat the host: ${down.hint}`);
       // Every unusable --remote spelling fails; none reaches a local daemon.
       for (const argv of [["--remote=nope-not-set", "tab", "list"], ["--remote"], ["--remote-box", "tab", "list"], ["--remote", "--json"]]) {
         const r = await new Promise((resolve) => execFile(process.execPath, [join(h.dist, "cli.js"), ...argv, "--json"], { env: { ...process.env, ...env } }, (e, so) => resolve({ code: e?.code ?? 0, so })));

@@ -10,10 +10,6 @@ import { hintedError, listRemotes, quoteValue, saveRemote } from "@ma-browser/sh
 
 const ADD_OPTIONS = ["--ssh", "--port", "--daemon-json"] as const;
 
-function addError(error: string, hint: string): Error {
-  return hintedError("bad_request", `remote add: ${error}`, hint, "ma-browser remote list");
-}
-
 /**
  * The arguments after `remote add`, read strictly: one name, each of --ssh,
  * --port and --daemon-json at most once and always with a value, and --json.
@@ -30,20 +26,20 @@ function parseAdd(argv: string[]): { name?: string; values: Partial<Record<(type
     if (token === "--json") continue;
     const option = ADD_OPTIONS.find((o) => token === o || token.startsWith(`${o}=`));
     if (option && token !== option) {
-      throw addError(`${option}=<value> form is not accepted`, `选项和值之间用空格分开，例如 ${option} <值>。没有写入任何配置。`);
+      throw hintedError("bad_request", `remote add: ${option}=<value> form is not accepted`, `选项和值之间用空格分开，例如 ${option} <值>。没有写入任何配置。`, "ma-browser remote list");
     }
     if (option) {
-      if (values[option] !== undefined) throw addError(`${option} given more than once`, `${option} 只能写一次。没有写入任何配置。`);
+      if (values[option] !== undefined) throw hintedError("bad_request", `remote add: ${option} given more than once`, `${option} 只能写一次。没有写入任何配置。`, "ma-browser remote list");
       const value = tokens[i + 1];
       if (value === undefined || value.startsWith("-")) {
-        throw addError(`${option} has no value${value === undefined ? "" : ` (followed by ${quoteValue(value)})`}`, `${option} 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。`);
+        throw hintedError("bad_request", `remote add: ${option} has no value${value === undefined ? "" : ` (followed by ${quoteValue(value)})`}`, `${option} 后面要紧跟它的值，不能省略，也不能是另一个选项。没有写入任何配置。`, "ma-browser remote list");
       }
       values[option] = value;
       i++;
     } else if (token.startsWith("-")) {
-      throw addError(`unknown option ${quoteValue(token)}`, "remote add 只认 --ssh、--port、--daemon-json 和 --json 这几个选项。没有写入任何配置。");
+      throw hintedError("bad_request", `remote add: unknown option ${quoteValue(token)}`, "remote add 只认 --ssh、--port、--daemon-json 和 --json 这几个选项。没有写入任何配置。", "ma-browser remote list");
     } else if (name !== undefined) {
-      throw addError(`unexpected argument ${quoteValue(token)}`, "remote add 只接受一个远程名，多出来的参数不认。没有写入任何配置。");
+      throw hintedError("bad_request", `remote add: unexpected argument ${quoteValue(token)}`, "remote add 只接受一个远程名，多出来的参数不认。没有写入任何配置。", "ma-browser remote list");
     } else {
       name = token;
     }

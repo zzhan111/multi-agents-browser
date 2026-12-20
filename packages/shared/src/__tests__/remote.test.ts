@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -67,6 +67,13 @@ test("saveRemote refuses unsafe names and values, writes nothing, and words the 
     saveRemote("w-2_b", { ssh: "user@host", port: "65535" });
     assert.equal(loadRemote("w-2_b").port, 65535, "the port is stored as a number");
 
+    // An existing file in the wrong shape is never rewritten (review R3f: "abc" was spread into "0","1","2").
+    for (const content of ['{"remotes":"abc"}', "[]", '{"remotes":[1]}', '{"remotes":null}', "not json", '"x"']) {
+      writeFileSync(join(dir, "remotes.json"), content);
+      assert.throws(() => saveRemote("win", { ssh: "h" }), (e: Error & { code?: string }) => e.code === "remote_config_invalid", content);
+      assert.equal(readFileSync(join(dir, "remotes.json"), "utf8"), content, `${content} is left unchanged`);
+    }
+    rmSync(join(dir, "remotes.json"));
     assert.equal(validRemoteName("COM10"), true, "only COM1 to COM9 are devices");
     saveRemote("lead0", { ssh: "h", port: "010" });
     assert.equal(loadRemote("lead0").port, 10, "a leading zero is read as a number");

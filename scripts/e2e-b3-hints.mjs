@@ -5,7 +5,7 @@
 // Usage: CHROMIUM=<chrome> node scripts/e2e-b3-hints.mjs [dist]
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -191,13 +191,34 @@ await h.run(async () => {
       ["constructor", "--ssh", "h"], ["toString", "--ssh", "h"], ["CON", "--ssh", "h"], ["com9", "--ssh", "h"], ["win", "--ssh", "h", "--daemon-json", "   "],
     ];
     for (const args of badAdds) expectHint(`remote add ${JSON.stringify(args)}`, await cli(owner, ["remote", "add", ...args], { allowFailure: true }), "bad_request");
+    // `--ssh --json` is a missing value, not an --ssh value of "--json" (review R3f).
+    assert.match((await cli(owner, ["remote", "add", "win", "--ssh"], { allowFailure: true })).error, /^remote add: --ssh has no value/);
     assert.deepEqual((await cli(owner, ["remote", "list"])).remotes, [], "no bad remote was written");
     assert.equal((await cli(owner, ["remote", "add", "w-2_b", "--ssh", "user@host", "--port", "65535"])).success, true, "a good remote is still added");
     assert.deepEqual((await cli(owner, ["remote", "list"])).remotes.map((r) => [r.name, r.ssh, r.port]), [["w-2_b", "user@host", 65535]]);
     rmSync(join(h.home, "remotes.json"));
-    expectHint("--remote 中文", await cli(owner, ["--remote", "中文", "tab", "list"], { allowFailure: true }), "remote_not_configured");
-    // A user value is quoted in the hint too (review R3e).
-    expectHint("--remote a b c", await cli(owner, ["--remote", "a b c", "tab", "list"], { allowFailure: true }), "remote_not_configured");
+    // A name that breaks the naming rule is refused while parsing, so it reaches no error text or command (review R3f).
+    for (const [name, args, env] of [["中文", ["--remote", "中文", "tab", "list"], {}], ["a b c", ["--remote", "a b c", "tab", "list"], {}],
+      ["中文 daemon stop", ["--remote", "中文", "daemon", "stop"], {}], ["a\\nb", ["--remote", "a\nb", "tab", "list"], {}], ["env 中文", ["tab", "list"], { MA_BROWSER_REMOTE: "中文" }]]) {
+      const r = await cli({ ...owner, ...env }, args, { allowFailure: true });
+      expectHint(`--remote ${name}`, r, "bad_request");
+      assert.match(r.error, /^invalid remote name /, JSON.stringify(r));
+      assert.equal(r.action, "ma-browser remote list");
+    }
+    // A host the hint must not repeat: the error quotes it, the hint stays Chinese (review R3f).
+    assert.equal((await cli(owner, ["remote", "add", "commas", "--ssh", "a,b,c"])).success, true);
+    const unreachable = await cli(owner, ["--remote", "commas", "tab", "list"], { allowFailure: true });
+    expectHint("unreachable host a,b,c", unreachable, "remote_unreachable");
+    assert.ok(!unreachable.hint.includes("a,b,c"), unreachable.hint);
+    assert.match(unreachable.error, /"a,b,c"/, unreachable.error);
+    rmSync(join(h.home, "remotes.json"));
+    // A remotes.json in the wrong shape is never rewritten (review R3f).
+    for (const content of ['{"remotes":"abc"}', "[]", "not json"]) {
+      writeFileSync(join(h.home, "remotes.json"), content);
+      expectHint(`remote add over ${content}`, await cli(owner, ["remote", "add", "win", "--ssh", "h"], { allowFailure: true }), "remote_config_invalid");
+      assert.equal(readFileSync(join(h.home, "remotes.json"), "utf8"), content, "the file is left as it was");
+    }
+    rmSync(join(h.home, "remotes.json"));
     // `--remote ""` never falls back to this machine's daemon: CLI and MCP refuse it.
     for (const blank of ["", "   "]) {
       const r = await cli(owner, ["--remote", blank, "tab", "list"], { allowFailure: true });
@@ -207,6 +228,20 @@ await h.run(async () => {
         env: { ...process.env, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}` }, timeout: 10000,
       }, (e, _o, err) => resolve({ code: e?.code ?? 0, err })));
       assert.equal(m.code, 1, `MCP --remote ${JSON.stringify(blank)} exits 1: ${m.err}`);
+    }
+    // MCP refuses a bad --remote while parsing its arguments: it exits at once with stdin still open,
+    // instead of serving and failing at the first tool call (review R3f).
+    for (const bad of ["-x", "中文", "a\nb", "CON"]) {
+      const m = await new Promise((resolve) => {
+        const child = execFile(process.execPath, [join(h.dist, "mcp.js"), "--remote", bad], {
+          env: { ...process.env, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}` }, timeout: 8000,
+        }, (e, _o, err) => resolve({ code: e?.code ?? 0, killed: e?.killed, err }));
+        child.stdin.on("error", () => {}); // keep stdin open: a running server would wait on it
+      });
+      assert.equal(m.killed, false, `MCP --remote ${JSON.stringify(bad)} did not keep running`);
+      assert.equal(m.code, 1, `MCP --remote ${JSON.stringify(bad)}: ${m.err}`);
+      assert.match(m.err, /invalid remote option/, m.err);
+      assert.doesNotMatch(m.err, /[\u4e00-\u9fff]/, "the name is escaped");
     }
     // A bad entry next to a good one: the good one is listed, the bad one skipped with a reason, and using it says the config is wrong.
     writeFileSync(join(h.home, "remotes.json"), JSON.stringify({ remotes: { good: { ssh: "h" }, num: { ssh: 123 } } }));

@@ -36,7 +36,7 @@ import { historyCommand } from "./commands/history.js";
 import { reconnectCommand, shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
 import { getDaemonPath } from "./daemon-manager.js";
 import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
-import { BUILD_COMMIT, browserModeDetail, errorInfoOf, hintedError, quoteValue, selectedRemoteName, setRemote, type BrowserModeAction } from "@ma-browser/shared";
+import { BUILD_COMMIT, browserModeDetail, errorInfoOf, hintedError, quoteValue, selectedRemoteName, setRemote, validRemoteName, type BrowserModeAction } from "@ma-browser/shared";
 
 declare const __BB_BROWSER_VERSION__: string;
 
@@ -305,6 +305,15 @@ async function main(): Promise<void> {
   }
   // `--remote ""` would select no remote, i.e. the local daemon and the user's own browser.
   if (parsed.flags.remote !== undefined && !parsed.flags.remote.trim()) parsed.badRemote = `--remote ${parsed.flags.remote}`;
+  // A remote name that breaks the naming rule is refused here, before it can reach any error text or command.
+  const remoteName = parsed.flags.remote ?? (process.env.MA_BROWSER_REMOTE?.trim() || undefined);
+  if (parsed.badRemote === undefined && remoteName !== undefined && !validRemoteName(remoteName)) {
+    const info = errorInfoOf(hintedError("bad_request", `invalid remote name ${quoteValue(remoteName)}`, "远程名只能用英文字母、数字、- 和 _，以字母或数字开头。先查看已登记的远程。", "ma-browser remote list"));
+    if (parsed.flags.json) console.log(JSON.stringify({ success: false, ...info }));
+    else console.error(`错误：${info.error}\n提示：${info.hint}\n下一步：${info.action}`);
+    process.exitCode = 1;
+    return;
+  }
   if (parsed.badRemote !== undefined) {
     const error = usageError(`invalid remote option: ${quoteValue(parsed.badRemote)} needs a remote name followed by a command`, [
       "用法：ma-browser --remote <name> <command>",
