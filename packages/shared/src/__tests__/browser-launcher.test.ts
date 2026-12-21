@@ -49,20 +49,23 @@ test("sweepIsolatedBrowsers removes only dead leftovers of its own home, never a
   const { sweepIsolatedBrowsers } = await import("../browser-launcher.js");
 
   const root = mkdtempSync(join(os.tmpdir(), "ma-sweep-test-"));
-  const saved = { TMPDIR: process.env.TMPDIR, BB_BROWSER_HOME: process.env.BB_BROWSER_HOME };
-  process.env.TMPDIR = join(root, "tmp");
+  // os.tmpdir() reads TMPDIR on POSIX and TEMP, then TMP, on Windows: point all three at the test dir.
+  const saved = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP, BB_BROWSER_HOME: process.env.BB_BROWSER_HOME };
+  const tmp = join(root, "tmp");
+  process.env.TMPDIR = process.env.TEMP = process.env.TMP = tmp;
   process.env.BB_BROWSER_HOME = join(root, "home-a");
-  mkdirSync(process.env.TMPDIR);
+  mkdirSync(tmp);
   // A PID that certainly belongs to no running process any more.
   const deadPid = spawnSync(process.execPath, ["-e", "0"]).pid!;
   const ownHome = join(root, "home-a", "browser");
   const make = (name: string, owner?: object) => {
-    const dir = join(process.env.TMPDIR!, name);
+    const dir = join(tmp, name);
     mkdirSync(join(dir, "profile"), { recursive: true });
     if (owner) writeFileSync(join(dir, "owner.json"), JSON.stringify(owner));
     return dir;
   };
   try {
+    assert.equal(os.tmpdir(), tmp, "the sweep scans the test's temp dir, not the system one");
     const mineDead = make("ma-browser-gray-mine", { daemonPid: deadPid, home: ownHome });
     const otherHome = make("ma-browser-gray-other", { daemonPid: deadPid, home: join(root, "home-b", "browser") });
     const liveDaemon = make("ma-browser-gray-live", { daemonPid: process.ppid, home: ownHome });
