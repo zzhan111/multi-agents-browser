@@ -179,7 +179,8 @@ ma-browser select @4 "option"   # 下拉选择
 ma-browser upload @6 "C:\Users\me\report.pdf"        # 上传文件（ref 指向 file input / 其 label / 外层容器）
 ma-browser upload "input[type=file]" ./a.png ./b.png  # 隐藏 input 没有 ref 时用 CSS 选择器；多文件需 input 带 multiple
 ma-browser press Enter          # 按键
-ma-browser press Control+a      # 组合键
+ma-browser press Tab            # 单个键：Enter、Tab、Escape、Backspace、ArrowDown 等；单个字符会被打进输入框
+# press 只按一个键，还不支持 Control+a 这类组合键（会把 a 打进输入框）；全选后改写请用 fill
 ma-browser scroll down          # 向下滚动（默认 300px）
 ma-browser scroll up 500        # 向上滚动 500px
 ```

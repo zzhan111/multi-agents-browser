@@ -2,9 +2,8 @@
  * press 命令 - 发送键盘按键
  * 用法：ma-browser press <key>
  *
- * key 支持格式：
- *   - 单键："Enter", "Tab", "Escape", "Backspace", "ArrowUp" 等
- *   - 组合键："Control+a", "Control+c", "Control+v"（用 + 分隔）
+ * key 只支持单个键："Enter", "Tab", "Escape", "Backspace", "ArrowUp" 等；单个字符会被打进输入框。
+ * 组合键（如 "Control+a"）还不支持：daemon 的 press 不处理修饰键，只会按下最后那个键。
  */
 
 import { hintedError } from "@ma-browser/shared";
@@ -58,7 +57,7 @@ export async function pressCommand(
   const { key, modifiers } = parseKey(keyString);
 
   if (!key) {
-    throw hintedError("bad_request", "Invalid key format", "按键写法如 Enter、Control+a、Shift+Tab。", "ma-browser --help");
+    throw hintedError("bad_request", "Invalid key format", "按键写法如 Enter、Tab、Escape；组合键还不支持。", "ma-browser --help");
   }
 
   // 构造请求

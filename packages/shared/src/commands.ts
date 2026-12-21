@@ -229,10 +229,10 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "press",
     action: "press",
-    description: "Press a keyboard key (e.g. Enter, Tab, Control+a)",
+    description: "Press one keyboard key (e.g. Enter, Tab, Escape, ArrowDown). Key combinations such as Control+a are not supported yet",
     category: "interact",
     args: z.object({
-      key: z.string().describe("Key name to press, e.g. Enter or Control+a"),
+      key: z.string().describe("One key name, e.g. Enter or Tab; a single character is typed into the focused field"),
       tab: z.string().optional().describe("Tab short ID"),
     }),
   },
