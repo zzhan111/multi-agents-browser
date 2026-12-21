@@ -219,7 +219,7 @@ ma-browser tab                  # 列出所有 tab
 ma-browser tab new [url]        # 新建 tab
 ma-browser tab 2                # 切换到第 2 个 tab（按 index）
 ma-browser tab select --id 123  # 切换到指定 tabId 的 tab
-ma-browser tab close            # 关闭当前 tab
+ma-browser tab close            # 关闭当前 tab（只限本会话打开或认领的，否则报错不关）
 ma-browser tab close 3          # 关闭第 3 个 tab（按 index）
 ma-browser tab close --id 123   # 关闭指定 tabId 的 tab
 ma-browser tab claim --id 123 --intent "核对订单"  # 独占 tab（其他 agent 操作会被拒绝）

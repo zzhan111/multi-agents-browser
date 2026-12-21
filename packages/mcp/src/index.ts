@@ -580,6 +580,44 @@ type ToolHandler = (args: Record<string, unknown>) => Promise<{
   isError?: boolean;
 }>;
 
+/** The accepted argument a misspelt one most likely meant: tabId, tab_id, targetId → tab. */
+function intendedArgument(key: string, accepted: string[]): string | undefined {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const k = norm(key);
+  return accepted.find((a) => norm(a) === k || `${norm(a)}id` === k)
+    ?? (accepted.includes("tab") && /^(?:target|page)?id$/.test(k) ? "tab" : undefined);
+}
+
+function unknownArgumentsResult(toolName: string, unknown: string[], accepted: string[]) {
+  const pairs = unknown.map((key) => [key, intendedArgument(key, accepted)] as const);
+  const named = pairs.map(([key, meant]) => (meant ? `"${key}" (expected "${meant}")` : `"${key}"`)).join(", ");
+  const fixes = pairs.map(([key, meant]) => (meant ? `\`${key}\` 应写作 \`${meant}\`` : `没有 \`${key}\` 这个参数`)).join("；");
+  return errorResult(hintedError(
+    "unknown_argument",
+    `Unknown argument ${named} for ${toolName}; accepted: ${accepted.join(", ") || "none"}`,
+    `参数名不对，这次什么也没做：${fixes}。改正参数名后重试`,
+    "",
+  ));
+}
+
+/**
+ * Register a tool that refuses arguments it does not know. The SDK would strip
+ * them silently, so a misspelt `tabId` turned browser_tab_close into "close
+ * the current tab". The schema passes unknown keys through to be named here.
+ */
+function tool<S extends z.ZodRawShape>(
+  name: string,
+  description: string,
+  shape: S,
+  handler: (args: z.infer<z.ZodObject<S>>) => ReturnType<ToolHandler>,
+): void {
+  server.registerTool(name, { description, inputSchema: z.object(shape).passthrough() }, async (args: Record<string, unknown>) => {
+    const unknown = Object.keys(args).filter((key) => !Object.hasOwn(shape, key));
+    if (unknown.length) return unknownArgumentsResult(name, unknown, Object.keys(shape));
+    return handler(args as z.infer<z.ZodObject<S>>);
+  });
+}
+
 /** fill/type: accept `value` as well as `text`; the daemon reads `text`. */
 const textInput = (cmd: CommandDef): ToolHandler => async (args) => {
   const { value, ...rest } = args;
@@ -786,10 +824,10 @@ for (const cmd of COMMANDS) {
 
   if (handler) {
     // Command with special handling
-    server.tool(toolName, cmd.description, cmd.args.shape, handler(cmd));
+    tool(toolName, cmd.description, cmd.args.shape, handler(cmd));
   } else {
     // Standard command: send to daemon and return data
-    server.tool(toolName, cmd.description, cmd.args.shape, async (args: Record<string, unknown>) => {
+    tool(toolName, cmd.description, cmd.args.shape, async (args: Record<string, unknown>) => {
       const resp = await runCommand(buildRequest(cmd, args));
       if (!resp.success) return responseError(resp);
       return textResult(resp.data || "Done");
@@ -798,7 +836,7 @@ for (const cmd of COMMANDS) {
 }
 
 // Browser mode is owned by the live daemon (zero-restart stealth on Windows, hot-swap fallback elsewhere).
-server.tool(
+tool(
   "browser_mode",
   "Query or switch the managed browser mode between headed (visible window for interactive login or verification) and headless (hidden in background). Preserves open tabs, in-page state, and short tab IDs without restarting the daemon.",
   {
@@ -818,7 +856,7 @@ server.tool(
 // browser_close_all — session-scoped, not in COMMANDS registry
 // ---------------------------------------------------------------------------
 
-server.tool(
+tool(
   "browser_close_all",
   "Close tabs opened by ma-browser during the current MCP session",
   {},
@@ -872,7 +910,7 @@ async function fetchSiteCatalog(query: CatalogQuery): Promise<AdapterCatalogResu
   });
 }
 
-server.tool(
+tool(
   "site_list",
   "List installed site adapters with install status. Returns {status, adapters, total, hint, action, sources}; status not_installed means the adapter library is missing (fix: site_update), not that no adapter exists.",
   {},
@@ -885,7 +923,7 @@ server.tool(
   }
 );
 
-server.tool(
+tool(
   "site_search",
   "Search installed site adapters by name, description, or domain; pass query \"\" with domain (e.g. x.com) to find every adapter for a site. Returns {status, adapters, hint, action, sources}: no_match = library installed but nothing matches; not_installed/empty = install with site_update; degraded = some files unreadable.",
   {
@@ -901,7 +939,7 @@ server.tool(
   }
 );
 
-server.tool(
+tool(
   "site_info",
   "Get adapter metadata including args, example, and domain",
   {
@@ -914,7 +952,7 @@ server.tool(
   }
 );
 
-server.tool(
+tool(
   "site_recommend",
   "Recommend adapters based on recent browsing history",
   {
@@ -934,7 +972,7 @@ server.tool(
   }
 );
 
-server.tool(
+tool(
   "site_run",
   "Run a site adapter and return its structured data",
   {
@@ -951,7 +989,7 @@ server.tool(
   }
 );
 
-server.tool(
+tool(
   "site_update",
   "Pull or clone the community adapter repository",
   {},

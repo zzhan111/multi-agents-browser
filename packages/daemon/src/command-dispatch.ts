@@ -147,6 +147,20 @@ function unresponsiveResponse(id: string, tab: TabState, session?: AgentSession)
 }
 
 /**
+ * A close that names no tab acts on the session's current tab, which may be a
+ * tab the session only selected or read (the user's, or another agent's).
+ */
+function notOwnTabCloseResponse(id: string, tab: TabState): Response {
+  return errorResponse(
+    id,
+    "not_own_tab",
+    `Tab ${tab.shortId} was not opened or claimed by this session; nothing was closed`,
+    "不带标签的关闭只关当前会话自己打开或认领的标签。当前标签不是，可能是用户或别的 agent 的，它还开着。要关本会话的标签，先用 tab list 找到它的短 ID，再用 tab close --id 指定",
+    "ma-browser tab list",
+  );
+}
+
+/**
  * open or refresh replaced a hung or crashed page (the navigation was sent),
  * but the page did not answer within OPEN_RECOVER_MS: still loading, or stuck too.
  */
@@ -1421,6 +1435,17 @@ async function dispatchUnchecked(
     return ok(request.id, result as unknown as ExtResponseData);
   }
 
+  // Never guess which tab to switch to: the first tab is usually the user's own.
+  if (request.action === "tab_select" && tabRef === undefined && request.index === undefined) {
+    return errorResponse(
+      request.id,
+      "tab_required",
+      "tab_select got no tab or index; nothing was selected",
+      "没有指定要切换到哪个标签，ma-browser 不会默认选第 1 个。先用 tab list 查看标签，再把短 ID 作为 `tab` 参数传入（CLI 写作 tab select <短ID>）",
+      "ma-browser tab list",
+    );
+  }
+
   // An explicit index for tab select/close is the caller's own choice, so it
   // needs no current tab; it does not move the session's current tab either.
   const byIndex = tabRef === undefined && request.index !== undefined &&
@@ -1567,6 +1592,7 @@ async function dispatchUnchecked(
     }
 
     case "close": {
+      if (request.tabId === undefined && !isOwnTab(tab, session?.id)) return notOwnTabCloseResponse(request.id, tab);
       const seq = tab.recordAction();
       await cdp.closeTarget(target.id);
       return ok(request.id, { tab: shortId, seq });
@@ -1921,8 +1947,8 @@ async function dispatchUnchecked(
 
       if (request.tabId !== undefined) {
         selected = cdp.findPageTarget(targets, String(request.tabId));
-      } else {
-        selected = targets[request.index ?? 0];
+      } else if (request.index !== undefined) {
+        selected = targets[request.index];
       }
 
       if (!selected) return fail(request.id, `Tab not found: ${request.tabId ?? `#${request.index ?? 0}`}`);
@@ -1948,7 +1974,9 @@ async function dispatchUnchecked(
       } else if (request.index !== undefined) {
         selected = targets[request.index];
       } else {
-        // No tab named: close this session's current tab (resolved above), never targets[0].
+        // No tab named: close this session's current tab (resolved above), never targets[0],
+        // and only when this session opened or claimed it.
+        if (!isOwnTab(tab, session?.id)) return notOwnTabCloseResponse(request.id, tab);
         selected = targets.find((t) => t.id === target.id);
       }
 

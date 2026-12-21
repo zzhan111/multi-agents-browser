@@ -323,7 +323,7 @@ await h.run(async () => {
       await def.fail("mcp site_info missing", "site_info", { name: "nope/missing" }, "adapter_not_found");
       await full.fail("mcp site_run missing", "site_run", { name: "nope/missing" }, "adapter_not_found");
       await withBody.fail("mcp --with-body on another session's tab", "browser_network", { networkCommand: "requests", withBody: true, tab }, "permission");
-      await full.ok("browser_tab_claim", { tab, force: true });
+      await full.ok("browser_tab_claim", { tab });
       await full.fail("mcp task_update on a tab claimed without intent", "browser_task_update", { tab, progress: "x" }, "not_bound");
       await full.ok("browser_tab_release", { tab });
     } finally {
