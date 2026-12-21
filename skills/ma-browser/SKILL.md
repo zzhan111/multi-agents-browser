@@ -178,9 +178,13 @@ ma-browser uncheck @7           # 取消勾选
 ma-browser select @4 "option"   # 下拉选择
 ma-browser upload @6 "C:\Users\me\report.pdf"        # 上传文件（ref 指向 file input / 其 label / 外层容器）
 ma-browser upload "input[type=file]" ./a.png ./b.png  # 隐藏 input 没有 ref 时用 CSS 选择器；多文件需 input 带 multiple
-ma-browser press Enter          # 按键
-ma-browser press Tab            # 单个键：Enter、Tab、Escape、Backspace、ArrowDown 等；单个字符会被打进输入框
-# press 只按一个键，还不支持 Control+a 这类组合键（会把 a 打进输入框）；全选后改写请用 fill
+ma-browser press Tab            # 焦点移到下一个元素
+ma-browser press Enter          # 页面脚本自己监听的 Enter（如搜索框）；焦点在链接上时打开链接
+# press 只把一个按键事件发给页面脚本，不会触发浏览器自带的编辑和提交动作：
+#   能用：Tab 移焦点；输入单个字符；ArrowDown 切换原生下拉框；页面 JS 监听的 Enter、Escape；焦点在链接上时按 Enter
+#   不能用：Backspace、Delete 删字；Enter 提交原生表单、在 textarea 里换行；Escape 关闭原生 dialog；
+#           方向键移动输入框里的光标；Control+a 这类组合键（会把 a 打进输入框）
+# 改文字用 fill，提交用 click 点提交按钮
 ma-browser scroll down          # 向下滚动（默认 300px）
 ma-browser scroll up 500        # 向上滚动 500px
 ```

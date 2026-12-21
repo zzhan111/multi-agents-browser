@@ -229,10 +229,10 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "press",
     action: "press",
-    description: "Press one keyboard key (e.g. Enter, Tab, Escape, ArrowDown). Key combinations such as Control+a are not supported yet",
+    description: "Send one key event to the page's scripts: Tab moves focus, a single character is typed, ArrowDown changes a native select, Enter and Escape reach the page's own key listeners, Enter on a focused link opens it. It does not trigger the browser's built-in editing or submit actions: Backspace and Delete do not delete text, Enter does not submit a native form or add a newline in a textarea, Escape does not close a native dialog, arrow keys do not move the caret. Use fill to change text and click the submit button to submit. Key combinations such as Control+a are not supported",
     category: "interact",
     args: z.object({
-      key: z.string().describe("One key name, e.g. Enter or Tab; a single character is typed into the focused field"),
+      key: z.string().describe("One key name, e.g. Tab or Enter; a single character is typed into the focused field"),
       tab: z.string().optional().describe("Tab short ID"),
     }),
   },
