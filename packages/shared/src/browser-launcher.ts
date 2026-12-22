@@ -22,6 +22,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { seedNewProfileLocalState } from "./chrome-local-state.mjs";
 import { DAEMON_DIR, isProcessAlive } from "./daemon-client.js";
 import {
   readPersistedBrowserMode,
@@ -310,6 +311,8 @@ export async function launchManagedBrowser(
   // The profile holds the agents' logins: keep it private even if an older
   // version created it world-readable.
   try { chmodSync(profileDir, 0o700); } catch {}
+  // A first launch on Windows would otherwise try a blank-password logon (see chrome-local-state.mjs).
+  seedNewProfileLocalState(profileDir);
 
   const initial = resolveInitialBrowserMode();
   const mode = options.mode ?? initial.mode;
@@ -511,6 +514,8 @@ export async function launchIsolatedBrowser(options: { headed?: boolean } = {}):
   ];
   let spawned: SpawnedBrowser | null = null;
   try {
+    // Before the first start, so Chromium never tries a blank-password logon (see chrome-local-state.mjs).
+    seedNewProfileLocalState(path.join(dir, "profile"));
     spawned = spawnAnnouncingBrowser(executable, args, { windowsHide: !headed });
     const pid = spawned.child.pid;
     if (pid === undefined) throw new Error(`Could not start ${executable}`);

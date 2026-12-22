@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -35,6 +36,7 @@ const site = createServer((req, res) => {
 await new Promise((r) => site.listen(0, "127.0.0.1", r));
 const origin = `http://127.0.0.1:${site.address().port}`;
 
+seedNewProfileLocalState(join(home, "profile"));
 const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${join(home, "profile")}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
 for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`); break; } catch { await sleep(100); } }
 const daemon = spawn(process.execPath, [daemonPath, "--port", String(HTTP_PORT), "--cdp-port", String(CDP_PORT)], { env: { ...process.env, BB_BROWSER_HOME: home }, stdio: "ignore" });

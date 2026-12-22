@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { servePages } from "./lib/helpers.mjs";
 import { rawCdp, refByName } from "./lib/targeting.mjs";
+import { seedNewProfileLocalState } from "../../packages/shared/src/chrome-local-state.mjs";
 
 const PAGE = `<title>reattach</title><div id="box"><button id="btn-a">Alpha</button><button id="btn-b">Beta</button></div>
 <script>window.hits = []; document.addEventListener("click", (e) => window.hits.push(e.target.id), true);</script>`;
@@ -17,6 +18,7 @@ export default async function ({ check, cli, sleep, freePort, home }) {
   const site = await servePages({ "/": PAGE });
   const port = await freePort();
   const B = String(port);
+  seedNewProfileLocalState(join(home, "reattach-profile"));
   const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(home, "reattach-profile")}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
   for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); break; } catch { await sleep(100); } }
   const raw = await rawCdp(port);

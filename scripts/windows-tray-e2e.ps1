@@ -138,6 +138,11 @@ param([string]`$Command = '')
 if (`$Command) { & '$repo\scripts\windows-tray.ps1' -Command `$Command } else { & '$repo\scripts\windows-tray.ps1' }
 "@
   $chromeExe = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  # A fresh profile makes Chrome 153+ try a blank-password logon (event 4625, account lockout);
+  # the repo's shared seedNewProfileLocalState writes the Local State that turns that off.
+  $seedModule = (New-Object System.Uri (Join-Path $repo 'packages\shared\src\chrome-local-state.mjs')).AbsoluteUri
+  & $node --input-type=module -e "import { seedNewProfileLocalState } from '$seedModule'; seedNewProfileLocalState(process.argv[1]);" "$TestDir\chrome-profile"
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$TestDir\chrome-profile\Local State")) { throw 'Could not write Local State for the test Chrome profile' }
   $chrome = Start-Process -FilePath $chromeExe -PassThru -WindowStyle Hidden -ArgumentList @(
     '--headless=new', "--remote-debugging-port=$ChromePort", "--user-data-dir=`"$TestDir\chrome-profile`"",
     '--no-first-run', '--no-default-browser-check', 'about:blank')

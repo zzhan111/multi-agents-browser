@@ -6,6 +6,7 @@ import { mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { seedNewProfileLocalState } from "../../packages/shared/src/chrome-local-state.mjs";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Picked below Linux's ephemeral range (32768+), so Chrome's outgoing sockets
@@ -51,6 +52,7 @@ export async function startHarness({ daemonEnv = {} } = {}) {
   const origin = `http://127.0.0.1:${site.address().port}`;
 
   async function startBrowser(port, profile) {
+    seedNewProfileLocalState(profile);
     const proc = spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--disable-crash-reporter", "--disable-features=SpareRendererForSitePerProcess", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
     children.add(proc);
     for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); return proc; } catch { await sleep(100); } }

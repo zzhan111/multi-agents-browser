@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cliText, mcpClient } from "./lib/helpers.mjs";
+import { seedNewProfileLocalState } from "../../packages/shared/src/chrome-local-state.mjs";
 
 const hasShape = (r) => typeof r.error === "string" && r.error && typeof r.hint === "string" && r.hint && typeof r.action === "string";
 
@@ -65,6 +66,7 @@ export default async function (ctx) {
     const home = mkdtempSync(join(tmpdir(), "ma-e2e-13-"));
     const cdpPort = await freePort();
     const httpPort = await freePort();
+    seedNewProfileLocalState(join(home, "profile"));
     const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${join(home, "profile")}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
     const daemon = spawn(process.execPath, [join(ctx.dist, "daemon.js"), "--port", String(httpPort), "--cdp-port", String(cdpPort), "--strict-cdp"], { env: { ...process.env, BB_BROWSER_HOME: home, MA_BROWSER_NO_LAUNCH: "1" }, stdio: "ignore" });
     const run = (args) => cli("item13-cdp", args, { allowFailure: true, homeDir: home });

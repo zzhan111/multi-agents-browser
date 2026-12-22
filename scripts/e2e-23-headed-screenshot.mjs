@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
+import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const HYPR = !!process.env.HYPRLAND_INSTANCE_SIGNATURE && !!process.env.DISPLAY;
 const hypr = (...a) => execFileSync("hyprctl", a, { encoding: "utf8" });
@@ -54,6 +55,7 @@ await h.run(async () => {
       if (rule) {
         hypr("eval", `${rule} = hl.window_rule({ match = { class = "^${cls}$" }, float = true, no_initial_focus = true, size = "800 600", move = "40 40", suppress_event = "activate activatefocus" })`);
       }
+      seedNewProfileLocalState(join(h.home, "headed-profile"));
       const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", [`--remote-debugging-port=${port}`, `--user-data-dir=${join(h.home, "headed-profile")}`, `--class=${cls}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--window-size=1024,768", "about:blank"], { stdio: "ignore", env: process.env });
       try {
         for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); break; } catch { await sleep(100); } }

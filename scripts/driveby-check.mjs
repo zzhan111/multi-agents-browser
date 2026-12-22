@@ -14,6 +14,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const dist = resolve(process.argv[2] ?? "dist");
 const chromium = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
@@ -55,6 +56,7 @@ async function scenario(name, chromeFlags) {
   await new Promise((r) => evil.listen(EVIL, "127.0.0.1", r));
   const flags = chromeFlags.map((f) => f.replace("EVIL_PORT", String(EVIL)));
 
+  seedNewProfileLocalState(join(home, "profile"));
   const chrome = spawn(chromium, ["--headless=new", `--remote-debugging-port=${CDP}`, `--user-data-dir=${join(home, "profile")}`, "--no-first-run", ...flags, "about:blank"], { stdio: "ignore" });
   const daemon = spawn(process.execPath, [join(dist, "daemon.js"), "--port", String(HTTP), "--cdp-port", String(CDP), "--strict-cdp"], { env: { ...process.env, BB_BROWSER_HOME: home }, stdio: "ignore" });
   try {

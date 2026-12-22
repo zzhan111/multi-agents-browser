@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const dist = resolve(process.argv[2] ?? "dist");
 const home = mkdtempSync(join(tmpdir(), "ma-e2e-"));
@@ -69,6 +70,7 @@ async function(args) {
 let chrome;
 let daemon;
 async function startBrowser() {
+  seedNewProfileLocalState(join(home, "browser", "profile"));
   chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${join(home, "browser", "profile")}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
   for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`); return; } catch { await sleep(100); } }
   throw new Error("Chromium did not expose CDP");
@@ -114,6 +116,7 @@ async function closeBrowser(proc = chrome, port = CDP_PORT) {
 // A second, unmanaged Chromium standing in for the user's own debuggable Chrome.
 let userChrome;
 async function startUserBrowser(port) {
+  seedNewProfileLocalState(join(home, "user-profile"));
   userChrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(home, "user-profile")}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
   for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); return; } catch { await sleep(100); } }
   throw new Error("user Chromium did not expose CDP");
@@ -457,6 +460,7 @@ try {
     const tabs = async () => (await cli("agent-a", ["tab"])).data.tabs;
     const evidence = process.env.E2E_EVIDENCE_DIR;
     // Evidence: a one-shot Chromium (own throwaway profile) renders the report page.
+    seedNewProfileLocalState(join(home, "shot-profile"));
     const shot = (step) => evidence && new Promise((r, reject) => execFile(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--user-data-dir=${join(home, "shot-profile")}`, `--screenshot=${join(evidence, `${step}.png`)}`, "--window-size=1000,420", `${base}report?step=${encodeURIComponent(step)}`], { timeout: 30000 }, (e) => (e ? reject(e) : r())));
     let base;
     try {

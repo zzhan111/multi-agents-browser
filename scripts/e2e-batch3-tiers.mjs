@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
+import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 const HYPR = !!process.env.HYPRLAND_INSTANCE_SIGNATURE && !process.env.CI;
@@ -188,6 +189,7 @@ await h.run(async () => {
       throw new Error("orange daemon did not connect");
     };
     try {
+      seedNewProfileLocalState(join(home, "decoy"));
       decoy = spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${decoyPort}`, `--user-data-dir=${join(home, "decoy")}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
       for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${decoyPort}/json/version`); break; } catch { await sleep(100); } }
       if (HYPR) {
