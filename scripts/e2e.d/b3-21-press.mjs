@@ -4,6 +4,7 @@
 // Every case is reported (so a run on old code lists what fails), then asserted.
 import assert from "node:assert/strict";
 import { cliText, mcpClient, servePages } from "./lib/helpers.mjs";
+import { closeTabsOn } from "./lib/targeting.mjs";
 
 // The wording rule from this checkout's build (also when testing another dist).
 const { errorInfoProblems } = await import(new URL("../../packages/shared/dist/index.js", import.meta.url).href);
@@ -219,6 +220,8 @@ export default async function (ctx) {
       assert.deepEqual(failures, [], `${failures.length} press cases failed`);
     });
   } finally {
+    // Close this check's tabs, like the other checks, so later checks see the browser as they expect.
+    await closeTabsOn(cli, [pages.origin]);
     pages.close();
   }
 }
