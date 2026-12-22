@@ -212,6 +212,7 @@ export const ERROR_ADVICE = new RegExp(
 /** A command segment: optional VAR=value assignments, then a known program, then its arguments. */
 const KNOWN_COMMAND = /^(?:[A-Z_]+=\S+ )*(?:ma-browser|ma-browser-mcp|git|pnpm|npm|node|systemctl|journalctl|mise|cd|bash|sh|powershell|schtasks|ssh|chmod|ls)(?: |$)/;
 const MCP_TOOL = /^(?:browser|site)_[a-z_]+$/;
+const WORD = "\uE000";
 const isControl = (ch: string) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f;
 
 /**
@@ -231,7 +232,9 @@ function isOneCommand(action: string): boolean {
   const chars = [...action];
   if (chars.some(isControl)) return false;
   let nonAscii = 0;
-  // Each part as the shell sees its words: quoted text stands in as Q, an escaped character as E.
+  // Each part as the shell sees its words: quoted text and an escaped character stand in as
+  // WORD, a character no input has here (non-ASCII is refused outside quotes) and no
+  // variable name or program name contains, so a quote or escape never makes a name.
   const parts: string[] = [];
   let part = "";
   for (let i = 0; i < chars.length; ) {
@@ -240,13 +243,13 @@ function isOneCommand(action: string): boolean {
     if (c === "\\") {
       // An escaped character is a literal one, but never a command separator.
       if (next === undefined || next.codePointAt(0)! > 0x7e || ";|&`".includes(next)) return false;
-      part += "E";
+      part += WORD;
       i += 2;
     } else if (c === "'") {
       const end = chars.indexOf("'", i + 1);
       if (end < 0) return false;
       nonAscii += chars.slice(i + 1, end).filter((ch) => ch.codePointAt(0)! > 0x7e).length;
-      part += "Q";
+      part += WORD;
       i = end + 1;
     } else if (c === '"') {
       let j = i + 1;
@@ -256,7 +259,7 @@ function isOneCommand(action: string): boolean {
         else if (chars[j].codePointAt(0)! > 0x7e) nonAscii++;
       }
       if (j >= chars.length) return false;
-      part += "Q";
+      part += WORD;
       i = j + 1;
     } else if (c === "&" && next === "&") {
       parts.push(part);

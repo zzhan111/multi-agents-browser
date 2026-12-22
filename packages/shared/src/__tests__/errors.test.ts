@@ -270,3 +270,28 @@ test("the action quote() in mcp/src/index.ts builds passes the checker, also for
     assert.deepEqual(errorInfoProblems({ action }), [], action);
   }
 });
+
+test("a quote or escape in a variable name or program name is no assignment or known program (R21f)", () => {
+  const refused = [
+    // R21f N77-N84: bash runs ./pwned=1 or a=1, not ma-browser.
+    "'./pwned'=1 ma-browser status",
+    "''=1 ma-browser status",
+    "\\a=1 ma-browser status",
+    "FOO'bar'=1 ma-browser status",
+    "A\\B=1 ma-browser status",
+    "ma-browser status && './pwned'=1 ma-browser tab list",
+    '"./pwned"=1 ma-browser status',
+    "\\.\\/\\p\\w\\n\\e\\d=1 ma-browser status",
+    // A quoted or escaped piece next to a program name does not spell a known program.
+    "'m'a-browser status",
+    "s'h' -c x",
+    "ma-browser'x' status",
+    "ma-browser\\x status",
+    '"ma-browser" status',
+    "\\ma-browser status",
+  ];
+  for (const action of refused) assert.notDeepEqual(errorInfoProblems({ action }), [], action);
+  for (const action of ["VAR='a b' ma-browser status", 'VAR="a b" ma-browser status', "VAR=a\\ b ma-browser status", "ma-browser press 'x'"]) {
+    assert.deepEqual(errorInfoProblems({ action }), [], action);
+  }
+});
