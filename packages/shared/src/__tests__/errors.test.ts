@@ -86,3 +86,73 @@ test("the hint checker sees prose inside backticks and after a command; action i
   assert.notDeepEqual(errorInfoProblems({ action: "ma-browser press Control+中" }), []);
   assert.notDeepEqual(errorInfoProblems({ action: "ma-browser press 'Control+\n'" }), []);
 });
+
+test("an action is one command that pastes into a shell as is (R21d, 54 constructed actions)", () => {
+  // Table A: violations before e9b91c0; only the three quoted keys pass.
+  const a: [string, boolean][] = [
+    ["ma-browser press 'Control+中'", true],
+    ['ma-browser press "Control+中"', true],
+    ["ma-browser press '中'", true],
+    ["ma-browser press 'x' Control+中 'y'", false],
+    ['ma-browser press "x" Control+中 "y"', false],
+    ["ma-browser press 'x' Control+中 '", false],
+    ["ma-browser press '' Control+中 '", false],
+    ["ma-browser press 'x' 然后重试 'y'", false],
+    ['ma-browser press "" 然后重试 "', false],
+    ["ma-browser press 'Control+中'; ls", false],
+    ["ma-browser press 'Control+中' && rm x", false],
+    ["ma-browser press 'Control+中' | cat", false],
+    ["ma-browser press 'Control+中' `echo b`", false],
+    ["ma-browser press 'x' '然后重试'", false],
+    ["ma-browser status '请先登录再重试'", false],
+    ['ma-browser press "请先重启浏览器"', false],
+  ];
+  // Table B: passed before and after e9b91c0; only the && recovery command is fine.
+  const b: [string, boolean][] = [
+    ["ma-browser press é", false],
+    ["ma-browser press Control+é", false],
+    ["ma-browser press あ", false],
+    ["ma-browser press 한", false],
+    ["ma-browser press 🔥", false],
+    ["ma-browser press a; ls", false],
+    ["ma-browser press a && rm x", false],
+    ["ma-browser press a | cat", false],
+    ["ma-browser press a `echo b`", false],
+    ["ma-browser press a $(id)", false],
+    ["ma-browser press a || true", false],
+    ["ma-browser daemon shutdown && ma-browser tab list", true],
+    ["ma-browser press 'a\rb'", false],
+    ["ma-browser press 'a\tb'", false],
+    ["ma-browser press 'a\u0000b'", false],
+    ["ma-browser press 'a\u007fb'", false],
+    ["ma-browser press 'a", false],
+    ['ma-browser press "a', false],
+  ];
+  // Table C: unchanged.
+  const c: [string, boolean][] = [
+    ["ma-browser press 'Control+é'", true],
+    ["ma-browser press 'Control+;'", true],
+    ["ma-browser press Control+中", false],
+    ["ma-browser press 中", false],
+    ["ma-browser press 'a\nb'", false],
+    ['ma-browser press "a\nb"', false],
+    ["ma-browser press 'Control+\n'", false],
+    ["restart the daemon", false],
+    ["rm -rf /tmp/x", false],
+    ["curl http://127.0.0.1:19824/status", false],
+    ["请先登录", false],
+    ["foo_bar", false],
+    ["ma-browser status\nma-browser tab list", false],
+    ["ma-browser press a\necho hi", false],
+    ["ma-browser press 'Control+中'\nma-browser tab list", false],
+    ["ma-browser press 'x' 然后重试", false],
+    ["ma-browser open https://a.test 然后登录", false],
+    ['ma-browser open "https://a.test" 然后点击 "登录"', false],
+    ["ma-browser press 'Control+中", false],
+    ['ma-browser press "Control+中', false],
+  ];
+  assert.equal(a.length + b.length + c.length, 54);
+  for (const [action, ok] of [...a, ...b, ...c]) {
+    assert.equal(errorInfoProblems({ action }).length === 0, ok, JSON.stringify(action));
+  }
+});

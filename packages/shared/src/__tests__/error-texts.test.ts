@@ -150,7 +150,9 @@ export function scanSources(files: string[]): Found[] {
       if (!node) return;
       const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
       // Unknown parts: a neutral word in an error, a non-letter in a hint.
-      for (const text of texts(node, role === "error" ? "X" : "〓")) found.push({ where: `${relative(packagesDir, source.fileName)}:${line}`, role, text });
+      // An unknown interpolation stands in as 〓 in a hint (not English prose) and as an
+      // ASCII word in an error or action (a tab id, a path), so neither is judged as prose.
+      for (const text of texts(node, role === "hint" ? "〓" : "X")) found.push({ where: `${relative(packagesDir, source.fileName)}:${line}`, role, text });
     };
     const visit = (node: ts.Node) => {
       if (ts.isCallExpression(node) || ts.isNewExpression(node)) {

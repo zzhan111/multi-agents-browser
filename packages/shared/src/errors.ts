@@ -191,7 +191,7 @@ export function errorInfoProblems(info: { error?: string; hint?: string; action?
     if (p) problems.push(`hint ${p}: ${hint}`);
     if (error.includes(hint)) problems.push(`hint repeated in the error: ${error}`);
   }
-  if (action && !ACTION_COMMAND.test(action)) problems.push(`action is not one runnable command: ${action}`);
+  if (action && !isOneCommand(action)) problems.push(`action is not one runnable command: ${action}`);
   return problems;
 }
 
@@ -209,8 +209,46 @@ export const ERROR_ADVICE = new RegExp(
   "i",
 );
 
-/** One command line (a known program, then arguments) or one MCP tool name; no prose, no second line. */
-const ACTION_COMMAND = /^(?:(?:[A-Z_]+=\S+ )*(?:ma-browser|ma-browser-mcp|git|pnpm|npm|node|systemctl|journalctl|mise|cd|bash|sh|powershell|schtasks|ssh|chmod|ls)(?: (?:'[^'\n]*'|"[^"\n]*"|[^\n\p{Script=Han}])*)?|(?:browser|site)_[a-z_]+)$/u;
+/** A command segment: optional VAR=value assignments, then a known program, then its arguments. */
+const KNOWN_COMMAND = /^(?:[A-Z_]+=\S+ )*(?:ma-browser|ma-browser-mcp|git|pnpm|npm|node|systemctl|journalctl|mise|cd|bash|sh|powershell|schtasks|ssh|chmod|ls)(?: |$)/;
+const MCP_TOOL = /^(?:browser|site)_[a-z_]+$/;
+const isControl = (ch: string) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f;
+
+/**
+ * One MCP tool name, or one command line that pastes into a shell as is:
+ *   - quotes pair up and close on the same line; inside them no control character
+ *     and at most one non-ASCII character (a key such as 'Control+中', not prose)
+ *   - outside quotes only printable ASCII, and no ; | ` & or $( (so no second
+ *     command), except " && " joining commands that each start with a known program
+ */
+function isOneCommand(action: string): boolean {
+  if (MCP_TOOL.test(action)) return true;
+  const segments: string[] = [];
+  let segment = "";
+  for (let i = 0; i < action.length; ) {
+    const c = action[i];
+    if (c === "'" || c === '"') {
+      const end = action.indexOf(c, i + 1);
+      if (end < 0) return false;
+      const inner = [...action.slice(i + 1, end)];
+      if (inner.some(isControl) || inner.filter((ch) => ch.codePointAt(0)! > 0x7e).length > 1) return false;
+      // A double-quoted string still runs `...` and $(...).
+      if (c === '"' && (inner.includes("`") || inner.join("").includes("$("))) return false;
+      segment += action.slice(i, end + 1);
+      i = end + 1;
+    } else if (action.startsWith(" && ", i)) {
+      segments.push(segment);
+      segment = "";
+      i += 4;
+    } else {
+      if (isControl(c) || c.charCodeAt(0) > 0x7e || ";|`&".includes(c) || action.startsWith("$(", i)) return false;
+      segment += c;
+      i += 1;
+    }
+  }
+  segments.push(segment);
+  return segments.every((s) => KNOWN_COMMAND.test(s));
+}
 
 const COMMAND = String.raw`(?:ma-browser(?:-mcp)?|git|pnpm|npm|systemctl|journalctl|node|mise)`;
 /** A command line: the program, up to two subcommand words, then only flags, flag values and non-word arguments. */
