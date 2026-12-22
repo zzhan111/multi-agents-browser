@@ -83,19 +83,47 @@ export interface KeyPressError { error: string; hint: string; action: string }
 
 const COMMON = "常用键名：Enter、Tab、Backspace、Delete、Escape、ArrowUp、ArrowDown、ArrowLeft、ArrowRight、Home、End、PageUp、PageDown、Space、F1 到 F12，或单个字符；组合键写成 Control+a、Shift+Tab。";
 
-function badName(name: string, whole: string, isModifier: boolean): KeyPressError {
+const MISSING: KeyPressError = { error: "Missing argument: key", hint: `缺少键名。${COMMON}`, action: "ma-browser --help" };
+const isModifier = (name: string) => (MODIFIER_NAMES as readonly string[]).includes(name);
+
+/** The right spelling of a modifier or key name written in the wrong case or as a common alias. */
+function fixName(name: string, modifier: boolean): string | undefined {
   const lower = name.toLowerCase();
-  const fixed = isModifier
-    ? MODIFIER_NAMES.find((m) => m.toLowerCase() === lower) ?? (ALIASES[lower] && (MODIFIER_NAMES as readonly string[]).includes(ALIASES[lower]) ? ALIASES[lower] : undefined)
+  const fixed = modifier
+    ? MODIFIER_NAMES.find((m) => m.toLowerCase() === lower) ?? ALIASES[lower]
     : [...KEYS.keys()].find((k) => k.length > 1 && k.toLowerCase() === lower) ?? ALIASES[lower];
-  if (fixed) {
-    const correct = whole.split(name).join(fixed);
-    const why = fixed.toLowerCase() === lower ? "键名区分大小写，" : "";
-    return { error: `Unknown key name: ${name}`, hint: `${why}“${name}”应写成“${fixed}”。`, action: `ma-browser press ${correct}` };
+  return fixed && (!modifier || isModifier(fixed)) ? fixed : undefined;
+}
+
+/**
+ * Check every name in the combination at once, so the action is the fully
+ * correct spelling (Ctrl+enter -> Control+Enter, Control+Control+a -> Control+a).
+ */
+function comboProblem(key: string, modifiers: string[]): KeyPressError | null {
+  const known = (k: string) => KEYS.has(k) || [...k].length === 1;
+  const fixes: [string, string][] = [];
+  const mods: string[] = [];
+  for (const m of modifiers) {
+    const fixed = isModifier(m) ? m : fixName(m, true);
+    if (!fixed) return { error: `Unknown modifier: ${m}`, hint: "修饰键只能写 Control、Alt、Shift、Meta，例如 Control+a、Shift+Tab。", action: "ma-browser --help" };
+    if (fixed !== m) fixes.push([m, fixed]);
+    mods.push(fixed);
   }
-  return isModifier
-    ? { error: `Unknown modifier: ${name}`, hint: `修饰键只能写 Control、Alt、Shift、Meta，例如 Control+a、Shift+Tab。`, action: "ma-browser --help" }
-    : { error: `Unknown key name: ${name}`, hint: COMMON, action: "ma-browser --help" };
+  const mainKey = known(key) ? key : fixName(key, false);
+  if (!mainKey) return { error: `Unknown key name: ${key}`, hint: COMMON, action: "ma-browser --help" };
+  if (mainKey !== key) fixes.push([key, mainKey]);
+  // A modifier written twice, also as the main key (Control+Control).
+  const dup = mods.find((m, i) => mods.indexOf(m) !== i || m === mainKey);
+  if (!fixes.length && !dup) return null;
+  const correct = [...new Set(mods)].filter((m) => m !== mainKey).concat(mainKey).join("+");
+  const caseOnly = fixes.some(([from, to]) => from.toLowerCase() === to.toLowerCase());
+  const sentences = fixes.map(([from, to]) => `“${from}”应写成“${to}”`);
+  if (dup) sentences.push(`修饰键“${dup}”写了两次，每个只写一次`);
+  return {
+    error: fixes.length ? `Unknown key name: ${fixes[0][0]}` : `Duplicate modifier: ${dup}`,
+    hint: `键名写法不对${caseOnly ? "（区分大小写）" : ""}：${sentences.join("，")}。`,
+    action: `ma-browser press ${correct}`,
+  };
 }
 
 /** Split "Control+Shift+Tab" into modifiers and the main key ("Control++" presses "+"). */
@@ -113,10 +141,9 @@ export function parseKeyCombo(keyString: string): { key: string; modifiers: stri
 
 /** Check a key string; returns why it is wrong and the correct spelling, or null. */
 export function keyComboProblem(keyString: string): KeyPressError | null {
-  if (!keyString) return { error: "Missing argument: key", hint: COMMON, action: "ma-browser press Enter" };
+  if (!keyString) return MISSING;
   const { key, modifiers } = parseKeyCombo(keyString);
-  const plan = keyPressPlan(key, modifiers, keyString);
-  return Array.isArray(plan) ? null : plan;
+  return comboProblem(key, modifiers);
 }
 
 export interface KeyEvent {
@@ -136,13 +163,12 @@ export interface KeyEvent {
  * The Input.dispatchKeyEvent params for one press: modifiers down in order, the
  * key down and up, modifiers up in reverse; or what is wrong with the names.
  */
-export function keyPressPlan(key: string, modifiers: string[] = [], whole = [...modifiers, key].join("+")): KeyEvent[] | KeyPressError {
-  if (!key) return { error: "Missing argument: key", hint: COMMON, action: "ma-browser press Enter" };
-  for (const m of modifiers) if (!(MODIFIER_NAMES as readonly string[]).includes(m)) return badName(m, whole, true);
-  let def = KEYS.get(key);
+export function keyPressPlan(key: string, modifiers: string[] = []): KeyEvent[] | KeyPressError {
+  if (!key) return MISSING;
+  const problem = comboProblem(key, modifiers);
+  if (problem) return problem;
   // Any other single character (such as 中 or é) is typed as text.
-  if (!def && [...key].length === 1) def = { key, code: "", keyCode: 0, text: key };
-  if (!def) return badName(key, whole, false);
+  const def = KEYS.get(key) ?? { key, code: "", keyCode: 0, text: key };
 
   const mods = modifiers as ModifierName[];
   let bits = 0;
@@ -151,10 +177,13 @@ export function keyPressPlan(key: string, modifiers: string[] = [], whole = [...
     type, key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, nativeVirtualKeyCode: d.keyCode, modifiers: bits,
     ...(d.location ? { location: d.location } : {}), ...extra,
   });
+  // Like a real keyboard: a modifier's keydown already carries its own bit, its keyup no longer does.
   for (const m of mods) {
     bits |= MODIFIER_BIT[m];
     events.push(event("rawKeyDown", KEYS.get(m)!));
   }
+  const ownBit = isModifier(def.key) ? MODIFIER_BIT[def.key as ModifierName] : 0;
+  bits |= ownBit;
 
   const shifted = mods.includes("Shift") && def.shiftKey ? { ...def, key: def.shiftKey, text: def.text && def.shiftKey } : def;
   const shortcut = mods.includes("Control") || mods.includes("Meta") || mods.includes("Alt");
@@ -166,6 +195,7 @@ export function keyPressPlan(key: string, modifiers: string[] = [], whole = [...
     ...(text ? { text, unmodifiedText: text } : {}),
     ...(command && !mods.includes("Shift") && !mods.includes("Alt") ? { commands: [command] } : {}),
   }));
+  bits &= ~ownBit;
   events.push(event("keyUp", shifted));
   for (const m of [...mods].reverse()) {
     bits &= ~MODIFIER_BIT[m];

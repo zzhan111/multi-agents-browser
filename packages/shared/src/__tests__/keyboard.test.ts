@@ -33,6 +33,11 @@ test("modifiers go down first and up last, with their bits on the main key", () 
   assert.deepEqual(shiftTab.map((e) => [e.type, e.key, e.modifiers]), [
     ["rawKeyDown", "Shift", 8], ["rawKeyDown", "Tab", 8], ["keyUp", "Tab", 8], ["keyUp", "Shift", 0],
   ]);
+  // A modifier pressed alone, or as the last key, carries its own bit on keydown and not on keyup.
+  assert.deepEqual(plan("Control").map((e) => [e.type, e.key, e.modifiers]), [["rawKeyDown", "Control", 2], ["keyUp", "Control", 0]]);
+  assert.deepEqual(plan("Shift", ["Control"]).map((e) => [e.type, e.key, e.modifiers]), [
+    ["rawKeyDown", "Control", 2], ["rawKeyDown", "Shift", 10], ["keyUp", "Shift", 2], ["keyUp", "Control", 0],
+  ]);
   const selectAll = plan("a", ["Control"]);
   const main = selectAll[1];
   // Control+a types nothing and asks for select-all, where modifiers alone would not.
@@ -42,7 +47,7 @@ test("modifiers go down first and up last, with their bits on the main key", () 
 });
 
 test("a wrong key name is rejected with the correct spelling, worded like every other error", () => {
-  const cases: [string, string][] = [["Esc", "ma-browser press Escape"], ["enter", "ma-browser press Enter"], ["Ctrl+a", "ma-browser press Control+a"], ["shift+Tab", "ma-browser press Shift+Tab"], ["Return", "ma-browser press Enter"]];
+  const cases: [string, string][] = [["Esc", "ma-browser press Escape"], ["Ctrl+enter", "ma-browser press Control+Enter"], ["Control+Control+a", "ma-browser press Control+a"], ["Control+Control", "ma-browser press Control"], ["enter", "ma-browser press Enter"], ["Ctrl+a", "ma-browser press Control+a"], ["shift+Tab", "ma-browser press Shift+Tab"], ["Return", "ma-browser press Enter"]];
   for (const [written, action] of cases) {
     const problem = keyComboProblem(written);
     assert.ok(problem, written);
@@ -51,6 +56,7 @@ test("a wrong key name is rejected with the correct spelling, worded like every 
   }
   assert.match(keyComboProblem("enter")!.hint, /区分大小写/);
   assert.doesNotMatch(keyComboProblem("Esc")!.hint, /区分大小写/);
+  assert.deepEqual(keyComboProblem(""), keyPressPlan(""), "a missing key is one error, whichever path checks it");
   for (const written of ["Foo", "Hyper+x", ""]) {
     const problem = keyComboProblem(written);
     assert.ok(problem, written);

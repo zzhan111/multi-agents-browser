@@ -663,11 +663,8 @@ async function main(): Promise<void> {
       }
 
       case "press": {
-        const key = parsed.args[0];
-        if (!key) {
-          throw usageError("Missing argument: key", ["用法：ma-browser press <key>", "示例：ma-browser press Enter", "      ma-browser press Shift+Tab"]);
-        }
-        await pressCommand(key, { json: parsed.flags.json, tabId: globalTabId });
+        // A missing key is checked by pressCommand, with the same error as MCP.
+        await pressCommand(parsed.args[0] ?? "", { json: parsed.flags.json, tabId: globalTabId });
         break;
       }
 

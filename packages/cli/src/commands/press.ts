@@ -21,12 +21,7 @@ export async function pressCommand(
   keyString: string,
   options: PressOptions = {}
 ): Promise<void> {
-  // 验证参数
-  if (!keyString) {
-    throw hintedError("bad_request", "Missing argument: key", "用法：ma-browser press <key>，例如 ma-browser press Enter", "ma-browser --help");
-  }
-
-  // 键名写错时直接报错，给出正确写法
+  // 没写键名或键名写错时直接报错，给出正确写法（和 MCP 同一套检查）
   const problem = keyComboProblem(keyString);
   if (problem) throw hintedError("bad_request", problem.error, problem.hint, problem.action);
   const { key, modifiers } = parseKeyCombo(keyString);

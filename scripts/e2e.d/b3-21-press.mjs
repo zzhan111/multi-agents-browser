@@ -17,7 +17,10 @@ const page = `<!doctype html><title>keys21</title>
 <button id="b1">1</button><button id="b2">2</button><button id="b3">3</button>
 <script>
   window.keys = [];
-  document.addEventListener("keydown", (e) => keys.push({ key: e.key, code: e.code, keyCode: e.keyCode, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey }), true);
+  window.ups = [];
+  const rec = (list) => (e) => list.push({ key: e.key, code: e.code, keyCode: e.keyCode, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey });
+  document.addEventListener("keydown", rec(keys), true);
+  document.addEventListener("keyup", rec(ups), true);
   document.getElementById("form").addEventListener("submit", (e) => { e.preventDefault(); window.submitted = (window.submitted || 0) + 1; });
   document.getElementById("search").addEventListener("keydown", (e) => { if (e.key === "Enter") window.searched = e.target.value; });
 </script>`;
@@ -39,10 +42,12 @@ const cases = [
   ["input Delete, all selected", caret("in", 0, 5), ["Delete"], value("in"), "", kd("Delete", "Delete", 46)],
   ["textarea Backspace, caret at end", caret("ta", 5), ["Backspace"], value("ta"), "hell", kd("Backspace", "Backspace", 8)],
   ["textarea Backspace, all selected", caret("ta", 0, 5), ["Backspace"], value("ta"), "", kd("Backspace", "Backspace", 8)],
+  ["textarea Delete, caret at end (nothing after it)", caret("ta", 5), ["Delete"], value("ta"), "hello", kd("Delete", "Delete", 46)],
   ["textarea Delete, caret at start", caret("ta", 0), ["Delete"], value("ta"), "ello", kd("Delete", "Delete", 46)],
   ["textarea Delete, all selected", caret("ta", 0, 5), ["Delete"], value("ta"), "", kd("Delete", "Delete", 46)],
   ["contenteditable Backspace, caret at end", ceCaret("end"), ["Backspace"], `document.getElementById("ce").textContent`, "hell", kd("Backspace", "Backspace", 8)],
   ["contenteditable Backspace, all selected", ceCaret("all"), ["Backspace"], `document.getElementById("ce").textContent`, "", kd("Backspace", "Backspace", 8)],
+  ["contenteditable Delete, caret at end (nothing after it)", ceCaret("end"), ["Delete"], `document.getElementById("ce").textContent`, "hello", kd("Delete", "Delete", 46)],
   ["contenteditable Delete, all selected", ceCaret("all"), ["Delete"], `document.getElementById("ce").textContent`, "", kd("Delete", "Delete", 46)],
   ["Enter in a native form field submits", caret("fi", 5), ["Enter"], "window.submitted ?? 0", 1, kd("Enter", "Enter", 13)],
   ["Enter on a submit button submits", focus("fb"), ["Enter"], "window.submitted ?? 0", 1, kd("Enter", "Enter", 13)],
@@ -65,8 +70,27 @@ const cases = [
   ["Control+a then Backspace clears the text", caret("in", 5), ["Control+a", "Backspace"], value("in"), "", kd("Backspace", "Backspace", 8)],
 ];
 
+// Modifier keys pressed alone or together: every keydown and keyup with its modifier state, as a real keyboard sends them.
+const ctrl = ["Control", "ControlLeft", 17];
+const modCases = [
+  ["Control", [kd(...ctrl, { ctrlKey: true })], [kd(...ctrl)]],
+  ["Shift", [kd("Shift", "ShiftLeft", 16, { shiftKey: true })], [kd("Shift", "ShiftLeft", 16)]],
+  ["Alt", [kd("Alt", "AltLeft", 18, { altKey: true })], [kd("Alt", "AltLeft", 18)]],
+  ["Meta", [kd("Meta", "MetaLeft", 91, { metaKey: true })], [kd("Meta", "MetaLeft", 91)]],
+  ["Control+Shift",
+    [kd(...ctrl, { ctrlKey: true }), kd("Shift", "ShiftLeft", 16, { ctrlKey: true, shiftKey: true })],
+    [kd("Shift", "ShiftLeft", 16, { ctrlKey: true }), kd(...ctrl)]],
+];
+
 // [written, corrected key in the action, or null when there is no single correction]
 const badKeys = [["Esc", "Escape"], ["enter", "Enter"], ["Ctrl+a", "Control+a"], ["Return", "Enter"], ["Foo", null], ["Hyper+x", null]];
+// Wrong names with the exact error, hint and action, the same on the CLI and MCP.
+const COMMON = "常用键名：Enter、Tab、Backspace、Delete、Escape、ArrowUp、ArrowDown、ArrowLeft、ArrowRight、Home、End、PageUp、PageDown、Space、F1 到 F12，或单个字符；组合键写成 Control+a、Shift+Tab。";
+const exactBad = [
+  ["Ctrl+enter", { error: "Unknown key name: Ctrl", hint: "键名写法不对（区分大小写）：“Ctrl”应写成“Control”，“enter”应写成“Enter”。", action: "ma-browser press Control+Enter" }],
+  ["", { error: "Missing argument: key", hint: `缺少键名。${COMMON}`, action: "ma-browser --help" }],
+  ["Control+Control+a", { error: "Duplicate modifier: Control", hint: "键名写法不对：修饰键“Control”写了两次，每个只写一次。", action: "ma-browser press Control+a" }],
+];
 
 export default async function (ctx) {
   const { check, cli, sleep } = ctx;
@@ -102,10 +126,32 @@ export default async function (ctx) {
             report.push(line);
             if (!(stateOk && keydownOk)) failures.push(line);
           }
+          for (const [key, downs, ups] of modCases) {
+            await cli("b3-21-cli", ["open", url, "--tab", tab]);
+            await ev(tab, `${focus("in")}; window.keys.length = 0; window.ups.length = 0; 0`);
+            const error = await press(key);
+            await sleep(80);
+            const got = JSON.parse(await ev(tab, "JSON.stringify([window.keys, window.ups])"));
+            const ok = !error && JSON.stringify(got) === JSON.stringify([downs, ups]);
+            const line = `${ok ? "ok  " : "FAIL"} [${path}] modifier ${key}: ${error ? `error ${error.slice(0, 80)}` : `keydown ${JSON.stringify(got[0])} keyup ${JSON.stringify(got[1])}${ok ? "" : ` (want keydown ${JSON.stringify(downs)} keyup ${JSON.stringify(ups)})`}`}`;
+            report.push(line);
+            if (!ok) failures.push(line);
+          }
+          const badInfo = async (written) => {
+            if (path === "cli") return cli("b3-21-cli", ["press", written, "--tab", tab], { allowFailure: true });
+            const r = await mcp.call("browser_press", { key: written, tab });
+            return r.isError ? { success: false, ...JSON.parse(r.text) } : { success: true };
+          };
+          for (const [written, want] of exactBad) {
+            const info = await badInfo(written);
+            const got = { error: info.error, hint: info.hint, action: info.action };
+            const ok = info.success === false && info.code === "bad_request" && JSON.stringify(got) === JSON.stringify(want);
+            const line = `${ok ? "ok  " : "FAIL"} [${path}] wrong key ${JSON.stringify(written)}: ${info.success ? "accepted" : `${info.error} | ${info.hint} | ${info.action}`}${ok ? "" : ` (want ${want.error} | ${want.hint} | ${want.action})`}`;
+            report.push(line);
+            if (!ok) failures.push(line);
+          }
           for (const [written, fixed] of badKeys) {
-            let info;
-            if (path === "cli") info = await cli("b3-21-cli", ["press", written, "--tab", tab], { allowFailure: true });
-            else { const r = await mcp.call("browser_press", { key: written, tab }); info = r.isError ? { success: false, ...JSON.parse(r.text) } : { success: true }; }
+            const info = await badInfo(written);
             const ok = info.success === false && info.code === "bad_request" && /^Unknown (key name|modifier)/.test(info.error ?? "")
               && /\p{Script=Han}/u.test(info.hint ?? "") && (fixed ? info.action === `ma-browser press ${fixed}` : /Control|Escape/.test(info.hint));
             const line = `${ok ? "ok  " : "FAIL"} [${path}] wrong key "${written}": ${info.success ? "accepted" : `${info.error} | ${info.hint} | ${info.action}`}`;
