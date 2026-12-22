@@ -27,7 +27,7 @@ const page = `<!doctype html><title>keys21</title>
 
 const caret = (id, start, end = start) => `(() => { const el = document.getElementById(${JSON.stringify(id)}); el.focus(); el.setSelectionRange(${start}, ${end}); })()`;
 const ceCaret = (where) => `(() => { const el = document.getElementById("ce"); el.focus(); const s = getSelection();
-  ${where === "all" ? "s.selectAllChildren(el);" : "s.collapse(el.firstChild, el.firstChild.length);"} })()`;
+  ${where === "all" ? "s.selectAllChildren(el);" : `s.collapse(el.firstChild, ${where === "start" ? "0" : "el.firstChild.length"});`} })()`;
 const focus = (id) => `document.getElementById(${JSON.stringify(id)}).focus()`;
 const value = (id) => `document.getElementById(${JSON.stringify(id)}).value`;
 const caretOf = (id) => `[document.getElementById(${JSON.stringify(id)}).selectionStart, document.getElementById(${JSON.stringify(id)}).selectionEnd]`;
@@ -48,6 +48,7 @@ const cases = [
   ["contenteditable Backspace, caret at end", ceCaret("end"), ["Backspace"], `document.getElementById("ce").textContent`, "hell", kd("Backspace", "Backspace", 8)],
   ["contenteditable Backspace, all selected", ceCaret("all"), ["Backspace"], `document.getElementById("ce").textContent`, "", kd("Backspace", "Backspace", 8)],
   ["contenteditable Delete, caret at end (nothing after it)", ceCaret("end"), ["Delete"], `document.getElementById("ce").textContent`, "hello", kd("Delete", "Delete", 46)],
+  ["contenteditable Delete, caret at start", ceCaret("start"), ["Delete"], `document.getElementById("ce").textContent`, "ello", kd("Delete", "Delete", 46)],
   ["contenteditable Delete, all selected", ceCaret("all"), ["Delete"], `document.getElementById("ce").textContent`, "", kd("Delete", "Delete", 46)],
   ["Enter in a native form field submits", caret("fi", 5), ["Enter"], "window.submitted ?? 0", 1, kd("Enter", "Enter", 13)],
   ["Enter on a submit button submits", focus("fb"), ["Enter"], "window.submitted ?? 0", 1, kd("Enter", "Enter", 13)],
@@ -90,6 +91,12 @@ const exactBad = [
   ["Ctrl+enter", { error: "Unknown key name: Ctrl", hint: "键名写法不对（区分大小写）：“Ctrl”应写成“Control”，“enter”应写成“Enter”。", action: "ma-browser press Control+Enter" }],
   ["", { error: "Missing argument: key", hint: `缺少键名。${COMMON}`, action: "ma-browser --help" }],
   ["Control+Control+a", { error: "Duplicate modifier: Control", hint: "键名写法不对：修饰键“Control”写了两次，每个只写一次。", action: "ma-browser press Control+a" }],
+  // A misspelled modifier written twice: its correction said once, one fully correct action.
+  ["Ctrl+Ctrl+a", { error: "Unknown key name: Ctrl", hint: "键名写法不对：“Ctrl”应写成“Control”，修饰键“Control”写了两次，每个只写一次。", action: "ma-browser press Control+a" }],
+  ["shift+Ctrl+Ctrl+a", { error: "Unknown key name: shift", hint: "键名写法不对（区分大小写）：“shift”应写成“Shift”，“Ctrl”应写成“Control”，修饰键“Control”写了两次，每个只写一次。", action: "ma-browser press Shift+Control+a" }],
+  // Actions paste into a shell as is: the space key is named, shell characters are quoted.
+  ["Ctrl+ ", { error: "Unknown key name: Ctrl", hint: "键名写法不对：“Ctrl”应写成“Control”。", action: "ma-browser press Control+Space" }],
+  ["Ctrl+;", { error: "Unknown key name: Ctrl", hint: "键名写法不对：“Ctrl”应写成“Control”。", action: "ma-browser press 'Control+;'" }],
 ];
 
 export default async function (ctx) {

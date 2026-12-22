@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { errorInfoProblems } from "../errors.js";
@@ -47,13 +48,16 @@ test("modifiers go down first and up last, with their bits on the main key", () 
 });
 
 test("a wrong key name is rejected with the correct spelling, worded like every other error", () => {
-  const cases: [string, string][] = [["Esc", "ma-browser press Escape"], ["Ctrl+enter", "ma-browser press Control+Enter"], ["Control+Control+a", "ma-browser press Control+a"], ["Control+Control", "ma-browser press Control"], ["enter", "ma-browser press Enter"], ["Ctrl+a", "ma-browser press Control+a"], ["shift+Tab", "ma-browser press Shift+Tab"], ["Return", "ma-browser press Enter"]];
+  const cases: [string, string][] = [["Esc", "ma-browser press Escape"], ["Ctrl+enter", "ma-browser press Control+Enter"], ["Control+Control+a", "ma-browser press Control+a"], ["Control+Control", "ma-browser press Control"], ["Ctrl+Ctrl+a", "ma-browser press Control+a"], ["Ctrl+Ctrl+Ctrl+a", "ma-browser press Control+a"], ["shift+Ctrl+Ctrl+a", "ma-browser press Shift+Control+a"], ["Ctrl+ ", "ma-browser press Control+Space"], ["Ctrl+;", "ma-browser press 'Control+;'"], ["Ctrl+'", "ma-browser press \"Control+'\""], ["enter", "ma-browser press Enter"], ["Ctrl+a", "ma-browser press Control+a"], ["shift+Tab", "ma-browser press Shift+Tab"], ["Return", "ma-browser press Enter"]];
   for (const [written, action] of cases) {
     const problem = keyComboProblem(written);
     assert.ok(problem, written);
     assert.equal(problem.action, action, written);
     assert.deepEqual(errorInfoProblems(problem), [], written);
   }
+  // A correction is said once, however often the misspelling repeats.
+  assert.equal(keyComboProblem("shift+Ctrl+Ctrl+a")!.hint, "键名写法不对（区分大小写）：“shift”应写成“Shift”，“Ctrl”应写成“Control”，修饰键“Control”写了两次，每个只写一次。");
+  assert.equal(keyComboProblem("Ctrl+Ctrl+Ctrl+a")!.hint, "键名写法不对：“Ctrl”应写成“Control”，修饰键“Control”写了两次，每个只写一次。");
   assert.match(keyComboProblem("enter")!.hint, /区分大小写/);
   assert.doesNotMatch(keyComboProblem("Esc")!.hint, /区分大小写/);
   assert.deepEqual(keyComboProblem(""), keyPressPlan(""), "a missing key is one error, whichever path checks it");
@@ -61,6 +65,12 @@ test("a wrong key name is rejected with the correct spelling, worded like every 
     const problem = keyComboProblem(written);
     assert.ok(problem, written);
     assert.deepEqual(errorInfoProblems(problem), [], written);
+  }
+  // Every action pastes into a shell as is: the argument the shell passes is a correct key.
+  for (const ch of Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i))) {
+    const action = keyComboProblem(`Ctrl+${ch}`)!.action;
+    const arg = execFileSync("sh", ["-c", `printf %s ${action.replace(/^ma-browser press /, "")}`], { encoding: "utf8" });
+    assert.equal(keyComboProblem(arg), null, `${JSON.stringify(ch)}: ${action} passes ${JSON.stringify(arg)}`);
   }
   for (const ok of ["Enter", "Shift+Tab", "Control+a", "F5", "ArrowDown", "Control++", "é"]) assert.equal(keyComboProblem(ok), null, ok);
 });

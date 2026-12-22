@@ -96,6 +96,17 @@ function fixName(name: string, modifier: boolean): string | undefined {
 }
 
 /**
+ * A key combination as one shell argument that can be pasted as is: the space
+ * key is written Space, and a combination with a shell character such as ; & |
+ * or a quote is quoted (single quotes, or double quotes around a single quote).
+ */
+function shellArg(combo: string): string {
+  const named = combo === " " ? "Space" : combo.endsWith("+ ") ? `${combo.slice(0, -1)}Space` : combo;
+  if (/^[\w+.,:=@%^/-]+$/.test(named)) return named;
+  return named.includes("'") ? `"${named}"` : `'${named}'`;
+}
+
+/**
  * Check every name in the combination at once, so the action is the fully
  * correct spelling (Ctrl+enter -> Control+Enter, Control+Control+a -> Control+a).
  */
@@ -106,23 +117,24 @@ function comboProblem(key: string, modifiers: string[]): KeyPressError | null {
   for (const m of modifiers) {
     const fixed = isModifier(m) ? m : fixName(m, true);
     if (!fixed) return { error: `Unknown modifier: ${m}`, hint: "修饰键只能写 Control、Alt、Shift、Meta，例如 Control+a、Shift+Tab。", action: "ma-browser --help" };
-    if (fixed !== m) fixes.push([m, fixed]);
+    // Each correction once, however often the same misspelling repeats.
+    if (fixed !== m && !fixes.some(([from]) => from === m)) fixes.push([m, fixed]);
     mods.push(fixed);
   }
   const mainKey = known(key) ? key : fixName(key, false);
   if (!mainKey) return { error: `Unknown key name: ${key}`, hint: COMMON, action: "ma-browser --help" };
   if (mainKey !== key) fixes.push([key, mainKey]);
-  // A modifier written twice, also as the main key (Control+Control).
-  const dup = mods.find((m, i) => mods.indexOf(m) !== i || m === mainKey);
-  if (!fixes.length && !dup) return null;
+  // Modifiers written twice, also as the main key (Control+Control), each named once.
+  const dups = [...new Set(mods.filter((m, i) => mods.indexOf(m) !== i || m === mainKey))];
+  if (!fixes.length && !dups.length) return null;
   const correct = [...new Set(mods)].filter((m) => m !== mainKey).concat(mainKey).join("+");
   const caseOnly = fixes.some(([from, to]) => from.toLowerCase() === to.toLowerCase());
   const sentences = fixes.map(([from, to]) => `“${from}”应写成“${to}”`);
-  if (dup) sentences.push(`修饰键“${dup}”写了两次，每个只写一次`);
+  for (const d of dups) sentences.push(`修饰键“${d}”写了两次，每个只写一次`);
   return {
-    error: fixes.length ? `Unknown key name: ${fixes[0][0]}` : `Duplicate modifier: ${dup}`,
+    error: fixes.length ? `Unknown key name: ${fixes[0][0]}` : `Duplicate modifier: ${dups[0]}`,
     hint: `键名写法不对${caseOnly ? "（区分大小写）" : ""}：${sentences.join("，")}。`,
-    action: `ma-browser press ${correct}`,
+    action: `ma-browser press ${shellArg(correct)}`,
   };
 }
 
