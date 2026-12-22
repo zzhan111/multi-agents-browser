@@ -15,9 +15,9 @@ Standard check for a URL: `T=$(ma-browser open <URL> --json | jq -r .data.tab)`,
 | O3 | Restore login, tour modules, eBay integration research | erp.lingxing.com, 领星 | R | Claude 43951d06, 12-13 to 12-14 | ma CLI on Work 19825 | `https://erp.lingxing.com/erp/home`, top menu |
 | O4 | Warehouse and product lists | erp.lingxing.com, 领星 | R | Claude c5911f15, 12-14 | ma MCP | `https://erp.lingxing.com/erp/productManage`, product list |
 | O5 | Store authorizations, sales statistics | erp.lingxing.com, 领星 | R | agy 8142fa07, 12-15 | ma MCP via magpie | `https://erp.lingxing.com/erp/storeAuthorization`, store rows |
-| O6 | Slack voice memo over 10 MB | cloudlarkdev.slack.com, Slack | R | Claude 7abc87b5, 12-05 (managed profile) | Own CDP; now `~/Projects/reeng/adapters/slack_fallback/cdp_download.mjs` on 19825 | `https://cloudlarkdev.slack.com/`, workspace sidebar; no download |
-| O7 | Read a DingTalk document form | alidocs.dingtalk.com, 钉钉 | R | Claude f28767b9, 12-07 (managed profile, stopped at login) | ma CLI | `https://alidocs.dingtalk.com/i/nodes/QBnd5ExVEqkzdlpdSaz2E4KdVyeZqMmz`, document body; URL not `login.dingtalk.com` |
-| O8 | Browse the DingTalk team space | alidocs.dingtalk.com, 钉钉 | R | Claude 66b30ba4, 12-06 (managed profile, failed) | ma CLI | `https://alidocs.dingtalk.com/i/desktop/spaces`, space list |
+| O6 | Slack voice memo over 10 MB | cloudlarkdev.slack.com, Slack | R | Claude 7abc87b5, 12-05 (managed profile) | Own CDP; now `~/Projects/reeng/adapters/slack_fallback/cdp_download.mjs` on 19825 | 不再经 ma：Slack 在橙档里登录不了，Slack 和钉钉文档都留在 Work 浏览器 |
+| O7 | Read a DingTalk document form | alidocs.dingtalk.com, 钉钉 | R | Claude f28767b9, 12-07 (managed profile, stopped at login) | ma CLI | 不再经 ma：Slack 在橙档里登录不了，Slack 和钉钉文档都留在 Work 浏览器 |
+| O8 | Browse the DingTalk team space | alidocs.dingtalk.com, 钉钉 | R | Claude 66b30ba4, 12-06 (managed profile, failed) | ma CLI | 不再经 ma：Slack 在橙档里登录不了，Slack 和钉钉文档都留在 Work 浏览器 |
 | O9 | 金典 ERP inventory and QC lookups | it.jd86.com, 金典 ERP | R | agy eaae45d7 12-14; Claude 6825bc6b 12-16; Amp threads 12-17 | ma MCP and CLI; skill `querying-jindian-erp` says "log in in omega's Chromium (19825)" | `https://it.jd86.com/core`, ERP menu; `https://it.jd86.com/AnalysisInventory`, inventory table |
 
 **O9 moves to orange too** (user decision, 2026-12-17): the user logs in to 金典 ERP once in omega's orange browser, and the WIN managed Chrome keeps its own login. `scripts/install/omega-tiers.sh` points the `querying-jindian-erp` skill at the orange browser.

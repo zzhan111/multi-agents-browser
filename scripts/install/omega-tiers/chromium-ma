@@ -6,8 +6,8 @@
 # ~/.bb-browser/browser/profile, CDP on a random 127.0.0.1 port, window class
 # ma-browser-orange, orange border from ~/.config/hypr/browser_tiers.lua).
 # This launcher only asks the daemon to open a tab there and bring it to the
-# front, so you can log in to the sites agents use (Lingxing, DingTalk docs,
-# Slack). It never starts Chromium itself and never opens a debugging port
+# front, so you can log in to the sites agents use (Lingxing, Jindian ERP).
+# It never starts Chromium itself and never opens a debugging port
 # on the Work profile: the red tier (Work + 19825) is retired.
 
 url="${1:-about:blank}"

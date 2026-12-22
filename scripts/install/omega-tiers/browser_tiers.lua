@@ -7,8 +7,8 @@
 --   orange ma-browser-orange   ~/.local/bin/chromium-ma      ma-browser's own login profile, CDP on loopback only
 --
 -- The red tier (Work profile with CDP on 19825) is retired: no agent reaches
--- the Work profile any more. Logins agents need (Lingxing, DingTalk docs,
--- Slack) live in the orange browser, and only there.
+-- the Work profile any more. Logins agents need (Lingxing, Jindian ERP) live
+-- in the orange browser, and only there; Slack and DingTalk docs stay in Work.
 --
 -- A Chromium window with none of these classes keeps the theme's border: it
 -- was started some other way (e.g. a web app), so check before trusting it.

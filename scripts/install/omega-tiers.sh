@@ -177,4 +177,4 @@ say "  systemctl --user restart ma-browser-daemon   # the daemon starts the oran
 say "  ma-browser status                     # default browser managed, not 19825"
 say "  magpie daemon restart                 # the router restarts ma-browser-mcp without MA_BROWSER_NO_LAUNCH"
 say "  hyprctl reload config-only            # new borders (the old Work window keeps the default border until it restarts)"
-say "  chromium-ma https://erp.lingxing.com  # log in to Lingxing, DingTalk docs, Slack and it.jd86.com/core there"
+say "  chromium-ma https://erp.lingxing.com  # log in to Lingxing and it.jd86.com/core there"

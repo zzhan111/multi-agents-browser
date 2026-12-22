@@ -2,7 +2,7 @@
 
 ## 核心概念
 
-Site 系统通过 adapter（适配器）将网站功能 CLI 化。每个 adapter 是一个 JS 文件，在用户真实浏览器中执行，复用登录态，返回结构化 JSON。
+Site 系统通过 adapter（适配器）将网站功能 CLI 化。每个 adapter 是一个 JS 文件，在 ma-browser 当前使用的浏览器（默认橙档）中执行，复用那里的登录态，返回结构化 JSON。
 
 <!-- 证据来源：packages/cli/src/commands/site.ts -->
 

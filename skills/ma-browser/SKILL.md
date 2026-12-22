@@ -21,7 +21,7 @@ allowed-tools: Bash(ma-browser:*)
 | 档 | 是什么 | 什么时候用 | 怎么用 |
 |---|---|---|---|
 | 灰 | 一次性隔离浏览器：临时 profile、随机回环端口、没有任何 cookie，默认无头 | 不需要登录的活：公开网页、搜索、文档、本地开发页面截图 | `ma-browser isolated start` 拿到 id → `open <url> --browser <id>` → 用完 `isolated stop <id>`（临时目录随之删除） |
-| 橙 | ma 自己的登录浏览器（omega 上窗口类名 `ma-browser-orange`，橙色边框），daemon 启动并管理 | 需要登录的日常活：领星、钉钉文档、Slack、金典 ERP（只读查询） | 默认就是它：直接 `open <url>`。要登录时请用户运行 `chromium-ma <url>` 在那个窗口里登录 |
+| 橙 | ma 自己的登录浏览器（omega 上窗口类名 `ma-browser-orange`，橙色边框），daemon 启动并管理 | 需要登录的日常活：领星、金典 ERP（只读查询）。Slack 和钉钉文档不在橙档里登录，ma 用不到它们 | 默认就是它：直接 `open <url>`。要登录时请用户运行 `chromium-ma <url>` 在那个窗口里登录 |
 | Magpie | 用户的 Magpie 浏览器 | 高风险账号：eBay 卖家后台等 | 不经 ma-browser，按 Magpie 的工具走 |
 | WIN | Windows 机器（win）上托盘管理的 Chrome | 只在 WIN 上登录的站点（如 WIN 的金典 ERP） | 命令前加 `--remote win`，见下面“远程” |
 
