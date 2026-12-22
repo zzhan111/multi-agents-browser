@@ -262,7 +262,8 @@ test("an action follows the final quoting rules (R21e: its 91 constructed action
 test("the action quote() in mcp/src/index.ts builds passes the checker, also for a value with a single quote", () => {
   // quote() is local to the MCP site error; take it from the source so this follows any change to it.
   const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "mcp", "src", "index.ts"), "utf8");
-  const body = source.match(/const quote = \(a: string\) => (.+);\n/)?.[1];
+  // A Windows checkout with core.autocrlf=true ends lines in \r\n.
+  const body = source.match(/const quote = \(a: string\) => (.+);\r?\n/)?.[1];
   assert.ok(body, "quote() is still defined in mcp/src/index.ts");
   const quote = new Function("a", `return ${body};`) as (a: string) => string;
   for (const args of [["run", "e2e/x", "--q", "don't"], ["run", "e2e/x", "it's 'quoted'"], ["info", "Control+'"], ["run", "a b"]]) {
