@@ -14,6 +14,8 @@ import {
   browserDownRecovery,
   errorResponse,
   hintedError,
+  keyComboProblem,
+  parseKeyCombo,
   daemonStartRecovery,
   httpJson,
   DaemonTimeoutError,
@@ -718,12 +720,10 @@ const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
   },
 
   press: (_cmd) => async (args) => {
-    const key = args.key as string;
-    const parts = key.split("+");
-    const modifierNames = new Set(["Control", "Alt", "Shift", "Meta"]);
-    const modifiers = parts.filter((part) => modifierNames.has(part));
-    const mainKey = parts.find((part) => !modifierNames.has(part));
-    if (!mainKey) return errorResult("Invalid key format");
+    const key = String(args.key ?? "");
+    const problem = keyComboProblem(key);
+    if (problem) return errorResult(hintedError("bad_request", problem.error, problem.hint, problem.action));
+    const { key: mainKey, modifiers } = parseKeyCombo(key);
     const { tab, ...rest } = args;
     const request: Record<string, unknown> = {
       action: "press",

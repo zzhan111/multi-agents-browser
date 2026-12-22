@@ -178,13 +178,15 @@ ma-browser uncheck @7           # 取消勾选
 ma-browser select @4 "option"   # 下拉选择
 ma-browser upload @6 "C:\Users\me\report.pdf"        # 上传文件（ref 指向 file input / 其 label / 外层容器）
 ma-browser upload "input[type=file]" ./a.png ./b.png  # 隐藏 input 没有 ref 时用 CSS 选择器；多文件需 input 带 multiple
-ma-browser press Tab            # 焦点移到下一个元素
-ma-browser press Enter          # 页面脚本自己监听的 Enter（如搜索框）；焦点在链接上时打开链接
-# press 只把一个按键事件发给页面脚本，不会触发浏览器自带的编辑和提交动作：
-#   能用：Tab 移焦点；输入单个字符；ArrowDown 切换原生下拉框；页面 JS 监听的 Enter、Escape；焦点在链接上时按 Enter
-#   不能用：Backspace、Delete 删字；Enter 提交原生表单、在 textarea 里换行；Escape 关闭原生 dialog；
-#           方向键移动输入框里的光标；Control+a 这类组合键（会把 a 打进输入框）
-# 改文字用 fill，提交用 click 点提交按钮
+ma-browser press Enter          # 提交表单、激活按钮、打开链接、在 textarea 里换行
+ma-browser press Backspace      # 删光标前一个字；全选时清空（Delete 删光标后一个字）
+ma-browser press Escape         # 关闭弹出的 dialog
+ma-browser press Tab            # 焦点移到下一个元素；Shift+Tab 移回上一个
+ma-browser press Control+a      # 全选输入框里的文字，之后输入的字符会替换它
+# press 和真键盘一样：浏览器自带的动作照常发生，页面收到的 keydown 带正确的 key、code、keyCode 和修饰键。
+# 键名区分大小写：Enter、Tab、Backspace、Delete、Escape、ArrowUp/Down/Left/Right、Home、End、PageUp、PageDown、Space、F1–F12，或单个字符；
+# 组合键用 + 连接，修饰键写 Control、Alt、Shift、Meta。写错键名（如 Esc、Ctrl+a）会报错并给出正确写法。
+# 一次按一个键或组合键；整段文字用 fill（清空后填）或 type（追加）。
 ma-browser scroll down          # 向下滚动（默认 300px）
 ma-browser scroll up 500        # 向上滚动 500px
 ```

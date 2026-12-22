@@ -81,7 +81,7 @@ ma-browser - AI Agent 浏览器自动化工具
   select <ref> <val>           下拉框选择
   upload <ref|sel> <file...>   给文件 input 设置本地文件（--force 跳过 accept 校验）
   download <ref|sel> [--out <dir>] 点击下载链接，把文件存到本机（默认 ~/Downloads/ma-browser）
-  press <key>                  给页面脚本发一个按键（Tab 移焦点、页面监听的 Enter 等）；不会删字、换行或提交表单，不支持组合键
+  press <key>                  像真键盘一样按键：Enter、Backspace、Escape、Shift+Tab、Control+a 等
   scroll <dir> [px]            滚动页面
 
 页面信息：
@@ -665,7 +665,7 @@ async function main(): Promise<void> {
       case "press": {
         const key = parsed.args[0];
         if (!key) {
-          throw usageError("Missing argument: key", ["用法：ma-browser press <key>", "示例：ma-browser press Enter", "      ma-browser press Tab"]);
+          throw usageError("Missing argument: key", ["用法：ma-browser press <key>", "示例：ma-browser press Enter", "      ma-browser press Shift+Tab"]);
         }
         await pressCommand(key, { json: parsed.flags.json, tabId: globalTabId });
         break;

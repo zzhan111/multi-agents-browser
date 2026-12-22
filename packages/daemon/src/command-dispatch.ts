@@ -43,6 +43,7 @@ import {
   matchTabOrigin,
   UNTRUSTED_NOTICE,
   errorResponse,
+  keyPressPlan,
   DAEMON_DIR,
   type SiteAdapter,
 } from "@ma-browser/shared";
@@ -1828,19 +1829,11 @@ async function dispatchUnchecked(
     }
 
     case "press": {
-      if (!request.key) return fail(request.id, "Missing key parameter");
+      // The same events a real keyboard sends, so the browser's own editing and default actions run.
+      const plan = keyPressPlan(request.key ?? "", request.modifiers ?? []);
+      if (!Array.isArray(plan)) return errorResponse(request.id, "bad_request", plan.error, plan.hint, plan.action);
       const seq = tab.recordAction();
-      await cdp.sessionCommand(target.id, "Input.dispatchKeyEvent", {
-        type: "keyDown", key: request.key,
-      });
-      if (request.key.length === 1) {
-        await cdp.sessionCommand(target.id, "Input.dispatchKeyEvent", {
-          type: "char", text: request.key, key: request.key,
-        });
-      }
-      await cdp.sessionCommand(target.id, "Input.dispatchKeyEvent", {
-        type: "keyUp", key: request.key,
-      });
+      for (const event of plan) await cdp.sessionCommand(target.id, "Input.dispatchKeyEvent", { ...event });
       return ok(request.id, { tab: shortId, seq });
     }
 

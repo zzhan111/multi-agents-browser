@@ -222,3 +222,4 @@ export { UNTRUSTED_NOTICE, wrapUntrusted } from "./untrusted.js";
 
 export { BUILD_COMMIT } from "./build-info.js";
 export { BLANK_PASSWORD_CHECK_OFF, seedNewProfileLocalState } from "./chrome-local-state.mjs";
+export { keyComboProblem, keyPressPlan, parseKeyCombo, type KeyEvent, type KeyPressError } from "./keyboard.js";

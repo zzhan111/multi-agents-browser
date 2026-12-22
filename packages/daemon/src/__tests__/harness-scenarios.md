@@ -17,7 +17,7 @@
 2. `get --attribute title` 确认页面加载成功
 3. `snapshot --interactive` 获取可交互元素列表
 4. `fill --ref <搜索框ref> --text "test query"` 填写搜索框
-5. `click --ref <搜索按钮ref>` 提交搜索（press Enter 只发给页面脚本，只对自己监听 Enter 的搜索框有效，不会提交原生表单）
+5. `press --key Enter` 提交搜索（和真键盘一样，能提交原生表单，也能触发页面脚本监听的 Enter）
 6. `wait --ms 2000` 等待结果加载
 7. `snapshot` 查看搜索结果页
 8. `network --since last_action` 查看增量网络请求
@@ -25,7 +25,7 @@
 **验证点：**
 - `open` 返回短 tab ID（`data.tab` 是 4 位字符串）
 - `snapshot --interactive` 包含可操作的 `[ref=N]` 引用
-- `fill` + `click`（点提交按钮）可以完成搜索表单提交
+- `fill` + `press Enter` 组合可以完成搜索表单提交
 - `network --since last_action` 返回增量请求（只有搜索触发的请求）
 - `data.cursor` 是 number 类型，可用于下次增量查询
 
