@@ -210,7 +210,7 @@ export const ERROR_ADVICE = new RegExp(
 );
 
 /** One command line (a known program, then arguments) or one MCP tool name; no prose, no second line. */
-const ACTION_COMMAND = /^(?:(?:[A-Z_]+=\S+ )*(?:ma-browser|ma-browser-mcp|git|pnpm|npm|node|systemctl|journalctl|mise|cd|bash|sh|powershell|schtasks|ssh|chmod|ls)(?: [^\n\p{Script=Han}]*)?|(?:browser|site)_[a-z_]+)$/u;
+const ACTION_COMMAND = /^(?:(?:[A-Z_]+=\S+ )*(?:ma-browser|ma-browser-mcp|git|pnpm|npm|node|systemctl|journalctl|mise|cd|bash|sh|powershell|schtasks|ssh|chmod|ls)(?: (?:'[^'\n]*'|"[^"\n]*"|[^\n\p{Script=Han}])*)?|(?:browser|site)_[a-z_]+)$/u;
 
 const COMMAND = String.raw`(?:ma-browser(?:-mcp)?|git|pnpm|npm|systemctl|journalctl|node|mise)`;
 /** A command line: the program, up to two subcommand words, then only flags, flag values and non-word arguments. */
@@ -229,7 +229,7 @@ export function hintProblem(hint: string): string | null {
     .replace(COMMAND_LINE, " ");
   const english = prose.match(/[A-Za-z][\w.'-]*(?:[ ,;:]+[A-Za-z][\w.'-]*){2,}/);
   if (english) return `has English prose "${english[0]}"`;
-  const sentences = hint.split(/[。；！？，\n]/).map((s) => s.trim()).filter((s) => s.length > 3);
+  const sentences = hint.split(/[。；！？，：\n]/).map((s) => s.trim()).filter((s) => s.length > 3);
   const repeated = sentences.find((s, i) => sentences.indexOf(s) !== i);
   return repeated ? `repeats "${repeated}"` : null;
 }

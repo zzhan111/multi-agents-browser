@@ -106,11 +106,19 @@ function shellArg(combo: string): string {
   return named.includes("'") ? `"${named}"` : `'${named}'`;
 }
 
+/** Whether text has a control character (U+0000-U+001F or U+007F). */
+export function hasControlChar(text: string): boolean {
+  return [...text].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f);
+}
+
 /**
  * Check every name in the combination at once, so the action is the fully
  * correct spelling (Ctrl+enter -> Control+Enter, Control+Control+a -> Control+a).
  */
 function comboProblem(key: string, modifiers: string[]): KeyPressError | null {
+  // A control character (newline, tab, NUL...) is no key name and cannot go into a one-line action.
+  const control = [...modifiers, key].find(hasControlChar);
+  if (control !== undefined) return { error: `Unknown key name: ${JSON.stringify(control).replace(/\u007f/g, "\\u007f")}`, hint: COMMON, action: "ma-browser --help" };
   const known = (k: string) => KEYS.has(k) || [...k].length === 1;
   const fixes: [string, string][] = [];
   const mods: string[] = [];
@@ -123,14 +131,14 @@ function comboProblem(key: string, modifiers: string[]): KeyPressError | null {
   }
   const mainKey = known(key) ? key : fixName(key, false);
   if (!mainKey) return { error: `Unknown key name: ${key}`, hint: COMMON, action: "ma-browser --help" };
-  if (mainKey !== key) fixes.push([key, mainKey]);
+  if (mainKey !== key && !fixes.some(([from]) => from === key)) fixes.push([key, mainKey]);
   // Modifiers written twice, also as the main key (Control+Control), each named once.
   const dups = [...new Set(mods.filter((m, i) => mods.indexOf(m) !== i || m === mainKey))];
   if (!fixes.length && !dups.length) return null;
   const correct = [...new Set(mods)].filter((m) => m !== mainKey).concat(mainKey).join("+");
   const caseOnly = fixes.some(([from, to]) => from.toLowerCase() === to.toLowerCase());
   const sentences = fixes.map(([from, to]) => `“${from}”应写成“${to}”`);
-  for (const d of dups) sentences.push(`修饰键“${d}”写了两次，每个只写一次`);
+  if (dups.length) sentences.push(`修饰键${dups.map((d) => `“${d}”`).join("")}${dups.length > 1 ? "各" : ""}写了两次，每个只写一次`);
   return {
     error: fixes.length ? `Unknown key name: ${fixes[0][0]}` : `Duplicate modifier: ${dups[0]}`,
     hint: `键名写法不对${caseOnly ? "（区分大小写）" : ""}：${sentences.join("，")}。`,

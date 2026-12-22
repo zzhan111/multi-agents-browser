@@ -3,7 +3,10 @@
 // presses one key, then reads the page's state and the keydown it received.
 // Every case is reported (so a run on old code lists what fails), then asserted.
 import assert from "node:assert/strict";
-import { mcpClient, servePages } from "./lib/helpers.mjs";
+import { cliText, mcpClient, servePages } from "./lib/helpers.mjs";
+
+// The wording rule from this checkout's build (also when testing another dist).
+const { errorInfoProblems } = await import(new URL("../../packages/shared/dist/index.js", import.meta.url).href);
 
 const page = `<!doctype html><title>keys21</title>
 <form id="form"><input id="fi" name="q" value="hello"><button id="fb" type="submit">Go</button></form>
@@ -99,6 +102,17 @@ const exactBad = [
   ["Ctrl+;", { error: "Unknown key name: Ctrl", hint: "键名写法不对：“Ctrl”应写成“Control”。", action: "ma-browser press 'Control+;'" }],
 ];
 
+// R21c: misspelled and repeated modifiers, with the action each must give; every sentence once.
+const repeatCases = [
+  ["Ctrl+Ctrl", "Control"], ["Ctrl+Ctrl+Ctrl", "Control"], ["ctrl+ctrl", "Control"], ["shift+shift", "Shift"], ["alt+alt", "Alt"],
+  ["meta+meta", "Meta"], ["cmd+cmd", "Meta"], ["shift+Ctrl+Ctrl", "Shift+Control"], ["alt+shift+shift", "Alt+Shift"],
+  ["Control+Control+Shift+Shift+a", "Control+Shift+a"], ["Alt+Alt+Meta+Meta+Control+Control+x", "Alt+Meta+Control+x"],
+  ["Alt+alt+alt+Shift+shift+del", "Alt+Shift+Delete"],
+];
+// R21c: control characters are no key names. NUL cannot be a process argument, so only MCP sends it.
+const controlCases = ["Ctrl+\n", "Ctrl+\t", "\t", "Ctrl+\r", "Ctrl+\x7f", "Ctrl+\0"];
+const sentencesOf = (hint) => hint.split(/[。；！？，：\n]/).map((x) => x.trim()).filter(Boolean);
+
 export default async function (ctx) {
   const { check, cli, sleep } = ctx;
   const pages = await servePages({ "/keys": page });
@@ -165,6 +179,38 @@ export default async function (ctx) {
             report.push(line);
             if (!ok) failures.push(line);
           }
+          for (const [written, fixed] of repeatCases) {
+            const info = await badInfo(written);
+            const sentences = sentencesOf(info.hint ?? "");
+            const ok = info.success === false && info.code === "bad_request" && info.action === `ma-browser press ${fixed}`
+              && new Set(sentences).size === sentences.length && errorInfoProblems(info).length === 0;
+            const line = `${ok ? "ok  " : "FAIL"} [${path}] repeated ${written}: ${info.success ? "accepted" : `${info.error} | ${info.hint} | ${info.action}`}${ok ? "" : ` (want action ma-browser press ${fixed}, each sentence once; problems ${JSON.stringify(errorInfoProblems(info))})`}`;
+            report.push(line);
+            if (!ok) failures.push(line);
+          }
+          for (const written of controlCases) {
+            if (path === "cli" && written.includes("\0")) continue;
+            const info = await badInfo(written);
+            const fields = `${info.error}${info.hint}${info.action}`;
+            let ok = info.success === false && info.code === "bad_request" && info.action === "ma-browser --help"
+              && /^Unknown key name: "\\/.test(info.error ?? "") && !/[\u0000-\u001f\u007f]/.test(fields) && errorInfoProblems(info).length === 0;
+            let text = "";
+            if (path === "cli") {
+              // As a person sees it: the next step is one line, and no line is split by the key.
+              const r = await cliText(ctx, "b3-21-cli", ["press", written, "--tab", tab]);
+              text = `${r.stdout}${r.stderr}`;
+              ok &&= r.code !== 0 && /^下一步：ma-browser --help$/m.test(text) && !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(text);
+            }
+            const line = `${ok ? "ok  " : "FAIL"} [${path}] control ${JSON.stringify(written)}: ${info.success ? "accepted" : JSON.stringify([info.error, info.action])}${path === "cli" ? ` text ${JSON.stringify(text.trim().split("\n").at(-1))}` : ""}`;
+            report.push(line);
+            if (!ok) failures.push(line);
+          }
+          // R21c: a non-ASCII key in a quoted action passes the checker.
+          const han = await badInfo("Ctrl+中");
+          const hanOk = han.action === "ma-browser press 'Control+中'" && errorInfoProblems(han).length === 0;
+          const hanLine = `${hanOk ? "ok  " : "FAIL"} [${path}] Ctrl+中: ${han.action} problems ${JSON.stringify(errorInfoProblems(han))}`;
+          report.push(hanLine);
+          if (!hanOk) failures.push(hanLine);
         }
       } finally {
         await mcp.close();

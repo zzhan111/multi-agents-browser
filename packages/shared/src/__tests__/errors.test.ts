@@ -32,6 +32,8 @@ test("the hint checker catches the batch 2 mixed-language timeout hint", () => {
   const batch2 = "The browser stopped answering CDP calls. Dismiss any open dialog (`ma-browser dialog accept`) or 标签 a1f3 不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户; if it persists, restart the browser.";
   assert.match(hintProblem(batch2) ?? "", /English prose/);
   assert.match(hintProblem("先 snapshot。先 snapshot。") ?? "", /repeats/);
+  // A sentence repeated after an opening colon is still a repeat (R21c).
+  assert.match(hintProblem("键名写法不对：“Ctrl”应写成“Control”，“Ctrl”应写成“Control”。") ?? "", /repeats/);
   assert.equal(hintProblem("先用 ma-browser tab close --id a1f3 关掉它，或打开 https://x.test/a b 再试。"), null, "commands and URLs are not prose");
 });
 
@@ -78,4 +80,9 @@ test("the hint checker sees prose inside backticks and after a command; action i
   assert.deepEqual(errorInfoProblems({ action: "ls -ld /tmp/ma-browser-ssh-1000" }), []);
   assert.notDeepEqual(errorInfoProblems({ action: "ma-browser status\nma-browser tab list" }), []);
   assert.notDeepEqual(errorInfoProblems({ action: "restart the daemon" }), []);
+  // Non-ASCII text is allowed only inside quotes (R21c): a key such as 中 in press.
+  assert.deepEqual(errorInfoProblems({ action: "ma-browser press 'Control+中'" }), []);
+  assert.deepEqual(errorInfoProblems({ action: 'ma-browser press "Control+中"' }), []);
+  assert.notDeepEqual(errorInfoProblems({ action: "ma-browser press Control+中" }), []);
+  assert.notDeepEqual(errorInfoProblems({ action: "ma-browser press 'Control+\n'" }), []);
 });
