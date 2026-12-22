@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { browserDownRecovery, errorResponse, explainError, withErrorInfo } from "../errors.js";
 import { errorInfoProblems, hintProblem } from "../errors.js";
@@ -154,5 +157,116 @@ test("an action is one command that pastes into a shell as is (R21d, 54 construc
   assert.equal(a.length + b.length + c.length, 54);
   for (const [action, ok] of [...a, ...b, ...c]) {
     assert.equal(errorInfoProblems({ action }).length === 0, ok, JSON.stringify(action));
+  }
+});
+
+test("an action follows the final quoting rules (R21e: its 91 constructed actions, 27 of them findings)", () => {
+  // From the R21e evidence (16-checker-audit.json); the expected result is the final rule's.
+  const cases: [string, string, boolean][] = [
+    ["E01", "ma-browser press 'a'\\''b'", true], // R21e finding
+    ["E02", "ma-browser press 'Control+'\\'''", true], // R21e finding
+    ["E03", "ma-browser press \\' ; echo PWNED # '", false], // R21e finding
+    ["E04", "ma-browser press \\' ; echo PWNED \\'", false], // R21e finding
+    ["E05", "ma-browser press \\\" ; echo PWNED # \"", false], // R21e finding
+    ["E06", "ma-browser press \\\" ; echo PWNED \\\"", false], // R21e finding
+    ["E07", "ma-browser press \\' $(echo PWNED) \\'", false], // R21e finding
+    ["E08", "ma-browser press \\' `echo PWNED` \\'", false], // R21e finding
+    ["E09", "ma-browser press \\' | cat \\'", false], // R21e finding
+    ["E10", "ma-browser press \\' && pwned \\'", false], // R21e finding
+    ["E11", "ma-browser press \\' || pwned \\'", false], // R21e finding
+    ["E12", "ma-browser press \\' & pwned \\'", false], // R21e finding
+    ["E13", "ma-browser press \\' \u4e2d \\'", false], // R21e finding
+    ["E14", "ma-browser press \"a\\\"", false], // R21e finding
+    ["E15", "ma-browser press \"a\\\"b\"", true], // R21e finding
+    ["E16", "ma-browser press \"a\\\" && ma-browser status \\\"\\\"", false], // R21e finding
+    ["E17", "ma-browser press a\\ b", true],
+    ["E18", "ma-browser press a\\;pwned", false],
+    ["E19", "ma-browser press a\\", false], // R21e finding
+    ["E20", "ma-browser press $'\\n'", false], // R21e finding
+    ["E21", "ma-browser press $'\\'' ; echo PWNED # '", false], // R21e finding
+    ["E22", "ma-browser press <(echo PWNED)", false], // R21e finding
+    ["E23", "ma-browser press >(cat)", false], // R21e finding
+    ["E24", "ma-browser press a&&ma-browser press b", true], // R21e finding
+    ["E25", "ma-browser status  && ma-browser tab list", true],
+    ["E26", "ma-browser status &&  ma-browser tab list", true], // R21e finding
+    ["E27", "ma-browser status\t&&\tma-browser tab list", false],
+    ["E28", "&& ma-browser status", false],
+    ["E29", " && ma-browser status", false],
+    ["E30", "ma-browser status &&", false],
+    ["E31", "ma-browser status && ", false],
+    ["E32", "ma-browser status &", false],
+    ["E33", "ma-browser status & ma-browser tab list", false],
+    ["E34", "ma-browser status &&& ma-browser tab list", false],
+    ["E35", "ma-browser status && curl http://127.0.0.1", false],
+    ["E36", "ma-browser daemon shutdown && ma-browser tab list && ma-browser status", true],
+    ["E37", "ma-browser press 'a && b'", true],
+    ["E38", "ma-browser press \"a && b\"", true],
+    ["E39", "ma-browser press 'a && ma-browser status", false],
+    ["E40", "ma-browser press 'a && 'b'", false],
+    ["E41", "ma-browser press 'a' && ma-browser press 'b'", true],
+    ["E42", "ma-browser press \"$(echo PWNED)\"", false],
+    ["E43", "ma-browser press \"`echo PWNED`\"", false],
+    ["E44", "ma-browser press \"${VAR}\"", true],
+    ["E45", "ma-browser press \"$VAR\"", true],
+    ["E46", "ma-browser press ${VAR}", true],
+    ["E47", "ma-browser press $VAR", true],
+    ["E48", "ma-browser press '$(echo PWNED)'", true],
+    ["E49", "ma-browser press '`echo PWNED`'", true],
+    ["E50", "ma-browser open ~/test.html", true],
+    ["E51", "ma-browser upload #f *.txt", true],
+    ["E52", "ma-browser press !a", true],
+    ["E53", "ma-browser status # comment", true],
+    ["E54", "ma-browser status # && ma-browser tab list", true],
+    ["E55", "ma-browser status > out.txt", true], // rules: allowed (R21e expected otherwise)
+    ["E56", "ma-browser status < in.txt", true], // rules: allowed (R21e expected otherwise)
+    ["E57", "ma-browser status >> out.txt", true], // rules: allowed (R21e expected otherwise)
+    ["E58", "ma-browser status 2>&1", false],
+    ["E59", "ma-browser status || ma-browser tab list", false],
+    ["E60", "ma-browser status ;; ma-browser tab list", false],
+    ["E61", "ma-browser status\rma-browser tab list", false],
+    ["E62", "ma-browser press \"a\rb\"", false],
+    ["E63", "ma-browser press a\u0000b", false],
+    ["E64", "ma-browser press a\u007fb", false],
+    ["E65", "ma-browser press \u3000", false],
+    ["E66", "ma-browser press '\u3000'", true],
+    ["E67", "ma-browser press \u200b", false],
+    ["E68", "ma-browser press '\u200b'", true],
+    ["E69", "ma-browser press \ufeff", false],
+    ["E70", "ma-browser press '\ufeff'", true],
+    ["E71", "ma-browser press e\u0301", false],
+    ["E72", "ma-browser press 'e\u0301'", true],
+    ["E73", "ma-browser press '\u00e9'", true],
+    ["E74", "ma-browser press '\ud83d\udd25'", true],
+    ["E75", "ma-browser press '\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66'", false],
+    ["E76", "ma-browser press '\u3042'", true],
+    ["E77", "ma-browser press '\ud55c'", true],
+    ["E78", "ma-browser press '\u4e2d''\u6587'", false], // R21e finding
+    ["E79", "ma-browser status '\u8bf7' '\u5148' '\u767b' '\u5f55'", false], // R21e finding
+    ["E80", "ma-browser press abc'", false],
+    ["E81", "ma-browser press abc\"", false],
+    ["E82", "ma-browser press ''", true],
+    ["E83", "ma-browser press \"\"", true],
+    ["E84", "ma-browser press 'a''b'", true],
+    ["E85", "./ma-browser status", false],
+    ["E86", "/bin/ma-browser status", false],
+    ["E87", "ma-browser status ", true],
+    ["E88", " ma-browser status", true], // rules: allowed (R21e expected otherwise)
+    ["E89", "VAR=1 ma-browser status", true],
+    ["E90", "VAR='a b' ma-browser status", true], // R21e finding
+    ["E91", "bash -c 'echo PWNED; pwned'", true], // R21e finding; bash is a known program, so the rules allow it (batch 4)
+  ];
+  assert.equal(cases.length, 91);
+  for (const [id, action, ok] of cases) assert.equal(errorInfoProblems({ action }).length === 0, ok, `${id} ${JSON.stringify(action)}`);
+});
+
+test("the action quote() in mcp/src/index.ts builds passes the checker, also for a value with a single quote", () => {
+  // quote() is local to the MCP site error; take it from the source so this follows any change to it.
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "mcp", "src", "index.ts"), "utf8");
+  const body = source.match(/const quote = \(a: string\) => (.+);\n/)?.[1];
+  assert.ok(body, "quote() is still defined in mcp/src/index.ts");
+  const quote = new Function("a", `return ${body};`) as (a: string) => string;
+  for (const args of [["run", "e2e/x", "--q", "don't"], ["run", "e2e/x", "it's 'quoted'"], ["info", "Control+'"], ["run", "a b"]]) {
+    const action = ["ma-browser", "site", ...args].map(quote).join(" ");
+    assert.deepEqual(errorInfoProblems({ action }), [], action);
   }
 });

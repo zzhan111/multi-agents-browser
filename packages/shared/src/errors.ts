@@ -215,39 +215,62 @@ const MCP_TOOL = /^(?:browser|site)_[a-z_]+$/;
 const isControl = (ch: string) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f;
 
 /**
- * One MCP tool name, or one command line that pastes into a shell as is:
- *   - quotes pair up and close on the same line; inside them no control character
- *     and at most one non-ASCII character (a key such as 'Control+中', not prose)
- *   - outside quotes only printable ASCII, and no ; | ` & or $( (so no second
- *     command), except " && " joining commands that each start with a known program
+ * One MCP tool name, or one command line that pastes into a shell as is (the
+ * final rules of review R21e; anything they do not cover is left for batch 4):
+ *   1. Outside quotes a backslash escapes the next character; a trailing one is
+ *      an error. In double quotes it escapes only " \ $ and `; single quotes
+ *      have no escapes and end at the next '. Quotes pair up and close.
+ *   2. Outside quotes only printable ASCII, and no ; | & ` $( $' $" <( >(.
+ *   3. At most one non-ASCII character in the whole command, inside quotes; no
+ *      control character anywhere; no ` or unescaped $( in double quotes.
+ *   4. "&&" with any spaces joins commands; each part, trimmed, is non-empty and
+ *      starts with a known program.
  */
 function isOneCommand(action: string): boolean {
   if (MCP_TOOL.test(action)) return true;
-  const segments: string[] = [];
-  let segment = "";
-  for (let i = 0; i < action.length; ) {
-    const c = action[i];
-    if (c === "'" || c === '"') {
-      const end = action.indexOf(c, i + 1);
+  const chars = [...action];
+  if (chars.some(isControl)) return false;
+  let nonAscii = 0;
+  // Each part as the shell sees its words: quoted text stands in as Q, an escaped character as E.
+  const parts: string[] = [];
+  let part = "";
+  for (let i = 0; i < chars.length; ) {
+    const c = chars[i];
+    const next = chars[i + 1];
+    if (c === "\\") {
+      // An escaped character is a literal one, but never a command separator.
+      if (next === undefined || next.codePointAt(0)! > 0x7e || ";|&`".includes(next)) return false;
+      part += "E";
+      i += 2;
+    } else if (c === "'") {
+      const end = chars.indexOf("'", i + 1);
       if (end < 0) return false;
-      const inner = [...action.slice(i + 1, end)];
-      if (inner.some(isControl) || inner.filter((ch) => ch.codePointAt(0)! > 0x7e).length > 1) return false;
-      // A double-quoted string still runs `...` and $(...).
-      if (c === '"' && (inner.includes("`") || inner.join("").includes("$("))) return false;
-      segment += action.slice(i, end + 1);
+      nonAscii += chars.slice(i + 1, end).filter((ch) => ch.codePointAt(0)! > 0x7e).length;
+      part += "Q";
       i = end + 1;
-    } else if (action.startsWith(" && ", i)) {
-      segments.push(segment);
-      segment = "";
-      i += 4;
+    } else if (c === '"') {
+      let j = i + 1;
+      for (; j < chars.length && chars[j] !== '"'; j++) {
+        if (chars[j] === "\\" && j + 1 < chars.length && '"\\$`'.includes(chars[j + 1])) j++;
+        else if (chars[j] === "`" || (chars[j] === "$" && chars[j + 1] === "(")) return false;
+        else if (chars[j].codePointAt(0)! > 0x7e) nonAscii++;
+      }
+      if (j >= chars.length) return false;
+      part += "Q";
+      i = j + 1;
+    } else if (c === "&" && next === "&") {
+      parts.push(part);
+      part = "";
+      i += 2;
     } else {
-      if (isControl(c) || c.charCodeAt(0) > 0x7e || ";|`&".includes(c) || action.startsWith("$(", i)) return false;
-      segment += c;
+      if (c.codePointAt(0)! > 0x7e || ";|&`".includes(c)) return false;
+      if ((c === "$" && (next === "(" || next === "'" || next === '"')) || ((c === "<" || c === ">") && next === "(")) return false;
+      part += c;
       i += 1;
     }
   }
-  segments.push(segment);
-  return segments.every((s) => KNOWN_COMMAND.test(s));
+  parts.push(part);
+  return nonAscii <= 1 && parts.every((p) => KNOWN_COMMAND.test(p.trim()));
 }
 
 const COMMAND = String.raw`(?:ma-browser(?:-mcp)?|git|pnpm|npm|systemctl|journalctl|node|mise)`;
