@@ -5,6 +5,67 @@
 > `bb-browser` wording and upstream links (github.com/epiral/bb-browser) for
 > historical accuracy. New entries use the new names.
 
+## [0.14.2](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.1...v0.14.2) (2026-12-23)
+
+
+### Features
+
+* **daemon:** orange login browser and disposable isolated instances; off-screen screenshot hint ([d6a2076](https://github.com/zzhan111/multi-agents-browser/commit/d6a2076af2adfad30dd7d7088d1ae3a7db8773b8))
+* **daemon:** report degraded health to the tray and reconnect without restarting the browser ([fbc1320](https://github.com/zzhan111/multi-agents-browser/commit/fbc1320cb17791f7c1a6fc40bf5bf74ba9fdc7f8))
+* **remote:** drive another machine's daemon over an on-demand SSH channel; move files both ways ([559367c](https://github.com/zzhan111/multi-agents-browser/commit/559367cf0e547e11dd6aeb19f543f416224ed54d))
+* **tray:** back off and stop on crash loops, show degraded state, log to tray.log ([532bc64](https://github.com/zzhan111/multi-agents-browser/commit/532bc64a5aeb33351eab1c4c05f78bd423f51bcb))
+
+
+### Bug Fixes
+
+* **daemon:** a hung renderer stops holding up its tab, without failing busy pages ([179e7f5](https://github.com/zzhan111/multi-agents-browser/commit/179e7f52f0f7e57c25dfcf1b4e6f00d244a8210c))
+* **daemon:** after re-attach, a ref resolves to its own node, never by XPath (items 7, 20) ([28e8c06](https://github.com/zzhan111/multi-agents-browser/commit/28e8c0686337b991c29b6d5ad63fcd96ce5fe7ae))
+* **daemon:** batch 3 startup and logs: own node, systemd unit, deploy lag, crash and timeout logs, one-language hints ([096efbe](https://github.com/zzhan111/multi-agents-browser/commit/096efbe91eb1bb6910371ca283384e40a62231ee))
+* **daemon:** batch-2 error codes for tab_crashed and lease release; CI runs every e2e check ([ac5c9df](https://github.com/zzhan111/multi-agents-browser/commit/ac5c9df21c3d9476fe9e6497ed4ac1b466fae4fd))
+* **daemon:** cancel timed-out commands, never resend side effects, real wait and open (batch 2) ([6765320](https://github.com/zzhan111/multi-agents-browser/commit/67653206b53d9ead2a88d1ed9e8e33eca3d1d7de))
+* **daemon:** closeTarget returns once the browser stops listing the tab ([1ca7a15](https://github.com/zzhan111/multi-agents-browser/commit/1ca7a151c5468e2ceed371b3c337962986cbd2a0))
+* **daemon:** every error keeps its hint out of the error text; site and fetch messages in Chinese ([4a7ec1e](https://github.com/zzhan111/multi-agents-browser/commit/4a7ec1e9ecfeb525ca4ef9a8af704fab1d41cf77))
+* **daemon:** isolated-browser errors follow main's wording rule (no advice in error) ([7e623d3](https://github.com/zzhan111/multi-agents-browser/commit/7e623d3c01fd24fae22a89b886b778c89879b65b))
+* **daemon:** isolated-instance sweep touches only its own home's dead leftovers ([1e0b6fe](https://github.com/zzhan111/multi-agents-browser/commit/1e0b6fe4dcab16eb61e6de4e09ce2d507c8a790c))
+* **daemon:** leases, sessions, detach/crash and CI gates (batch 2, items 17-20, 22) ([5b0f4d5](https://github.com/zzhan111/multi-agents-browser/commit/5b0f4d59ec7ae759e4dda0eac366947e8429c552))
+* **daemon:** mode status reports a stalled browser, reconnect hands back attached browsers ([4074431](https://github.com/zzhan111/multi-agents-browser/commit/40744312475e093e891f411136d23b5e1932f627))
+* **daemon:** only suggest closing a tab the caller's session opened or claimed ([3dc8619](https://github.com/zzhan111/multi-agents-browser/commit/3dc8619458093d16e77da1bf59f22e80e2121981))
+* **daemon:** open and refresh do not report success when the new page stopped answering ([1eb56f9](https://github.com/zzhan111/multi-agents-browser/commit/1eb56f95cd99c4fc5f6e41079f9d05005a9c1e76))
+* **daemon:** open and refresh recover a crashed or hung tab within seconds ([42c5f79](https://github.com/zzhan111/multi-agents-browser/commit/42c5f798e43261782f6374b355b15f3a017a1c62))
+* **daemon:** orange tier attaches only named endpoints; isolated commands refuse read-only sessions and carry hints ([9cadf0c](https://github.com/zzhan111/multi-agents-browser/commit/9cadf0c6af424d74f997250cf38cd251cb4a5be4))
+* **daemon:** refresh recovers an unmarked hung tab; open marks a tab it could not reach; screenshot_timeout says how to recover by tab owner ([9df0288](https://github.com/zzhan111/multi-agents-browser/commit/9df02883df4b3c60797de940981dc82f0ff3b646))
+* **daemon:** target the right element and tab, leave the user's dialogs alone (batch 2, items 7-11) ([4d8e937](https://github.com/zzhan111/multi-agents-browser/commit/4d8e9375cf720c2ec08d151eeccebad3716f1e43))
+* **install:** omega-tiers uses magpie's own commands and adds ma-browser-win ([fa212d7](https://github.com/zzhan111/multi-agents-browser/commit/fa212d7b3b81d1aa97accad0e41646e83ea9f0ee))
+* one wording rule for every error, checked by a source scan; unit file mode fixed ([820372b](https://github.com/zzhan111/multi-agents-browser/commit/820372b4d75dc9d009f94c887b6cee345d577306))
+* **output:** address batch 2 review of items 13, 14, 16, 21 ([33e17bc](https://github.com/zzhan111/multi-agents-browser/commit/33e17bc2da763f7ac45a8920502aa9dd858fff26))
+* **output:** compact MCP snapshots, error/hint/action on every error, honest MCP tools (batch 2) ([8e15ba7](https://github.com/zzhan111/multi-agents-browser/commit/8e15ba7072fe2b3ac6e7129385a44c554294bf0a))
+* **press:** each key-name correction said once; control characters are no key names ([a14913e](https://github.com/zzhan111/multi-agents-browser/commit/a14913e37e9ba1653bdd5396d5faa1a309d18642))
+* **press:** modifier keys carry their own state; key-name errors give one full correction ([7c94849](https://github.com/zzhan111/multi-agents-browser/commit/7c94849b4ecf259483e73571310a06738452f925))
+* **press:** press keys like a real keyboard ([307093f](https://github.com/zzhan111/multi-agents-browser/commit/307093f4ae5bb8409ccae2d2530bb600fa9bb103))
+* **press:** say each key-name correction once; actions paste into a shell as is ([921ac52](https://github.com/zzhan111/multi-agents-browser/commit/921ac52d9516d1999b2d05636b00736dd55ed607))
+* **remote:** check --remote and MA_BROWSER_REMOTE exactly as given; escape MCP option errors ([cee975a](https://github.com/zzhan111/multi-agents-browser/commit/cee975aa631857cf26c73bf863d5bac7ea2d2402))
+* **remote:** clear a frozen SSH master before the CLI exits; validate remote add; scan RemoteError hints ([ba8d7ff](https://github.com/zzhan111/multi-agents-browser/commit/ba8d7ff3ed5bfdb801462bef06223454ab9842a7))
+* **remote:** never rewrite a malformed remotes.json; keep user values out of hints; check --remote names while parsing ([606afd4](https://github.com/zzhan111/multi-agents-browser/commit/606afd4ae8693afb800b0c38d138cafbccfdd55b))
+* **remote:** one rule set for writing and reading remotes; strict remote add arguments ([eabd8d4](https://github.com/zzhan111/multi-agents-browser/commit/eabd8d4adb34a161309f9a10c366f0f278df3c5f))
+* **remote:** one SSH channel per command; reject bad --remote; keep the --mcp wrapper alive ([44d46c5](https://github.com/zzhan111/multi-agents-browser/commit/44d46c51af201c2c0b5b75963807c51057ee196f))
+* **remote:** recover from a hung or dead SSH connection; report a closed WIN port as no daemon ([72854db](https://github.com/zzhan111/multi-agents-browser/commit/72854dbdcbb2cb578e943a7f1cba5e9776780560))
+* **remote:** validate every remote add input; read remotes by own, valid names only ([63ed2d3](https://github.com/zzhan111/multi-agents-browser/commit/63ed2d33a427b0c9ed26fd8219e6cb53eaf1f9bb))
+* **remote:** word remote and download usage errors to main's error rule; build on d036d70 ([410329c](https://github.com/zzhan111/multi-agents-browser/commit/410329c99f521d26d35af61f1d1c4fb7afdfb7f9))
+* review round 3: advice out of every error, scan follows indirect text, installer PATH and dir modes ([d036d70](https://github.com/zzhan111/multi-agents-browser/commit/d036d702e9ba8a6c4253a6d56c5223f324672ddf))
+* **security:** stop web pages from taking over the daemon (batch 1) ([99c3f98](https://github.com/zzhan111/multi-agents-browser/commit/99c3f989a933d05b3cd488ce7f04d7fd5901c4e2))
+* **shared:** a quote or escape never makes a variable name or a known program ([36379bc](https://github.com/zzhan111/multi-agents-browser/commit/36379bc9d219bdd88f83bda41839accbaf3ba08a))
+* **shared:** an action is one command that pastes into a shell as is ([b956351](https://github.com/zzhan111/multi-agents-browser/commit/b9563512645d8ad43d1d646fdc3020c4c3c2cb8a))
+* **shared:** declare readyState and waitedMs on ResponseData, not TabInfo ([8c2bd6d](https://github.com/zzhan111/multi-agents-browser/commit/8c2bd6dee7fcdbc328916f0463b0b9db8d4131c2))
+* **shared:** seed Local State on new Chrome profiles so Chrome 153+ never tries a blank-password logon on Windows ([f7e97d9](https://github.com/zzhan111/multi-agents-browser/commit/f7e97d9561c1e3bf72fc2b1ac1ba862ffc1b3f60))
+* **shared:** the action check follows shell escapes and counts non-ASCII per command ([16795d8](https://github.com/zzhan111/multi-agents-browser/commit/16795d8e59ef3d043a998b015df2a0232817746c))
+* **skill:** item 14 review: snapshot -s is a keyword filter, upload honours --jq, no interception claim ([25f7255](https://github.com/zzhan111/multi-agents-browser/commit/25f725508f7eea7e246eabd42ce0371bf7e5b7a5))
+* **tabs:** refuse unknown MCP arguments and tab select/close without a tab on others' tabs ([995173f](https://github.com/zzhan111/multi-agents-browser/commit/995173fa699e4f13045a70c81328f04e5cc634d2))
+* **test:** run the error-text scan and the log mode check correctly on Windows ([db06356](https://github.com/zzhan111/multi-agents-browser/commit/db063564283ebe0a943646492ef7cb4463ab9fd0))
+* **test:** the quote() source test also reads a CRLF checkout ([f511570](https://github.com/zzhan111/multi-agents-browser/commit/f5115706c4f45e9785041f97690dce9472cf14cc))
+* **tray:** PS 5.1-safe quotes, JSON-proof log masking, cross-session tray check ([e673aa9](https://github.com/zzhan111/multi-agents-browser/commit/e673aa9b5581fbbe94c8fc45b5d543fcf0fd954b))
+* **windows:** cleanup removes TOML subtables and checks scripts; e2e is stricter ([b02f676](https://github.com/zzhan111/multi-agents-browser/commit/b02f6764cd6444f01b382ccb260b8a679940250a))
+* **windows:** keep .ps1 LF on Windows checkouts and ship bin/ma-browser.cmd ([485dd46](https://github.com/zzhan111/multi-agents-browser/commit/485dd46a4f7ad119c200dbc7a0194c2b79745d22))
+
 ## [0.14.1](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.0...v0.14.1) (2026-12-11)
 
 Tray, multi-browser and news-generator line on top of the v0.14.0 slim core.
