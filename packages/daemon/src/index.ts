@@ -23,6 +23,7 @@ import {
   envCdpAddresses,
   inspectCdp,
   isLoopbackHost,
+  managedLaunchProblem,
   orangeTierEnabled,
   readManagedPort,
   resolveCdpEndpoint,
@@ -33,6 +34,7 @@ import {
 import { HttpServer, installLogInterceptor, logError, type DaemonRuntimeStatus } from "./http-server.js";
 import { CdpConnection } from "./cdp-connection.js";
 import { BrowserPool, HintedError } from "./browser-pool.js";
+import { launchProblemError } from "./launch-problem.js";
 import { TabStateManager } from "./tab-state.js";
 import { CommandHistory } from "./command-history.js";
 import { StateStore } from "./state-store.js";
@@ -258,19 +260,9 @@ async function discoverCdpPort(
 
   // Throwing here is non-fatal: bringUpCdp() catches it and retries, so the
   // daemon self-heals once a browser becomes available.
-  if (orange) {
-    throw new HintedError(
-      "cdp_unreachable",
-      process.env.MA_BROWSER_NO_LAUNCH === "1"
-        ? "orange tier: ma's login browser is not running and MA_BROWSER_NO_LAUNCH=1 forbids starting it"
-        : "orange tier: could not launch ma's login browser (no Chrome/Chromium found, or no debugging port within 25s)",
-      process.env.MA_BROWSER_NO_LAUNCH === "1"
-        ? "ma 的登录浏览器没有运行，而 MA_BROWSER_NO_LAUNCH=1 不允许 daemon 启动它。去掉这个环境变量后重启 daemon。"
-        : "没能启动 ma 的登录浏览器：本机没找到 Chrome/Chromium，或者它没在 25 秒内打开调试端口。装好 Chromium 或设置 MA_BROWSER_EXECUTABLE 后重启 daemon。",
-      "ma-browser status",
-    );
-  }
   if (!launch) throw new Error("No default browser yet; commands use the attached browser(s) meanwhile");
+  const problem = managedLaunchProblem();
+  if (problem) throw launchProblemError(problem);
   throw new HintedError(
     "cdp_unreachable",
     `Cannot connect to Chrome CDP at ${options.cdpHost}:${options.cdpPort}, and could not launch a managed browser`,
@@ -510,10 +502,10 @@ async function bringUpCdpLoop(
 ): Promise<void> {
   const cdp = pool.main;
   let attempt = 0;
-  // Log attempt 1 always, then every 20th — avoids log bloat for long outages
-  // and correctly handles alternating error messages (which would never match a
-  // lastLoggedMsg guard and would log every single retry).
+  // Log each kind of failure once, then every 20th attempt — avoids log bloat
+  // for long outages, also when two failures alternate.
   const HEARTBEAT_EVERY = 20;
+  const logged = new Set<string>();
 
   while (!signal.aborted) {
     // If something reconnected us already, stop.
@@ -532,12 +524,16 @@ async function bringUpCdpLoop(
       console.error(`[Daemon] CDP connected, monitoring ${cdp.tabManager.tabCount} tab(s)`);
       return;
     } catch (error) {
-      const msg = error instanceof HintedError ? `${error.message}（${error.hint}）` : error instanceof Error ? error.message : String(error);
+      const hint = (error as { hint?: string } | null)?.hint;
+      const msg = `${error instanceof Error ? error.message : String(error)}${hint ? `（${hint}）` : ""}`;
       runtimeStatus.needsBrowserConsent = false;
-      // Capped exponential backoff: 1s, 2s, 4s … max 15s.
-      const delayMs = Math.min(15000, 1000 * 2 ** Math.min(attempt - 1, 4));
+      const kind = managedLaunchProblem()?.kind ?? "";
+      // Capped exponential backoff: 1s, 2s, 4s … max 15s. At login the desktop
+      // is up within seconds, and asking for its variables again costs nothing.
+      const delayMs = Math.min(kind === "no_display" ? 5_000 : 15_000, 1000 * 2 ** Math.min(attempt - 1, 4));
       const everySecs = Math.round(delayMs / 1000);
-      if (attempt === 1 || attempt % HEARTBEAT_EVERY === 0) {
+      if (!logged.has(kind) || attempt % HEARTBEAT_EVERY === 0) {
+        logged.add(kind);
         console.warn(
           `[Daemon] CDP bring-up attempt ${attempt} failed: ${msg}. Retrying every ${everySecs}s...`,
         );

@@ -9,7 +9,7 @@
 #     shims fail under any other active version); an absolute .../bin/ma-browser-mcp
 #     path an MCP config may still name is kept as a link to the new command
 #   - writes the systemd user unit ma-browser-daemon.service, enables it (started
-#     with the user's session) and restarts it
+#     with the graphical session, once the desktop is up) and restarts it
 #
 # Run `pnpm build` first; rerun this script after changing its options. Rebuilding
 # needs no reinstall: the commands run dist/ in place (restart the daemon to load it).
@@ -143,6 +143,10 @@ if [ "$systemd" = 1 ]; then
     echo "[Unit]"
     echo "Description=ma-browser daemon (lets agents drive the browser over CDP)"
     echo "Documentation=https://github.com/zzhan111/multi-agents-browser"
+    # The browser needs the desktop's WAYLAND_DISPLAY/DISPLAY, which reach the user
+    # manager only once the compositor runs: start after it, stop with it.
+    echo "After=graphical-session.target"
+    echo "PartOf=graphical-session.target"
     # At most 6 starts in 10 minutes, then systemd stops retrying (no restart storm).
     echo "StartLimitIntervalSec=600"
     echo "StartLimitBurst=6"
@@ -162,7 +166,7 @@ if [ "$systemd" = 1 ]; then
     echo "TimeoutStopSec=15"
     echo
     echo "[Install]"
-    echo "WantedBy=default.target"
+    echo "WantedBy=graphical-session.target"
   } > "$unit.tmp.$$"
   # Fixed mode whatever the umask: systemd refuses world-writable unit files.
   chmod 644 "$unit.tmp.$$"
@@ -180,8 +184,13 @@ if [ "$systemd" = 1 ]; then
       echo "stopped the transient $unit_name started by systemd-run"
     fi
     "${systemctl[@]}" --user daemon-reload
-    "${systemctl[@]}" --user enable "$unit_name" >/dev/null
-    echo "enabled: $unit_name starts with your user session"
+    # reenable, not enable: earlier versions hooked the unit into default.target.
+    "${systemctl[@]}" --user reenable "$unit_name" >/dev/null
+    echo "enabled: $unit_name starts with your graphical session"
+    if ! "${systemctl[@]}" --user is-active --quiet graphical-session.target; then
+      echo "note: graphical-session.target is not active now. A desktop that never starts it will not start the daemon at login either;" \
+        "in that case the first ma-browser command starts it"
+    fi
     if [ "$start" = 1 ]; then
       if ! "${systemctl[@]}" --user is-active --quiet "$unit_name"; then
         # A daemon started outside systemd would hold the port; let it go first.

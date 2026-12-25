@@ -21,9 +21,10 @@ export const freePort = async () => {
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 // Host session variables are stripped so only what a check passes in counts.
 const HOST_VARS = ["BB_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "PI_SESSION_ID", "AMP_CURRENT_THREAD_ID", "AMP_THREAD_ID"];
-const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !HOST_VARS.includes(k)));
+// No test daemon may take the desktop's display variables from the real user manager.
+const baseEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !HOST_VARS.includes(k))), MA_BROWSER_SYSTEMCTL: process.env.MA_BROWSER_SYSTEMCTL ?? "/bin/false" };
 
-export async function startHarness({ daemonEnv = {} } = {}) {
+export async function startHarness({ daemonEnv = {}, headed = false, browserArgs = [] } = {}) {
   const dist = resolve(process.argv[2] ?? "dist");
   const home = mkdtempSync(join(tmpdir(), "ma-e2e-s-"));
   const cdpPort = await freePort();
@@ -53,7 +54,7 @@ export async function startHarness({ daemonEnv = {} } = {}) {
 
   async function startBrowser(port, profile) {
     seedNewProfileLocalState(profile);
-    const proc = spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--disable-crash-reporter", "--disable-features=SpareRendererForSitePerProcess", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
+    const proc = spawn(CHROMIUM, [...(headed ? [] : ["--headless=new"]), ...browserArgs, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--disable-crash-reporter", "--disable-features=SpareRendererForSitePerProcess", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
     children.add(proc);
     for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); return proc; } catch { await sleep(100); } }
     throw new Error("Chromium did not expose CDP");
@@ -121,5 +122,5 @@ export async function startHarness({ daemonEnv = {} } = {}) {
     }
   }
 
-  return { dist, home, cdpPort, httpPort, origin, cli, status, startDaemon, stopDaemon, startBrowser, stopped, daemonLog, check, run };
+  return { dist, home, baseEnv, cdpPort, httpPort, origin, cli, status, startDaemon, stopDaemon, startBrowser, stopped, daemonLog, check, run };
 }

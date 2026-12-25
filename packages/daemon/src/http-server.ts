@@ -23,6 +23,7 @@ import {
   browserDownRecovery,
   commandTimeoutMs,
   errorResponse,
+  managedLaunchProblem,
   withErrorInfo,
   type CommandTimeoutInfo,
   type CommandTimeoutKind,
@@ -31,6 +32,7 @@ import { BrowserPool, dispatchCdpRequest } from "./browser-pool.js";
 import { CdpConnection, cancelOwner, cdpCallContext, forgetOwner, isOwnerCancelled } from "./cdp-connection.js";
 import { CommandHealth, recoveryHint, type HintTab } from "./command-health.js";
 import { isOwnTab } from "./tab-state.js";
+import { launchProblemError } from "./launch-problem.js";
 import type { CommandHistory } from "./command-history.js";
 import { CommandScheduler, SchedulerTimeoutError } from "./command-scheduler.js";
 import { SessionManager, expireIdleSessions, expireStaleLeases, type AgentSession, type SessionScope } from "./session-state.js";
@@ -407,7 +409,7 @@ export class HttpServer {
             reason,
             ...(timeout ? { timeout } : {}),
             code: "cdp_disconnected",
-            ...browserDownRecovery(),
+            ...this.browserDown(),
           });
           return;
         } finally {
@@ -467,7 +469,7 @@ export class HttpServer {
             const error = `Command "${action}" could not finish: Chrome disconnected (CDP at ${this.cdp.host}:${this.cdp.port}: ${this.cdp.lastError ?? "connection lost"})`;
             this.recordTimeout(token, timeoutInfo("cdp_connect"), error, true, session.id);
             finish?.(false);
-            this.sendJson(res, 503, { id: request.id, success: false, error, code: "cdp_disconnected", ...browserDownRecovery() });
+            this.sendJson(res, 503, { id: request.id, success: false, error, code: "cdp_disconnected", ...this.browserDown() });
             return;
           }
           const pending = this.cdp.pendingStats(Date.now(), token);
@@ -594,6 +596,14 @@ export class HttpServer {
   }
 
   // ---------------------------------------------------------------------------
+  /** Why there is no browser: what its last launch ran into, if the daemon knows. */
+  private browserDown(): { hint: string; action: string } {
+    const problem = managedLaunchProblem();
+    if (!problem) return browserDownRecovery();
+    const { hint, action } = launchProblemError(problem);
+    return { hint, action };
+  }
+
   /**
    * A browser whose socket is open while every command times out is not
    * "connected": mode status says so, with the same reasons as the tray's 降级.

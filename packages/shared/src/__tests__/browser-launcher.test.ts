@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { findBrowserExecutable, launchManagedBrowser } from "../browser-launcher.js";
+import { findBrowserExecutable, launchManagedBrowser, managedLaunchProblem } from "../browser-launcher.js";
 
 /** A CDP-looking endpoint, so a launch attempt resolves to it instead of spawning a browser. */
 async function withFakeCdp<T>(fn: (port: number) => Promise<T>): Promise<T> {
@@ -79,4 +79,64 @@ test("sweepIsolatedBrowsers removes only dead leftovers of its own home, never a
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a browser that ends before its port opens leaves its exit code and last stderr lines, and the next attempt starts a new one", { skip: process.platform === "win32" }, async (t) => {
+  const { mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const root = mkdtempSync(join(tmpdir(), "ma-launch-problem-"));
+  const names = ["BB_BROWSER_HOME", "MA_BROWSER_EXECUTABLE", "MA_BROWSER_NO_LAUNCH", "MA_BROWSER_SYSTEMCTL", "MA_BROWSER_HEADLESS", "WAYLAND_DISPLAY", "DISPLAY"];
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  for (const name of names) delete process.env[name];
+  const starts = join(root, "starts");
+  const browser = join(root, "browser.sh");
+  const fake = (body: string) => writeFileSync(browser, `#!/bin/sh\necho start >> '${starts}'\n${body}\n`, { mode: 0o755 });
+  const started = () => { try { return readFileSync(starts, "utf8").trim().split("\n").length; } catch { return 0; } };
+  process.env.BB_BROWSER_HOME = join(root, "home");
+  process.env.MA_BROWSER_EXECUTABLE = browser;
+  process.env.MA_BROWSER_SYSTEMCTL = join(root, "no-systemctl");
+
+  fake("i=1; while [ $i -le 30 ]; do echo \"line $i\" >&2; i=$((i+1)); done; printf 'Missing X server or $DISPLAY' >&2; exit 21");
+  for (const attempt of [1, 2]) {
+    assert.equal(await launchManagedBrowser(0, { mode: "headless" }), null);
+    const problem = managedLaunchProblem();
+    assert.equal(problem?.kind, "exited");
+    assert.ok(problem.kind === "exited");
+    assert.equal(problem.exit, "exit code 21");
+    assert.equal(problem.stderr.length, 10, "only the last lines");
+    assert.equal(problem.stderr.at(-1), "Missing X server or $DISPLAY", "an unterminated last line counts");
+    assert.equal(problem.stderr.at(-2), "line 30");
+    assert.equal(started(), attempt, "each attempt starts a process");
+  }
+
+  fake("kill -SEGV $$");
+  assert.equal(await launchManagedBrowser(0, { mode: "headless" }), null);
+  assert.deepEqual(managedLaunchProblem(), { kind: "exited", exit: "signal SIGSEGV", stderr: [] });
+
+  // Exit code 0: a browser already running on the profile took over. Not started again at once.
+  fake("echo 'Opening in existing browser session.' >&2; exit 0");
+  const before = started();
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await launchManagedBrowser(0, { mode: "headless" }), null);
+    assert.deepEqual(managedLaunchProblem(), { kind: "handed_over", stderr: ["Opening in existing browser session."] });
+  }
+  assert.equal(started(), before + 1, "every further start would open one more tab over there");
+
+  if (process.platform === "linux") {
+    assert.equal(await launchManagedBrowser(0, { mode: "headed", bypassGrace: true }), null);
+    assert.deepEqual(managedLaunchProblem(), { kind: "no_display" });
+    assert.equal(started(), before + 1, "nothing is started without a display");
+  }
+
+  process.env.MA_BROWSER_EXECUTABLE = join(root, "missing");
+  assert.equal(await launchManagedBrowser(0, { mode: "headless" }), null);
+  assert.deepEqual(managedLaunchProblem(), { kind: "no_executable" });
 });

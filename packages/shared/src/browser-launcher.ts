@@ -24,6 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { seedNewProfileLocalState } from "./chrome-local-state.mjs";
 import { DAEMON_DIR, isProcessAlive } from "./daemon-client.js";
+import { ensureGraphicalSession } from "./graphical-session.js";
 import {
   readPersistedBrowserMode,
   resolveInitialBrowserMode,
@@ -231,6 +232,34 @@ let _managedLaunchPort = 0;
 /** How long to wait for a freshly-launched browser before giving up and killing it. */
 const LAUNCH_GRACE_MS = 60_000;
 
+/**
+ * Why launchManagedBrowser() last returned null, for the daemon's log and its
+ * retry loop. Null after a success.
+ */
+export type ManagedLaunchProblem =
+  /** MA_BROWSER_NO_LAUNCH=1. */
+  | { kind: "disabled" }
+  | { kind: "no_executable" }
+  /** A headed browser, and neither this process nor the user manager has WAYLAND_DISPLAY or DISPLAY. */
+  | { kind: "no_display" }
+  /** The process ended before it opened its debugging port. */
+  | { kind: "exited"; exit: string; stderr: string[] }
+  /** The process handed its command line to a browser already running on the profile. */
+  | { kind: "handed_over"; stderr: string[] }
+  /** Started, still running, no debugging port yet. */
+  | { kind: "starting" };
+
+let launchProblem: ManagedLaunchProblem | null = null;
+
+export function managedLaunchProblem(): ManagedLaunchProblem | null {
+  return launchProblem;
+}
+
+function launchFailed(problem: ManagedLaunchProblem): null {
+  launchProblem = problem;
+  return null;
+}
+
 export interface LaunchManagedBrowserOptions {
   /** Target display mode (`headed` or `headless`). Defaults to `resolveInitialBrowserMode()`. */
   mode?: BrowserDisplayMode;
@@ -260,13 +289,9 @@ export async function launchManagedBrowser(
   // Opt-out for test suites and other sandboxes: never start a real browser.
   // Without this, a daemon under test that finds no CDP endpoint launches a
   // detached Chromium on the default port that outlives the test run.
-  if (process.env.MA_BROWSER_NO_LAUNCH === "1") {
-    return null;
-  }
+  if (process.env.MA_BROWSER_NO_LAUNCH === "1") return launchFailed({ kind: "disabled" });
   const executable = findBrowserExecutable();
-  if (!executable) {
-    return null;
-  }
+  if (!executable) return launchFailed({ kind: "no_executable" });
 
   // Port 0 lets Chromium pick a free loopback port; the announcement names it.
   const anyPort = port === 0;
@@ -275,6 +300,7 @@ export async function launchManagedBrowser(
     // a browser the user started with --remote-debugging-port.) Nothing to launch.
     const existing = anyPort ? null : await probeCdp(port);
     if (existing) {
+      launchProblem = null;
       return { host: existing, port };
     }
 
@@ -286,14 +312,26 @@ export async function launchManagedBrowser(
       // The launcher may have chosen a different port than `port` — probe it too.
       if (_managedLaunchPort > 0 && _managedLaunchPort !== port) {
         const h = await probeCdp(_managedLaunchPort);
-        if (h) return { host: h, port: _managedLaunchPort };
+        if (h) {
+          launchProblem = null;
+          return { host: h, port: _managedLaunchPort };
+        }
       }
       console.error(
         `[browser-launcher] managed browser launched ${Math.round(age / 1000)}s ago; still starting up (${Math.round((LAUNCH_GRACE_MS - age) / 1000)}s grace remaining)`,
       );
-      return null;
+      return launchFailed(launchProblem?.kind === "handed_over" ? launchProblem : { kind: "starting" });
     }
   }
+
+  const initial = resolveInitialBrowserMode();
+  const mode = options.mode ?? initial.mode;
+  const nativeHeadless =
+    options.nativeHeadless ??
+    (mode === "headless" && (process.platform !== "win32" || process.env.MA_BROWSER_NATIVE_HEADLESS === "1"));
+  // Checked before anything is started: Chromium without a display only exits,
+  // and at login the compositor may still be on its way up.
+  if (!nativeHeadless && !(await ensureGraphicalSession())) return launchFailed({ kind: "no_display" });
 
   // The port passed in was free when the Rust tray checked it, but may have been
   // taken by the time we reach here (TOCTOU, or Windows port-exclusion zones that
@@ -314,11 +352,6 @@ export async function launchManagedBrowser(
   // A first launch on Windows would otherwise try a blank-password logon (see chrome-local-state.mjs).
   seedNewProfileLocalState(profileDir);
 
-  const initial = resolveInitialBrowserMode();
-  const mode = options.mode ?? initial.mode;
-  const nativeHeadless =
-    options.nativeHeadless ??
-    (mode === "headless" && (process.platform !== "win32" || process.env.MA_BROWSER_NATIVE_HEADLESS === "1"));
   const useWinStealth = process.platform === "win32" && !nativeHeadless;
   const restoreSession =
     options.restoreSession ??
@@ -360,8 +393,8 @@ export async function launchManagedBrowser(
   let spawned: SpawnedBrowser;
   try {
     spawned = spawnAnnouncingBrowser(executable, args, { windowsHide: !useWinStealth });
-  } catch {
-    return null;
+  } catch (err) {
+    return launchFailed({ kind: "exited", exit: err instanceof Error ? err.message : String(err), stderr: [] });
   }
   spawned.child.unref();
 
@@ -394,9 +427,18 @@ export async function launchManagedBrowser(
     // it instead of starting a second Chromium on the same profile.
     if (!spawned.exited()) {
       void spawned.verified(launchPort, LAUNCH_GRACE_MS - 25_000).then((v) => (v ? publish(v) : undefined)).catch(() => {});
+      return launchFailed({ kind: "starting" });
     }
-    return null;
+    const { status, stderr } = await spawned.ending();
+    // Exit code 0 without a port: a Chromium already running on this profile
+    // took the command line and opened a tab. Starting again would open one
+    // more each time, so that case keeps the grace period.
+    if (status === "exit code 0") return launchFailed({ kind: "handed_over", stderr });
+    // Anything else failed for good: let the next attempt start a new process.
+    _managedLaunchMs = 0;
+    return launchFailed({ kind: "exited", exit: status, stderr });
   }
+  launchProblem = null;
   await publish(verified);
   return { host: verified.host, port: verified.port };
 }
@@ -405,12 +447,18 @@ interface SpawnedBrowser {
   child: ChildProcess;
   /** True once the process has exited (or failed to start). */
   exited(): boolean;
+  /** How an exited process ended ("exit code 1", "signal SIGSEGV", a start error) and its last stderr lines. */
+  ending(): Promise<{ status: string; stderr: string[] }>;
   /**
    * Wait until the child announces its DevTools socket on `port` (0: any port)
    * and that socket answers /json/version. Null on timeout or exit.
    */
   verified(port: number, timeoutMs: number): Promise<{ host: string; port: number; debuggerUrl: string } | null>;
 }
+
+/** How much of a failed browser's stderr is kept for the log. */
+const STDERR_TAIL_LINES = 10;
+const STDERR_LINE_MAX = 400;
 
 /**
  * Start a browser detached and watch its stderr for "DevTools listening on".
@@ -426,6 +474,8 @@ function spawnAnnouncingBrowser(executable: string, args: string[], options: { w
     windowsHide: options.windowsHide,
   });
   let partial = "";
+  let status = "";
+  const tail: string[] = [];
   child.stderr!.setEncoding("utf8");
   child.stderr!.on("data", (chunk: string) => {
     if (announcedUrl) return;
@@ -434,15 +484,24 @@ function spawnAnnouncingBrowser(executable: string, args: string[], options: { w
     for (const line of lines) {
       const match = /^DevTools listening on (ws:\/\/\S+)\s*$/.exec(line);
       if (match) announcedUrl = match[1];
+      if (line.trim()) tail.push(line.trim().slice(0, STDERR_LINE_MAX));
     }
+    tail.splice(0, tail.length - STDERR_TAIL_LINES);
   });
   (child.stderr as typeof child.stderr & { unref?(): void }).unref?.();
-  child.once("error", () => { childExited = true; });
-  child.once("exit", () => { childExited = true; });
+  child.once("error", (err) => { status ||= err.message; childExited = true; });
+  child.once("exit", (code, signal) => { status ||= signal ? `signal ${signal}` : `exit code ${code}`; childExited = true; });
+  // "exit" can fire while the last stderr lines are still in the pipe.
+  const drained = new Promise<void>((resolve) => { child.once("close", () => resolve()); child.once("error", () => resolve()); });
 
   return {
     child,
     exited: () => childExited,
+    async ending() {
+      // A helper process that outlives the browser can hold the pipe open: wait briefly.
+      await Promise.race([drained, new Promise((resolve) => setTimeout(resolve, 500))]);
+      return { status, stderr: [...tail, ...(partial.trim() ? [partial.trim().slice(0, STDERR_LINE_MAX)] : [])].slice(-STDERR_TAIL_LINES) };
+    },
     async verified(port, timeoutMs) {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline && !childExited) {
@@ -493,6 +552,7 @@ export async function launchIsolatedBrowser(options: { headed?: boolean } = {}):
   const executable = findBrowserExecutable();
   if (!executable) throw new Error("no Chrome/Chromium/Edge/Brave executable found");
   const headed = options.headed === true;
+  if (headed && !(await ensureGraphicalSession())) throw new Error("no graphical session: neither WAYLAND_DISPLAY nor DISPLAY is set");
   const dir = await mkdtemp(path.join(os.tmpdir(), ISOLATED_DIR_PREFIX));
   // Claim the directory before anything else, so a concurrent sweep never takes it for an orphan.
   const owner = { daemonPid: process.pid, home: currentManagedBrowserDir() };
@@ -521,7 +581,11 @@ export async function launchIsolatedBrowser(options: { headed?: boolean } = {}):
     if (pid === undefined) throw new Error(`Could not start ${executable}`);
     await writeFile(path.join(dir, ISOLATED_OWNER_FILE), JSON.stringify({ ...owner, pid }), { mode: 0o600 });
     const verified = await spawned.verified(0, 25_000);
-    if (!verified) throw new Error(`${executable} did not open a debugging port within 25s`);
+    if (!verified) {
+      if (!spawned.exited()) throw new Error(`${executable} did not open a debugging port within 25s`);
+      const { status, stderr } = await spawned.ending();
+      throw new Error(`${executable} ended (${status}) before it opened a debugging port${stderr.length ? `; stderr: ${stderr.slice(-3).join(" | ")}` : ""}`);
+    }
     return { host: verified.host, port: verified.port, pid, dir, headed, child: spawned.child };
   } catch (err) {
     if (spawned) await stopIsolatedBrowser({ pid: spawned.child.pid ?? 0, dir, child: spawned.child });

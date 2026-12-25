@@ -25,6 +25,7 @@ import {
   isProcessAlive,
   launchIsolatedBrowser,
   launchManagedBrowser,
+  managedLaunchProblem,
   parseCdpAddress,
   stopIsolatedBrowser,
   type IsolatedBrowser,
@@ -56,6 +57,7 @@ import {
 import type { TabState, TabStateManager } from "./tab-state.js";
 import type { AgentSession, SessionManager } from "./session-state.js";
 import type { StateStore } from "./state-store.js";
+import { launchProblemError } from "./launch-problem.js";
 
 /** Attached browsers, re-attached on the next daemon start (e.g. after a tray mode switch). */
 const ATTACHED_FILE = "attached-browsers.json";
@@ -736,7 +738,9 @@ export class BrowserPool {
       throw new HintedError(
         "isolated_launch_failed",
         `isolated_start: ${err instanceof Error ? err.message : String(err)}`,
-        "没能启动一次性浏览器：本机没找到 Chrome/Chromium，或者它没在 25 秒内打开调试端口。装好 Chromium 或设置 MA_BROWSER_EXECUTABLE 后重试。",
+        headed && process.platform === "linux" && !process.env.WAYLAND_DISPLAY && !process.env.DISPLAY
+          ? "图形会话还没起来，有头的一次性浏览器没有地方显示。登录桌面后重试，或去掉 `--headed`。"
+          : "没能启动一次性浏览器：本机没找到 Chrome/Chromium，或者它没能打开调试端口（原因见 error）。装好 Chromium 或设置 MA_BROWSER_EXECUTABLE 后重试。",
         "ma-browser isolated start",
       );
     }
@@ -1608,7 +1612,14 @@ export class BrowserPool {
         bypassGrace: true,
       });
       if (!launched) {
-        throw new HintedError("mode_failed", "Could not launch the managed browser after the mode switch", "模式切换后没能重新启动受管浏览器。查看 daemon 日志，或重启 daemon。", "ma-browser daemon shutdown && ma-browser tab list");
+        const problem = managedLaunchProblem();
+        const why = problem && launchProblemError(problem);
+        throw new HintedError(
+          "mode_failed",
+          `Could not launch the managed browser after the mode switch${why ? `: ${why.message}` : ""}`,
+          why?.hint ?? "模式切换后没能重新启动受管浏览器。查看 daemon 日志，或重启 daemon。",
+          "ma-browser daemon shutdown && ma-browser tab list",
+        );
       }
 
       this.main.repoint(launched.host, launched.port);

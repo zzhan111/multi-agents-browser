@@ -107,10 +107,12 @@ export {
   MANAGED_PORT_FILE,
   MANAGED_USER_DATA_DIR,
   type LaunchManagedBrowserOptions,
+  type ManagedLaunchProblem,
   currentManagedBrowserDir,
   findBrowserExecutable,
   isManagedDebugger,
   launchManagedBrowser,
+  managedLaunchProblem,
   probeCdp,
   readManagedPid,
   readManagedPort,
@@ -223,3 +225,4 @@ export { UNTRUSTED_NOTICE, wrapUntrusted } from "./untrusted.js";
 export { BUILD_COMMIT } from "./build-info.js";
 export { BLANK_PASSWORD_CHECK_OFF, seedNewProfileLocalState } from "./chrome-local-state.mjs";
 export { keyComboProblem, keyPressPlan, parseKeyCombo, type KeyEvent, type KeyPressError } from "./keyboard.js";
+export { ensureGraphicalSession, parseSystemdEnvironment } from "./graphical-session.js";
