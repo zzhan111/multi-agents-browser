@@ -10,6 +10,7 @@ import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
+import { openedTabLines } from "../tab-options.js";
 
 export interface ClickOptions {
   json?: boolean;
@@ -62,6 +63,7 @@ export async function clickCommand(
       } else {
         console.log(`已点击: ${role}`);
       }
+      for (const line of openedTabLines(response.data)) console.log(line);
     } else {
       console.error(`错误: ${response.error}`);
       process.exit(1);

@@ -11,6 +11,7 @@ import { hintedError, keyComboProblem, parseKeyCombo } from "@ma-browser/shared"
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
+import { openedTabLines } from "../tab-options.js";
 
 export interface PressOptions {
   json?: boolean;
@@ -48,6 +49,7 @@ export async function pressCommand(
     if (response.success) {
       const displayKey = modifiers.length > 0 ? `${modifiers.join("+")}+${key}` : key;
       console.log(`已按下: ${displayKey}`);
+      for (const line of openedTabLines(response.data)) console.log(line);
     } else {
       console.error(`错误: ${response.error}`);
       process.exit(1);

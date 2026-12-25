@@ -5,12 +5,16 @@
  *   ma-browser open <url>                # 在新 tab 中打开
  *   ma-browser open <url> --tab current  # 在当前 tab 中打开
  *   ma-browser open <url> --tab 123      # 在指定 tabId 的 tab 中打开
+ *   ma-browser open <url> --group my-app # 放进标签组（不写时用当前项目名）
+ *   ma-browser open <url> --front        # 打开时切到前台一次（默认留在后台）
+ *   ma-browser open <url> --viewport 390x844 --mobile   # 第一次加载就按手机尺寸
  */
 
-import { hintedError } from "@ma-browser/shared";
+import { hintedError, viewportLabel } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
+import { groupLines, newTabOptions } from "../tab-options.js";
 import { getSiteHintForDomain } from "./site.js";
 
 export interface OpenOptions {
@@ -40,6 +44,7 @@ export async function openCommand(
     id: generateId(),
     action: "open",
     url: normalizedUrl,
+    ...newTabOptions(),
   };
 
   // 处理 --tab 参数
@@ -72,6 +77,8 @@ export async function openCommand(
       if (response.data?.tabId) {
         console.log(`Tab ID: ${response.data.tabId}`);
       }
+      if (response.data?.viewport?.emulated) console.log(`视口: ${viewportLabel(response.data.viewport)}`);
+      for (const line of groupLines(response.data)) console.log(line);
       // 提示：如果该域名有 site adapter，引导使用
       const siteHint = getSiteHintForDomain(normalizedUrl);
       if (siteHint) {

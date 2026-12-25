@@ -12,6 +12,7 @@ import { typeCommand } from "./commands/type.js";
 import { closeCommand } from "./commands/close.js";
 import { getCommand, type GetAttribute } from "./commands/get.js";
 import { screenshotCommand } from "./commands/screenshot.js";
+import { viewportCommand } from "./commands/viewport.js";
 import { waitCommand } from "./commands/wait.js";
 import { pressCommand } from "./commands/press.js";
 import { scrollCommand } from "./commands/scroll.js";
@@ -36,6 +37,7 @@ import { siteCommand } from "./commands/site.js";
 import { historyCommand } from "./commands/history.js";
 import { reconnectCommand, shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
 import { getDaemonPath } from "./daemon-manager.js";
+import { VALUE_OPTIONS } from "./tab-options.js";
 import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
 import { BUILD_COMMIT, browserModeDetail, errorInfoOf, hintedError, quoteValue, selectedRemoteName, setRemote, validRemoteName, type BrowserModeAction } from "@ma-browser/shared";
 
@@ -71,7 +73,10 @@ ma-browser - AI Agent 浏览器自动化工具
 
 浏览器操作：
   mode [status|headed|headless] 查询或切换有头/无头模式（支持 --browser <id|all>）
-  open <url> [--tab]           打开 URL
+  open <url> [--tab <id>]      打开 URL（默认开在后台新标签，不影响用户正在看的内容）
+                               --front 打开时切到前台一次；--group <name> 放进标签组
+                               --viewport 390x844 [--dpr 3] [--mobile] [--touch] 或
+                               --device <name>：第一次加载就按手机尺寸
   snapshot [-i] [-c] [-d <n>]  获取页面快照（--highlight 画出编号框）
   click <ref>                  点击元素
   hover <ref>                  悬停元素
@@ -86,12 +91,16 @@ ma-browser - AI Agent 浏览器自动化工具
 
 页面信息：
   get text|url|title <ref>     获取页面内容
-  screenshot [path]            截图
+  screenshot [path]            截图（后台标签直接截，不用切到前台；按物理像素）
+  viewport <宽>x<高>           让这个标签按手机尺寸显示：--dpr <n>、--mobile、--touch
+  viewport --device <name>     按设备预设设置，UA 也换成手机的；viewport devices 列出全部预设
+  viewport [status|reset]      查看当前视口 / 恢复原样
   eval "<js>"                  执行 JavaScript
   fetch <url>                  带登录态的 HTTP 请求
 
 标签页：
-  tab [list|new|close|<n>]     管理标签页
+  tab [list|new|close|<n>]     管理标签页（tab new 的选项同 open）
+  tab select <id>              把标签切到前台，会打断用户，只在用户要看时用
   tab claim|release [--id]     独占/释放标签页（多 agent 互不干扰）
   status                       查看 daemon 与已接管浏览器状态
 
@@ -127,7 +136,9 @@ ma-browser - AI Agent 浏览器自动化工具
   -c, --compact        精简输出：去掉空结构节点，ref 写成 @12（snapshot 命令）
   -d, --depth <n>      限制树深度（snapshot 命令）
   -s, --selector <词>   按关键词过滤：只留标签、角色、名字、xpath 或属性值含这个词的元素，不是 CSS 选择器（snapshot 命令）
-  --tab <tabId>        指定操作的标签页 ID
+  --tab <tabId>        指定操作的标签页 ID（标签在后台也能操作，不用先切过去）
+  --group <name>       标签组名，同名复用（open、tab new）。不写时用当前目录所在 git 仓库的
+                       目录名，不在仓库里用当前目录名
   --remote <name>      命令发给登记过的远程 daemon（也可设 MA_BROWSER_REMOTE）
   --browser <id>       未指定 --tab 时把命令/新标签页路由到该浏览器（cdp list 的 ID）
   --mcp                启动 MCP server（用于 Claude Code / Cursor 等 AI 工具）
@@ -265,6 +276,9 @@ function parseArgs(argv: string[]): ParsedArgs {
     } else if (arg === "--ssh" || arg === "--daemon-json") {
       // remote add 的参数，由子命令通过 process.argv 解析；值缺失（下一个是选项）时由 remote add 报错
       skipNext = !args[i + 1]?.startsWith("-");
+    } else if (VALUE_OPTIONS.includes(arg)) {
+      // open / tab new / viewport 的选项，由子命令通过 process.argv 解析；值缺失时由子命令报错
+      skipNext = !args[i + 1]?.startsWith("--");
     } else if (arg === "--intent") {
       // tab claim --intent <text>，由子命令通过 process.argv 解析
       skipNext = true;
@@ -432,7 +446,7 @@ async function main(): Promise<void> {
       case "open": {
         const url = parsed.args[0];
         if (!url) {
-          throw usageError("Missing argument: url", ["用法：ma-browser open <url> [--tab current|<tabId>]"]);
+          throw usageError("Missing argument: url", ["用法：ma-browser open <url> [--tab current|<tabId>] [--group <name>] [--front] [--viewport <宽>x<高> [--dpr <n>] [--mobile] [--touch] | --device <name>]"]);
         }
         // 解析 --tab 参数
         const tabIndex = process.argv.findIndex(a => a === "--tab");
@@ -650,6 +664,11 @@ async function main(): Promise<void> {
       case "screenshot": {
         const outputPath = parsed.args[0];
         await screenshotCommand(outputPath, { json: parsed.flags.json, tabId: globalTabId });
+        break;
+      }
+
+      case "viewport": {
+        await viewportCommand(parsed.args, { json: parsed.flags.json, tabId: globalTabId });
         break;
       }
 

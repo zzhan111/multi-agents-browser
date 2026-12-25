@@ -2,7 +2,7 @@
  * tab 命令 - 标签页管理
  * 用法：
  *   ma-browser tab                    列出所有标签页
- *   ma-browser tab new [url]          新建标签页
+ *   ma-browser tab new [url]          新建标签页（选项同 open：--group、--front、--viewport 等）
  *   ma-browser tab <n>                切换到第 n 个标签页（按 index）
  *   ma-browser tab close [n]          关闭标签页（按 index）
  *   ma-browser tab select --id <id>   切换到指定 tabId 的标签页
@@ -15,6 +15,7 @@ import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response, type TabInfo } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
+import { groupLines, newTabOptions } from "../tab-options.js";
 
 export interface TabOptions {
   json?: boolean;
@@ -145,6 +146,7 @@ export async function tabCommand(
     leaseMode: parsed.leaseMode,
     intent: parsed.intent,
     force: parsed.force,
+    ...(parsed.action === "tab_new" ? newTabOptions() : {}),
   };
 
   // 发送请求
@@ -165,6 +167,7 @@ export async function tabCommand(
         case "tab_new": {
           const url = response.data?.url ?? "about:blank";
           console.log(`已创建新标签页: ${url}`);
+          for (const line of groupLines(response.data)) console.log(line);
           break;
         }
         case "tab_select": {
