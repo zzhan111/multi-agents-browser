@@ -2,6 +2,8 @@
 // Runs every end-to-end suite: scripts/e2e.mjs, then each scripts/e2e-*.mjs
 // (one file per fixed item, so parallel branches don't edit the same file),
 // then the batch-1 drive-by check. Exits non-zero if any suite fails.
+// E2E_HEADED=1 runs only the suites about browsers with a window, with one
+// (`pnpm test:e2e:headed` does so on a private X server).
 // Usage: CHROMIUM=<chrome> node scripts/e2e-all.mjs [dist]
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -9,11 +11,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const suites = [
+const all = [
   "e2e.mjs",
   ...readdirSync(here).filter((f) => /^e2e-.+\.mjs$/.test(f) && f !== "e2e-all.mjs").sort(),
   "driveby-check.mjs",
 ];
+// Item 17 is about starting without a display, so it brings its own environment.
+const suites = process.env.E2E_HEADED === "1" ? all.filter((f) => /^e2e-(23|b4-(?!17))/.test(f)) : all;
 const failed = [];
 for (const suite of suites) {
   console.log(`\n=== ${suite}`);

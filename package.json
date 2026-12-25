@@ -28,6 +28,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test:e2e": "node scripts/e2e-all.mjs dist",
+    "test:e2e:headed": "scripts/lib/with-xvfb.sh env E2E_HEADED=1 node scripts/e2e-all.mjs dist",
     "clean": "turbo run clean && rm -rf node_modules dist",
     "prepare": "husky",
     "prepublishOnly": "pnpm build:release"
