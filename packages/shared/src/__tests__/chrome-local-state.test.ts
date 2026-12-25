@@ -68,7 +68,7 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ dir, state }) + "\
   // Gray tier: the fake never opens a debugging port, so the launch fails after it exits.
   await assert.rejects(launchIsolatedBrowser());
   // Orange tier, first launch on a new managed profile.
-  assert.equal(await launchManagedBrowser(0, { bypassGrace: true }), null);
+  assert.equal(await launchManagedBrowser(0, { mode: "headless", bypassGrace: true }), null);
 
   const [isolated, managed] = seen();
   assert.equal(isolated.state, EXPECTED);
@@ -78,6 +78,6 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ dir, state }) + "\
 
   // A managed profile Chromium already used keeps its own Local State.
   writeFileSync(path.join(managed.dir, "Local State"), '{"browser":{"enabled_labs_experiments":[]}}');
-  assert.equal(await launchManagedBrowser(0, { bypassGrace: true }), null);
+  assert.equal(await launchManagedBrowser(0, { mode: "headless", bypassGrace: true }), null);
   assert.equal(seen()[2].state, '{"browser":{"enabled_labs_experiments":[]}}');
 });
