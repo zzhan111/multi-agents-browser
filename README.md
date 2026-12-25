@@ -54,7 +54,7 @@ pnpm install && pnpm build
 npm link            # puts ma-browser and ma-browser-mcp on your PATH from this checkout
 ```
 
-On Linux, `scripts/install-linux.sh` installs instead of `npm link`: it gives ma-browser its own copy of node (so switching node versions with mise or nvm does not break it), writes `~/.local/bin/ma-browser` and `ma-browser-mcp`, and enables the systemd user unit `ma-browser-daemon`. Pass daemon environment with `--env KEY=VALUE`; see `--help`. `ma-browser status` shows the commit the daemon runs and whether it is behind `origin/main`.
+On Linux, `scripts/install-linux.sh` installs instead of `npm link`: it gives ma-browser its own copy of node (so switching node versions with mise or nvm does not break it), writes `~/.local/bin/ma-browser` and `ma-browser-mcp`, and enables the systemd user unit `ma-browser-daemon`, which starts with the graphical session. Pass daemon environment with `--env KEY=VALUE`; see `--help`. `ma-browser status` shows the commit the daemon runs and whether it is behind `origin/main`.
 
 The `ma-browser` name on npm is a reserved placeholder for this repository and contains no code; install from source as above.
 
@@ -174,10 +174,15 @@ ma-browser upload @6 "C:\Users\me\a.pdf" # set files on <input type=file> (ref o
 ma-browser eval "document.title"      # run JS
 ma-browser fetch URL --json           # authenticated fetch
 ma-browser network requests --with-body --json  # capture traffic
-ma-browser screenshot                 # take screenshot
+ma-browser screenshot                 # take screenshot (background tabs too)
+ma-browser viewport 390x844 --dpr 3 --mobile --touch   # phone layout; or --device iphone-15
 ```
 
 `upload` uses CDP `DOM.setFileInputFiles` and fires input/change; target the file input's ref, its label/wrapper, or a selector such as `"input[type=file]"` for hidden inputs. Paths may be relative or absolute (including Windows `C:\...`); multiple files need a `multiple` input, and an `accept` mismatch is rejected unless `--force`. Custom upload widgets often read the file on change and clear the input, so `uploadedFiles` can be empty while the page UI shows the file — check with `snapshot`.
+
+**In the background.** `open` makes a background tab, and every command, screenshots included, works there without taking the foreground; `open --front` shows the tab once. New tabs go into a tab group named with `--group <name>`, by default after the git repository (or folder) you run the command in; that needs ma-browser's own browser, the extension behind it is never loaded into one you attached. A tab a page opens by itself (`target=_blank`, `window.open`) opens in the background too, except pop-up windows of a given size, which are mostly sign-in dialogs.
+
+**Phone layouts.** `viewport <width>x<height>` or `viewport --device <name>` (`viewport devices` lists them; presets switch the user agent as well) changes one tab only and survives reloads, navigation and daemon restarts until `viewport reset`. `open <url> --viewport 390x844 --mobile` applies it before the first load. Screenshots are in physical pixels.
 
 All commands support `--json` output, `--jq <expr>` for inline filtering, and `--tab <id>` for concurrent multi-tab operations.
 
@@ -244,7 +249,7 @@ BB_COMMAND_TIMEOUT_MS=90000 ma-browser eval "..."                # floor for eve
 
 A timed-out command returns an error tagged with where it stalled: `[cdp]` (the browser never answered a CDP call, with the method), `[dispatch]` (daemon-side work, e.g. queued behind an earlier stuck command on the same tab), `[queue]` (no free command slot) or `[cdp_connect]` (the browser never connected). If the daemon sends no response at all, the client probes `/status` to tell a stuck command from an unresponsive daemon.
 
-A timed-out command is cancelled: if it was still queued it never runs, and if it was running its remaining browser calls are dropped, so a click that reported a timeout does not happen later. A screenshot gives up after 8 s with `screenshot_timeout` when the browser renders no frame (background tab in a visible browser, minimised window, screen off); headless browsers bring the tab forward first. When the MCP connection to the daemon drops after a command was sent, only read-only commands (snapshot, screenshot, get, …) are resent; others return `outcome_unknown` so the agent checks the page before retrying.
+A timed-out command is cancelled: if it was still queued it never runs, and if it was running its remaining browser calls are dropped, so a click that reported a timeout does not happen later. Background tabs, minimised windows and windows on another workspace screenshot as they are, nothing is brought forward; when the browser still draws no frame (screen off or locked, for instance), a screenshot gives up after 8 s with `screenshot_timeout`. When the MCP connection to the daemon drops after a command was sent, only read-only commands (snapshot, screenshot, get, …) are resent; others return `outcome_unknown` so the agent checks the page before retrying.
 
 `open` returns once the page has finished loading (`readyState: "complete"`, up to 30 s). `wait @ref` and `wait <css-selector> [timeoutMs]` poll until the element is present and visible and fail with `wait_timeout` otherwise (default 10 s); `wait <ms>` still just sleeps.
 

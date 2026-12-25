@@ -1,6 +1,6 @@
 ---
 name: ma-browser
-description: 强大的信息获取与浏览器自动化工具。通过 ma 自己的登录浏览器（橙档）或一次性隔离浏览器（灰档），获取公域和私域信息；--remote win 操作 Windows 机器上的浏览器。可访问任意网页、内部系统、登录后页面，执行表单填写、信息提取、页面操作。支持 Windows 托盘有头/无头浏览器模式查询与切换、site 系统、带登录态的 fetch、网络请求查看与操作录制。
+description: 强大的信息获取与浏览器自动化工具。通过 ma 自己的登录浏览器（橙档）或一次性隔离浏览器（灰档），获取公域和私域信息；--remote win 操作 Windows 机器上的浏览器。可访问任意网页、内部系统、登录后页面，执行表单填写、信息提取、页面操作；可按手机尺寸测试网页布局（viewport），全程在后台标签进行。支持 Windows 托盘有头/无头浏览器模式查询与切换、site 系统、带登录态的 fetch、网络请求查看与操作录制。
 allowed-tools: Bash(ma-browser:*)
 ---
 
@@ -60,6 +60,55 @@ ma-browser click @5          # 点击元素
 ma-browser fill @3 "text"    # 填写输入框
 ma-browser close             # 完成后关闭 tab
 ```
+
+## 在后台干活，不打扰用户
+
+用户可能正在用这个浏览器或这台机器。标签在后台就能完成所有操作，包括截图，**不用先切过去**。
+
+```bash
+ma-browser open <url> --json                  # 默认开在后台；记下 data.tab，之后都带 --tab
+ma-browser open <url> --front                 # 打开时把这个标签切到前台一次，让用户看到在哪里干活
+ma-browser open <url> --group my-app          # 放进名为 my-app 的标签组，同名复用同一个组
+ma-browser screenshot shot.png --tab <id>     # 后台标签直接截
+```
+
+- **会抢前台的只有这几个**：`open --front`、`tab new --front`（切一次，之后的命令不再切）、`tab select`、`mode headed --focus`。只在用户要看的时候用，不要为了操作或截图去 `tab select`。
+- **标签组**：`open` 和 `tab new` 新开的标签都会进组。不写 `--group` 时，组名是当前目录所在 git 仓库的目录名，不在仓库里就是当前文件夹名（看的是运行 `ma-browser` 命令或 MCP server 的目录）。`open <url> --tab <id>` 不改已有标签的组，除非写了 `--group`。组里最后一个标签关掉，组就消失。
+- 标签组只在 ma 自己起的浏览器里有（橙档、WIN 托管浏览器、隔离浏览器），靠一个临时加载的小扩展实现，浏览器退出就没了。用 `cdp attach` 接入的用户浏览器不装扩展，也不分组；写了 `--group` 时返回里会有 `groupWarning`，页面照常打开。
+- **页面自己开新标签**（`target=_blank` 链接、`window.open` 按钮）：`click`、`press`、`download` 会把新标签改在后台打开；`click` 和 `press` 返回的 `openedTabs` 里有它的短 ID，直接用 `--tab` 操作。
+- **拦不住、仍会抢前台的情况**：`window.open` 带宽高的弹窗（多是第三方登录窗口）、`rel=opener` 链接、先开空白窗口再写内容、`blob:`/`data:` 地址、表单提交到新标签、跨站 iframe 里的链接。只是要看那个地址时，不要点，改用 `ma-browser open <链接地址>`（地址用 `get url @N` 读）。
+- 有头浏览器第一次启动、`mode headed`、`isolated start --headed` 会新开一个窗口，要不要给它焦点由桌面决定。
+
+## 手机视口：测试手机版布局
+
+```bash
+ma-browser open <url> --viewport 390x844 --mobile              # 第一次加载就按手机尺寸
+ma-browser open <url> --device iphone-15                       # 用设备预设，UA 也换成手机的
+ma-browser viewport 390x844 --dpr 3 --mobile --touch --tab <id>  # 给已打开的标签设尺寸
+ma-browser viewport --device pixel-8 --tab <id>                # 给已打开的标签套设备预设
+ma-browser viewport status --tab <id> --json                   # 当前设置，和页面实际读到的 innerWidth、UA 等
+ma-browser viewport reset --tab <id>                           # 恢复浏览器窗口自己的尺寸和 UA
+ma-browser viewport devices                                    # 列出全部预设
+```
+
+| 预设 | 宽x高 | 像素比 | UA（省略号处略去中间部分） |
+|---|---|---|---|
+| `iphone-se` | 375x667 | 2 | iPhone; CPU iPhone OS 18_5 … Version/18.5 Mobile/15E148 Safari/604.1 |
+| `iphone-14` | 390x844 | 3 | iPhone; CPU iPhone OS 18_5 … Version/18.5 Mobile/15E148 Safari/604.1 |
+| `iphone-15` | 393x852 | 3 | iPhone; CPU iPhone OS 18_5 … Version/18.5 Mobile/15E148 Safari/604.1 |
+| `iphone-15-pro-max` | 430x932 | 3 | iPhone; CPU iPhone OS 18_5 … Version/18.5 Mobile/15E148 Safari/604.1 |
+| `pixel-8` | 412x915 | 2.625 | Android 14; Pixel 8 … Chrome/143.0.0.0 Mobile Safari/537.36 |
+| `galaxy-s24` | 360x780 | 3 | Android 14; SM-S921B … Chrome/143.0.0.0 Mobile Safari/537.36 |
+| `ipad-mini` | 768x1024 | 2 | iPad; CPU OS 18_5 … Version/18.5 Mobile/15E148 Safari/604.1 |
+| `ipad-pro-11` | 834x1194 | 2 | iPad; CPU OS 18_5 … Version/18.5 Mobile/15E148 Safari/604.1 |
+
+- 预设都带 mobile 和触屏（`maxTouchPoints` 为 5），已经包含尺寸和像素比，不能再改其中一项；要自定义就直接写尺寸。
+- 只写尺寸时：像素比默认 1，`--mobile`（手机渲染方式，认 `<meta name=viewport>`）和 `--touch`（触屏）各写各的，UA 不变。
+- 截图按物理像素：390x844、像素比 3 截出来是 1170x2532。
+- 只影响这一个标签，而且只能改自己打开或认领的标签，否则报 `permission`。刷新、跳转、daemon 重启后设置还在；`viewport reset`、`tab release`、标签被别的会话认领或关闭时结束。
+- 页面没有 `<meta name=viewport>` 时，`--mobile` 下 `innerWidth` 会是 980，和真手机一样：这说明页面没做手机适配，不是设置失败。
+- 给已打开的页面套预设后，页面脚本马上读到新 UA；服务器按 UA 返回不同内容的，再 `refresh` 一次。
+- 这是桌面 Chromium 的模拟，不是真机：iPhone 预设也不是 Safari 内核。
 
 ## Site 系统 — 把任何网站变成命令行 API
 
@@ -146,7 +195,7 @@ ma-browser open https://example.com --tab a1f3     # 在已有的 tab a1f3 里�
 ### 导航
 
 ```bash
-ma-browser open <url>                # 打开 URL（新 tab）
+ma-browser open <url>                # 打开 URL（后台新 tab；--front、--group、--viewport、--device 见上文）
 ma-browser open <url> --tab <id>     # 在已有 tab 里打开
 ma-browser back                      # 后退
 ma-browser forward                   # 前进
@@ -188,7 +237,7 @@ ma-browser press Control+a      # 全选输入框里的文字，之后输入的�
 # 组合键用 + 连接，修饰键写 Control、Alt、Shift、Meta。写错键名（如 Esc、Ctrl+a）会报错并给出正确写法。
 # 一次按一个键或组合键；整段文字用 fill（清空后填）或 type（追加）。
 ma-browser scroll down          # 向下滚动（默认 300px）
-ma-browser scroll up 500        # 向上滚动 500px
+ma-browser scroll up 500        # 向上滚动 500px（页面停稳后才返回）
 ```
 
 #### 文件上传
@@ -218,9 +267,9 @@ ma-browser get title            # 获取页面标题
 
 ```bash
 ma-browser tab                  # 列出所有 tab
-ma-browser tab new [url]        # 新建 tab
-ma-browser tab 2                # 切换到第 2 个 tab（按 index）
-ma-browser tab select --id 123  # 切换到指定 tabId 的 tab
+ma-browser tab new [url]        # 新建 tab（后台；选项同 open）
+ma-browser tab select --id 123  # 把这个 tab 切到前台给用户看（会打断用户；操作和截图都不需要它）
+ma-browser tab 2                # 同上，按 index
 ma-browser tab close            # 关闭当前 tab（只限本会话打开或认领的，否则报错不关）
 ma-browser tab close 3          # 关闭第 3 个 tab（按 index）
 ma-browser tab close --id 123   # 关闭指定 tabId 的 tab
@@ -231,9 +280,12 @@ ma-browser tab release --id 123                  # 释放独占
 ### 截图
 
 ```bash
-ma-browser screenshot           # 截图（自动保存）
-ma-browser screenshot path.png  # 截图到指定路径
+ma-browser screenshot                     # 截图（自动保存）
+ma-browser screenshot path.png            # 截图到指定路径
+ma-browser screenshot path.png --tab <id> # 后台标签、最小化的窗口、别的工作区里的窗口都能直接截
 ```
+
+截的是当前可见区域，按物理像素（视口尺寸 × 像素比）。8 秒内拿不到画面会报 `screenshot_timeout`，常见原因是屏幕熄灭或锁屏、页面正忙；切标签没有用，等几秒重试，或改用 `snapshot` 读内容。
 
 ### 等待
 
@@ -443,7 +495,20 @@ ma-browser-mcp --remote win    # WIN 的 daemon
 
 安装从仓库源码来（`pnpm install && pnpm build`，Linux 用 `scripts/install-linux.sh`），不要 `npm install -g`：npm 上的同名包只是保留名。
 
+MCP 里对应的参数：`browser_open` / `browser_tab_new` 的 `group`、`front`、`viewport`、`device`、`dpr`、`mobile`、`touch`；`browser_viewport` 的 `size`、`device`、`dpr`、`mobile`、`touch`、`command`（`set` / `status` / `reset` / `devices`）。
+
 ## 常见任务示例
+
+### 检查手机版布局
+
+```bash
+ma-browser open http://localhost:3000 --device iphone-15 --json   # 记下 data.tab
+ma-browser screenshot home.png --tab <id>
+ma-browser snapshot -i --tab <id>
+ma-browser click @5 --tab <id>
+ma-browser viewport reset --tab <id>                              # 需要对比桌面版时
+ma-browser tab close --id <id>
+```
 
 ### 表单填写
 

@@ -54,7 +54,7 @@ pnpm install && pnpm build
 npm link            # 把本仓库的 ma-browser 和 ma-browser-mcp 放到 PATH
 ```
 
-Linux 上改用 `scripts/install-linux.sh` 代替 `npm link`：它给 ma-browser 复制一份自己的 node（用 mise 或 nvm 换 node 版本不会坏），写好 `~/.local/bin/ma-browser` 和 `ma-browser-mcp`，并启用 systemd 用户单元 `ma-browser-daemon`。daemon 的环境变量用 `--env KEY=VALUE` 传，详见 `--help`。`ma-browser status` 会显示 daemon 运行的提交，以及是否落后 `origin/main`。
+Linux 上改用 `scripts/install-linux.sh` 代替 `npm link`：它给 ma-browser 复制一份自己的 node（用 mise 或 nvm 换 node 版本不会坏），写好 `~/.local/bin/ma-browser` 和 `ma-browser-mcp`，并启用 systemd 用户单元 `ma-browser-daemon`（随图形会话启动）。daemon 的环境变量用 `--env KEY=VALUE` 传，详见 `--help`。`ma-browser status` 会显示 daemon 运行的提交，以及是否落后 `origin/main`。
 
 npm 上的 `ma-browser` 是本仓库的保留名，不含代码；请按上面的方式从源码安装。
 
@@ -174,10 +174,15 @@ ma-browser upload @6 "C:\Users\me\a.pdf" # 给 <input type=file> 设置文件（
 ma-browser eval "document.title"      # 执行 JS
 ma-browser fetch URL --json           # 带登录态的 fetch
 ma-browser network requests --with-body --json  # 抓包
-ma-browser screenshot                 # 截图
+ma-browser screenshot                 # 截图（后台标签也能直接截）
+ma-browser viewport 390x844 --dpr 3 --mobile --touch   # 按手机尺寸显示；或 --device iphone-15
 ```
 
 `upload` 走 CDP `DOM.setFileInputFiles` 并触发 input/change；目标可以是 file input 的 ref、它的 label/外层容器，或隐藏 input 用 `"input[type=file]"` 选择器。路径可相对或绝对（含 Windows `C:\...`）；多文件要求 input 带 `multiple`，不匹配 `accept` 会报错（`--force` 跳过）。自定义上传组件常在 change 后读走文件并清空 input，`uploadedFiles` 可能为空而页面已显示文件——用 `snapshot` 确认。
+
+**在后台干活。** `open` 开的是后台标签，包括截图在内的所有命令都直接在后台标签上执行，不抢前台；`open --front` 会切到前台一次给你看。新标签会进标签组，组名用 `--group <name>` 指定，默认是运行命令时所在的 git 仓库名（不在仓库里就是文件夹名）；只在 ma-browser 自己起的浏览器里有，不会往你接入的浏览器里装扩展。页面自己开的新标签（`target=_blank`、`window.open`）也留在后台，带尺寸的弹窗除外（多是登录窗口）。
+
+**手机版布局。** `viewport <宽>x<高>` 或 `viewport --device <name>`（`viewport devices` 列出全部预设，预设会同时换 UA）只改一个标签，刷新、跳转、daemon 重启后都还在，直到 `viewport reset`。`open <url> --viewport 390x844 --mobile` 在第一次加载前就生效。截图按物理像素。
 
 所有命令支持 `--json` 输出、`--jq <expr>` 内联过滤、和 `--tab <id>` 多标签页并发操作。
 
@@ -244,7 +249,7 @@ BB_COMMAND_TIMEOUT_MS=90000 ma-browser eval "..."                # 所有 action
 
 超时错误会标明卡在哪里：`[cdp]`（浏览器没有响应某个 CDP 调用，附方法名）、`[dispatch]`（daemon 侧逻辑未完成，例如排在同一 tab 上一个卡住的命令后面）、`[queue]`（没有空闲命令槽）、`[cdp_connect]`（浏览器始终未连上）。如果 daemon 完全没有响应，客户端会探测 `/status`，区分“命令卡住”和“daemon 无响应/重启中”。
 
-超时的命令会被取消：还在排队的不再执行，正在执行的不再向浏览器发后续调用，所以报了超时的点击不会事后发生。浏览器不渲染画面时（可见浏览器的后台标签、最小化窗口、熄屏），截图 8 秒后报 `screenshot_timeout`；无头浏览器会先把标签切到前台。MCP 和 daemon 的连接在命令发出后断开时，只重发只读命令（snapshot、screenshot、get 等），其他命令返回 `outcome_unknown`，由 agent 先查看页面再决定是否重试。
+超时的命令会被取消：还在排队的不再执行，正在执行的不再向浏览器发后续调用，所以报了超时的点击不会事后发生。后台标签、最小化的窗口、别的工作区里的窗口都能直接截图，不会切到前台；仍然拿不到画面时（例如熄屏、锁屏），截图 8 秒后报 `screenshot_timeout`。MCP 和 daemon 的连接在命令发出后断开时，只重发只读命令（snapshot、screenshot、get 等），其他命令返回 `outcome_unknown`，由 agent 先查看页面再决定是否重试。
 
 `open` 等页面加载完（`readyState: "complete"`，最多 30 秒）才返回。`wait @ref` 和 `wait <CSS 选择器> [超时毫秒]` 会一直检查到元素出现且可见，超时报 `wait_timeout`（默认 10 秒）；`wait <毫秒>` 仍只是等待。
 

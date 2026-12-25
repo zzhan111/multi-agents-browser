@@ -49,3 +49,11 @@
 25. Write every hint in Chinese, said once; the error stays English and technical. Unit tests and scripts/e2e-b3-hints.mjs check hints with hintProblem.
 
 26. Fixture git commits in e2e must pass -c commit.gpgsign=false; signing-enforced machines (orbs) reject them otherwise.
+
+27. After Emulation.* calls, poll the page before trusting innerWidth: overrides reach it on another channel than Runtime.evaluate, screen size first, window size up to a frame later.
+
+28. Extensions.loadUnpacked on a loaded directory restarts its service worker; attach may fail on the dying one, so look it up again.
+
+29. Target.getTargets lists a loading background tab's URL, then "", then the URL again; wait for title or document state in e2e checks.
+
+30. Test daemons that may launch a headed browser need MA_BROWSER_SYSTEMCTL=/bin/false, or they import the real desktop's display variables.
