@@ -23,6 +23,7 @@ import {
   inlineUploadFiles,
   saveDownload,
   DEFAULT_DOWNLOAD_DIR,
+  defaultGroupName,
   selectedRemoteName,
   validRemoteName,
   quoteValue,
@@ -352,6 +353,8 @@ async function sendRemoteCommand(info: DaemonInfo, request: Request): Promise<Re
 const RETRY_SAFE_ACTIONS = new Set<string>([
   "snapshot", "screenshot", "get", "network", "console", "errors",
   "tab_list", "wait", "cdp_list", "resume",
+  // Setting the same viewport twice is setting it once.
+  "viewport",
   "site_list", "site_search", "site_info",
 ]);
 
@@ -392,7 +395,10 @@ function textResult(value: unknown) {
 }
 
 async function runCommand(request: Omit<Request, "id"> & Record<string, unknown>) {
-  return sendCommand({ id: generateId(), ...request } as Request);
+  const resp = await sendCommand({ id: generateId(), ...request } as Request);
+  // Tabs a page opened by itself on our click are this session's to close, too.
+  for (const opened of resp.data?.openedTabs ?? []) rememberSessionTab(opened.tabId);
+  return resp;
 }
 
 // ---------------------------------------------------------------------------
@@ -533,14 +539,18 @@ Key capabilities:
 - browser_network: Capture network requests/responses (API reverse engineering). Supports incremental queries with since: "last_action"
 - browser_console: Read console messages. Supports since/filter/limit
 - browser_errors: Read JavaScript errors. Supports since/limit
-- browser_screenshot: Visual page capture
+- browser_screenshot: Visual page capture; works on a background tab as it is
+- browser_viewport: Phone layouts — give one tab a phone size or a device preset (which also switches the user agent), read it back, or reset it. browser_open takes viewport/device too, so the page's first load is already phone-sized
 - browser_tab_list/tab_new: Multi-tab support — use tab parameter (short ID like "c416") for concurrent operations
 - browser_close_all: Close tabs opened by ma-browser during the current MCP session
 
 Tab management:
 - Tab IDs are short hex strings (e.g. "c416") returned by tab_list or open commands
 - Pass tab short ID to any tool to target a specific tab
-- Omit tab to target the active tab
+- Omit tab to target your current tab: the last one you opened or selected
+- Everything works on a background tab, screenshots included, and nothing interrupts the user. Only browser_open with front: true (once, to show the user where you work) and browser_tab_select take the foreground: never select a tab just to use or capture it
+- New tabs go into a tab group named after the project this server runs in; pass group for another name
+- A page that opens a tab by itself on click (target=_blank, window.open) gets it in the background, listed as openedTabs. Pop-up windows of a given size (mostly sign-in dialogs) still come to the front; when only the address matters, browser_open it
 
 Multiple browsers:
 - browser_cdp_list: find browsers started with --remote-debugging-port (user Chrome, sandboxes) and see which are attached
@@ -620,6 +630,21 @@ function tool<S extends z.ZodRawShape>(
   });
 }
 
+/** Collect the flat viewport arguments into the request's `viewport` (none given: no such field). */
+function withViewportSpec(args: Record<string, unknown>): Record<string, unknown> {
+  const { viewport: size, device, dpr, mobile, touch, ...rest } = args;
+  const spec = Object.fromEntries(Object.entries({ size, device, dpr, mobile, touch }).filter(([, v]) => v !== undefined));
+  return Object.keys(spec).length ? { ...rest, viewport: spec } : rest;
+}
+
+/** open and tab_new: viewport arguments, and the project this server runs in as the default tab group. */
+function newTabArguments(args: Record<string, unknown>): Record<string, unknown> {
+  const mapped = withViewportSpec(args);
+  if (mapped.group !== undefined) return mapped;
+  const group = defaultGroupName();
+  return group ? { ...mapped, group, groupIsDefault: true } : mapped;
+}
+
 /** fill/type: accept `value` as well as `text`; the daemon reads `text`. */
 const textInput = (cmd: CommandDef): ToolHandler => async (args) => {
   const { value, ...rest } = args;
@@ -693,7 +718,7 @@ const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
   },
 
   open: (cmd) => async (args) => {
-    const resp = await runCommand(buildRequest(cmd, args));
+    const resp = await runCommand(buildRequest(cmd, newTabArguments(args)));
     if (!resp.success) return responseError(resp);
     if (args.tab === undefined) {
       rememberSessionTabFromResponse(resp.data);
@@ -701,8 +726,17 @@ const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
     return textResult(resp.data || `Opened ${args.url}`);
   },
 
+  viewport: (cmd) => async (args) => {
+    const { size, command, ...rest } = args;
+    const { viewport, ...others } = withViewportSpec({ ...rest, ...(size !== undefined ? { viewport: size } : {}) });
+    const viewportCommand = command ?? (viewport ? "set" : "status");
+    const resp = await runCommand(buildRequest(cmd, { ...others, viewportCommand, ...(viewport ? { viewport } : {}) }));
+    if (!resp.success) return responseError(resp);
+    return textResult(resp.data || "Done");
+  },
+
   tab_new: (cmd) => async (args) => {
-    const resp = await runCommand(buildRequest(cmd, args));
+    const resp = await runCommand(buildRequest(cmd, newTabArguments(args)));
     if (!resp.success) return responseError(resp);
     rememberSessionTabFromResponse(resp.data);
     return textResult(resp.data || "Opened new tab");

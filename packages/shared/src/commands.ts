@@ -35,12 +35,19 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "open",
     action: "open",
-    description: "Navigate to a URL. Opens in a new tab if no tab is specified.",
+    description: "Navigate to a URL. Opens in a new background tab if no tab is specified, without changing what the user is looking at.",
     category: "navigate",
     args: z.object({
       url: z.string().describe("URL to open"),
       tab: z.string().optional().describe("Tab short ID to navigate in (omit to open in a new tab)"),
       browser: z.string().optional().describe("Browser ID (CDP port, or host:port) from browser_cdp_list; defaults to the current tab's browser"),
+      group: z.string().optional().describe("Tab group to put the new tab in; the same name reuses the group. Default: the name of the git repository this server runs in, or its folder name outside a repository"),
+      front: z.boolean().optional().describe("Bring the tab to the front once, when it opens (default false: it stays in the background). Everything else works in the background, so use it only to show the user where you are working"),
+      viewport: z.string().optional().describe("Phone viewport as WIDTHxHEIGHT in CSS pixels, e.g. \"390x844\", in effect before the page first loads"),
+      device: z.string().optional().describe("Device preset instead of viewport, e.g. \"iphone-15\" (browser_viewport command \"devices\" lists them); also switches the user agent"),
+      dpr: z.number().optional().describe("Device pixel ratio for viewport (default 1)"),
+      mobile: z.boolean().optional().describe("With viewport: render as a mobile browser (honours <meta name=viewport>)"),
+      touch: z.boolean().optional().describe("With viewport: report a touch screen"),
     }),
   },
   {
@@ -101,9 +108,24 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "screenshot",
     action: "screenshot",
-    description: "Take a screenshot of the current page and return it as a PNG data URL",
+    description: "Take a screenshot of the visible part of the page. Works on a background tab as it is: never select the tab first. The image is in physical pixels (viewport size times device pixel ratio).",
     category: "observe",
     args: z.object({
+      tab: z.string().optional().describe("Tab short ID"),
+    }),
+  },
+  {
+    name: "viewport",
+    action: "viewport",
+    description: "Test phone layouts: give one tab a phone viewport (size, or a device preset that also switches the user agent), read it back, or reset it. Only that tab changes, and only a tab this session opened or claimed. The setting survives reloads, navigation and daemon restarts, and ends with reset, tab release or closing the tab.",
+    category: "observe",
+    args: z.object({
+      size: z.string().optional().describe("WIDTHxHEIGHT in CSS pixels, e.g. \"390x844\""),
+      device: z.string().optional().describe("Device preset instead of size, e.g. \"iphone-15\""),
+      dpr: z.number().optional().describe("Device pixel ratio (default 1); a screenshot is size times this"),
+      mobile: z.boolean().optional().describe("Render as a mobile browser (honours <meta name=viewport>)"),
+      touch: z.boolean().optional().describe("Report a touch screen (navigator.maxTouchPoints, pointer: coarse)"),
+      command: z.enum(["set", "status", "reset", "devices"]).optional().describe("set (default when size or device is given), status (default otherwise), reset to the window's own size, or devices to list the presets"),
       tab: z.string().optional().describe("Tab short ID"),
     }),
   },
@@ -125,7 +147,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "click",
     action: "click",
-    description: "Click an element by ref from snapshot, or by CSS selector (first match)",
+    description: "Click an element by ref from snapshot, or by CSS selector (first match). A tab the page opens because of it (target=_blank, window.open) opens in the background and is listed as openedTabs; only a pop-up window of a given size, mostly a sign-in dialog, still comes to the front.",
     category: "interact",
     args: z.object({
       ref: z.string().optional().describe("Element ref from snapshot (give ref or selector)"),
@@ -239,7 +261,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "scroll",
     action: "scroll",
-    description: "Scroll the page in a given direction",
+    description: "Scroll the page in a given direction; returns once the page has come to rest",
     category: "interact",
     args: z.object({
       direction: z.enum(["up", "down", "left", "right"]).describe("Scroll direction"),
@@ -349,17 +371,24 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "tab_new",
     action: "tab_new",
-    description: "Open a new browser tab, optionally navigating to a URL",
+    description: "Open a new background tab, optionally navigating to a URL",
     category: "tab",
     args: z.object({
       url: z.string().optional().describe("URL to open in the new tab (defaults to about:blank)"),
       browser: z.string().optional().describe("Browser ID (CDP port, or host:port) from browser_cdp_list; defaults to the current tab's browser"),
+      group: z.string().optional().describe("Tab group to put the new tab in; the same name reuses the group. Default: the name of the git repository this server runs in, or its folder name outside a repository"),
+      front: z.boolean().optional().describe("Bring the tab to the front once, when it opens (default false: it stays in the background). Everything else works in the background, so use it only to show the user where you are working"),
+      viewport: z.string().optional().describe("Phone viewport as WIDTHxHEIGHT in CSS pixels, e.g. \"390x844\", in effect before the page first loads"),
+      device: z.string().optional().describe("Device preset instead of viewport, e.g. \"iphone-15\" (browser_viewport command \"devices\" lists them); also switches the user agent"),
+      dpr: z.number().optional().describe("Device pixel ratio for viewport (default 1)"),
+      mobile: z.boolean().optional().describe("With viewport: render as a mobile browser (honours <meta name=viewport>)"),
+      touch: z.boolean().optional().describe("With viewport: report a touch screen"),
     }),
   },
   {
     name: "tab_select",
     action: "tab_select",
-    description: "Switch to a tab by short ID or index",
+    description: "Switch the browser window to a tab, by short ID or index. This takes the foreground from the user, so call it only when they ask to see the tab: every other tool works on a background tab through its tab argument, screenshots included.",
     category: "tab",
     args: z.object({
       tab: z.string().optional().describe("Tab short ID or full target ID"),
