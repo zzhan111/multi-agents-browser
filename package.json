@@ -16,6 +16,7 @@
     "scripts/windows-autostart.ps1",
     "bin/ma-browser.cmd",
     "packages/shared/buildDomTree.js",
+    "packages/daemon/extension",
     "README.md",
     "LICENSE"
   ],

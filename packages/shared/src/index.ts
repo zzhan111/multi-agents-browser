@@ -12,6 +12,7 @@ export {
   type DaemonStatus,
   type JSErrorInfo,
   type NetworkRequestInfo,
+  type PageViewport,
   type RefInfo,
   type Request,
   type Response,
@@ -141,6 +142,7 @@ export {
   isIsolatedUserDataDir,
   isLoopbackHost,
   parseCdpAddress,
+  processHints,
   resolveCdpEndpoint,
 } from "./cdp-discovery.js";
 
@@ -225,4 +227,17 @@ export { UNTRUSTED_NOTICE, wrapUntrusted } from "./untrusted.js";
 export { BUILD_COMMIT } from "./build-info.js";
 export { BLANK_PASSWORD_CHECK_OFF, seedNewProfileLocalState } from "./chrome-local-state.mjs";
 export { keyComboProblem, keyPressPlan, parseKeyCombo, type KeyEvent, type KeyPressError } from "./keyboard.js";
+export {
+  DEVICE_NAMES,
+  DEVICE_PRESETS,
+  VIEWPORT_TOUCH_POINTS,
+  hasViewportSpec,
+  resolveViewport,
+  type DevicePreset,
+  type UserAgentMetadata,
+  type ViewportSettings,
+  type ViewportSpec,
+  viewportLabel,
+} from "./viewport.js";
+export { MAX_GROUP_NAME, defaultGroupName, projectNameFor } from "./project-name.js";
 export { ensureGraphicalSession, parseSystemdEnvironment } from "./graphical-session.js";

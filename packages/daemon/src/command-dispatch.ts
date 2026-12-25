@@ -13,12 +13,14 @@ import os from "node:os";
 import { Script } from "node:vm";
 import { fileURLToPath } from "node:url";
 import type {
+  PageViewport,
   Request,
   Response,
   ResponseData,
   RefInfo,
   SnapshotData,
   TraceStatus,
+  ViewportSettings,
 } from "@ma-browser/shared";
 import { HintedError, type BrowserPool, type PoolTarget } from "./browser-pool.js";
 import { isOwnTab, type SnapshotRefs, type TabState } from "./tab-state.js";
@@ -35,7 +37,9 @@ import { invalidateCatalog } from "./site-catalog.js";
 import { CdpCallTimeoutError, CommandCancelledError, cdpCallContext, onOwnerCancel } from "./cdp-connection.js";
 import { createAutoHealer } from "./site-autoheal.js";
 import { validateUploadFiles, type FileInputInfo } from "./file-upload.js";
+import type { OpenedTab } from "./new-tab-guard.js";
 import {
+  DEVICE_PRESETS,
   browserFetcher,
   buildAdapterScript,
   createTabProbe,
@@ -43,7 +47,10 @@ import {
   matchTabOrigin,
   UNTRUSTED_NOTICE,
   errorResponse,
+  hasViewportSpec,
+  MAX_GROUP_NAME,
   keyPressPlan,
+  resolveViewport,
   DAEMON_DIR,
   type SiteAdapter,
 } from "@ma-browser/shared";
@@ -112,8 +119,15 @@ function ok(id: string, data?: ExtResponseData): Response {
 }
 
 function fail(id: string, error: unknown): Response {
-  if (error instanceof HintedError) return errorResponse(id, error.code, error.message, error.hint, error.action);
+  if (isHinted(error)) return errorResponse(id, error.code, error.message, error.hint, error.action);
   return { id, success: false, error: buildRequestError(error).message };
+}
+
+/** An error that brings its own code, hint and action: the daemon's HintedError or shared's hintedError(). */
+function isHinted(error: unknown): error is HintedError {
+  if (error instanceof HintedError) return true;
+  const e = error as Partial<HintedError> | null;
+  return error instanceof Error && typeof e?.code === "string" && typeof e.hint === "string" && typeof e.action === "string";
 }
 
 /** Failure carrying a recovery hint and a runnable fix, so clients can show more than an error string. */
@@ -818,6 +832,7 @@ async function downloadViaClick(
   tab: TabState,
   refKey: string,
   request: Request,
+  session: AgentSession | undefined,
 ): Promise<NonNullable<ResponseData["download"]>> {
   const conn = await cdp.connFor(targetId);
   const { frameTree } = await cdp.sessionCommand<{ frameTree: FrameTreeNode }>(targetId, "Page.getFrameTree", {});
@@ -869,7 +884,10 @@ async function downloadViaClick(
         `ma-browser snapshot -i --tab ${tab.shortId}`,
       );
     }
-    await mouseClick(cdp, targetId, point.x, point.y);
+    // A download link with target=_blank starts its download in the tab it opens.
+    await cdp.newTabGuard.run(targetId, tab, session,
+      () => cdp.withFrames(targetId, () => mouseClick(cdp, targetId, point.x, point.y)),
+      { backendNodeId, onOpen: (opened) => frames.add(opened) });
     const { url, filePath, suggested } = await finished;
     const size = statSync(filePath).size;
     if (size > DOWNLOAD_MAX_BYTES) {
@@ -951,6 +969,77 @@ async function getInteractablePoint(
     throw new Error("Failed to resolve element point");
   }
   return { x: point.x, y: point.y, coveredBy: point.coveredBy };
+}
+
+/** Tabs a page opened by itself, for the response; nothing when there are none. */
+function reportOpened(openedTabs: OpenedTab[]): { openedTabs?: OpenedTab[] } {
+  return openedTabs.length ? { openedTabs } : {};
+}
+
+function notOwnTabViewportResponse(id: string, tab: TabState): Response {
+  return errorResponse(
+    id,
+    "permission",
+    `Tab ${tab.shortId} was not opened or claimed by this session; its viewport was not changed`,
+    "这个标签不是当前会话打开或认领的，可能是用户自己的页面，不能改它的尺寸。请新开一个自己的标签，带上手机尺寸。",
+    "ma-browser open <url> --viewport 390x844 --mobile",
+  );
+}
+
+/** Longest wait for a scroll to come to rest. */
+const SCROLL_SETTLE_MAX_MS = 5_000;
+/** The page is at rest after this long, and this many frames, without a scroll event... */
+const SCROLL_REST = { ms: 100, frames: 2 };
+/** ...or, when it has not scrolled at all (nothing left to scroll), after these. */
+const SCROLL_NONE = { ms: 250, frames: 3 };
+
+/**
+ * The wheel event returns before the page has scrolled (smooth scrolling takes
+ * some frames more), so a scrollY read right after it would be one step late.
+ * Watches scroll events from before the wheel until they stop. Frames count as
+ * well as time: a window on a locked or dark screen draws only one a second.
+ * The watcher is only reachable through its CDP handle, not from the page.
+ */
+async function watchScrolling(cdp: BrowserPool, targetId: string): Promise<{ settled: () => Promise<void> } | undefined> {
+  type Call<T> = { result?: { objectId?: string; value?: T } };
+  type Rest = { scrolled: boolean; ms: number; frames: number };
+  const installed = await cdp.sessionCommand<Call<never>>(targetId, "Runtime.evaluate", {
+    expression: `(() => {
+      let scrolled = false, frames = 0, since = performance.now(), active = true;
+      const on = () => { scrolled = true; frames = 0; since = performance.now(); };
+      const frame = () => { frames++; if (active) requestAnimationFrame(frame); };
+      const opts = { capture: true, passive: true };
+      window.addEventListener("scroll", on, opts);
+      requestAnimationFrame(frame);
+      return {
+        rest: () => ({ scrolled, frames, ms: performance.now() - since }),
+        stop: () => { active = false; window.removeEventListener("scroll", on, opts); },
+      };
+    })()`,
+  }, SCROLL_SETTLE_MAX_MS).catch(rethrowCancel(undefined));
+  const objectId = installed?.result?.objectId;
+  if (!objectId) return undefined;
+  const call = <T>(fn: "rest" | "stop") => cdp.sessionCommand<Call<T>>(targetId, "Runtime.callFunctionOn", {
+    objectId, functionDeclaration: `function() { return this.${fn}(); }`, returnByValue: true,
+  }, SCROLL_SETTLE_MAX_MS);
+  return {
+    settled: async () => {
+      const deadline = Date.now() + SCROLL_SETTLE_MAX_MS;
+      try {
+        while (Date.now() < deadline) {
+          const rest = (await call<Rest>("rest")).result?.value;
+          const enough = rest?.scrolled ? SCROLL_REST : SCROLL_NONE;
+          if (!rest || (rest.ms >= enough.ms && rest.frames >= enough.frames)) break;
+          await sleep(25);
+        }
+        await call("stop");
+        await cdp.sessionCommand(targetId, "Runtime.releaseObject", { objectId }, SCROLL_SETTLE_MAX_MS);
+      } catch (error) {
+        // The scroll itself is done; a page that is busy or navigating away has nothing to add.
+        rethrowCancel(undefined)(error);
+      }
+    },
+  };
 }
 
 async function mouseClick(cdp: BrowserPool, targetId: string, x: number, y: number): Promise<void> {
@@ -1311,9 +1400,35 @@ export async function dispatchRequest(
   try {
     return await dispatchUnchecked(cdp, request, session, ctx);
   } catch (error) {
-    if (error instanceof HintedError) return fail(request.id, error);
+    if (isHinted(error)) return fail(request.id, error);
     throw error;
   }
+}
+
+/** Everything a tab is opened with that can be checked before a tab exists. */
+function newTabSettings(request: Request): { viewport?: ViewportSettings; group?: string } {
+  const group = request.group?.trim().slice(0, MAX_GROUP_NAME);
+  if (request.group !== undefined && !group && !request.groupIsDefault) {
+    throw new HintedError("bad_request", "The tab group name is empty", "标签组名不能为空。", "ma-browser open <url> --group my-app");
+  }
+  return { viewport: hasViewportSpec(request.viewport) ? resolveViewport(request.viewport) : undefined, group: group || undefined };
+}
+
+/** Group a tab and bring it to the front, as `open` was asked to. A failed grouping is reported, not fatal. */
+async function placeTab(cdp: BrowserPool, targetId: string, request: Request, group: string | undefined): Promise<ExtResponseData> {
+  if (request.front) await cdp.activateTarget(targetId);
+  if (!group) return {};
+  const problem = await cdp.groupTab(targetId, group);
+  if (!problem) return { group };
+  // Nobody asked for the default group, so there is nothing to warn about.
+  return request.groupIsDefault ? {} : { groupWarning: problem };
+}
+
+/** What `viewport` and `open --viewport` report: the settings, and what the page really sees. */
+function viewportInfo(settings: ViewportSettings | undefined, page?: PageViewport): NonNullable<ResponseData["viewport"]> {
+  if (!settings) return { emulated: false, ...(page ? { page } : {}) };
+  const { userAgentMetadata: _hints, ...shown } = settings;
+  return { emulated: true, ...shown, ...(page ? { page } : {}) };
 }
 
 async function dispatchUnchecked(
@@ -1328,7 +1443,8 @@ async function dispatchUnchecked(
   if (typeof request.ref === "string" && request.ref.startsWith("@")) request.ref = request.ref.slice(1);
   // Scope enforcement — fast-fail before any CDP work.
   if (session?.scope === "read-only") {
-    if (!READ_ONLY_ALLOWED.has(request.action)) {
+    const readsViewport = request.action === "viewport" && (request.viewportCommand === "status" || request.viewportCommand === "devices");
+    if (!READ_ONLY_ALLOWED.has(request.action) && !readsViewport) {
       return fail(request.id, `Action '${request.action}' is not allowed in read-only scope`);
     }
   } else if (session?.scope === "no-eval") {
@@ -1376,15 +1492,25 @@ async function dispatchUnchecked(
 
   if (request.action === "tab_new") {
     const url = request.url ?? "about:blank";
-    const targetId = await cdp.createTarget(url, request.browser, session);
+    const { viewport, group } = newTabSettings(request);
+    const targetId = await cdp.createTarget(url, request.browser, session, { viewport });
     if (session) session.currentTargetId = targetId;
     const newTab = cdp.tabManager.getTab(targetId);
+    const placed = await placeTab(cdp, targetId, request, group);
     return ok(request.id, {
       tabId: targetId,
       url,
       tab: newTab?.shortId ?? targetId.slice(-4).toLowerCase(),
       browser: newTab?.browserId,
       seq: newTab?.recordAction(),
+      ...placed,
+      ...(viewport ? { viewport: viewportInfo(viewport) } : {}),
+    });
+  }
+
+  if (request.action === "viewport" && request.viewportCommand === "devices") {
+    return ok(request.id, {
+      devices: Object.values(DEVICE_PRESETS).map(({ userAgentMetadata: _hints, ...preset }) => preset),
     });
   }
 
@@ -1392,7 +1518,11 @@ async function dispatchUnchecked(
   // current tab (a new session's first command is usually open).
   if (request.action === "open" && tabRef === undefined) {
     if (!request.url) return fail(request.id, "Missing url parameter");
-    const created = await cdp.createTarget(request.url, request.browser, session);
+    const { viewport, group } = newTabSettings(request);
+    const created = await cdp.createTarget(request.url, request.browser, session, { viewport });
+    // Grouping does not have to wait for the page, nor the page for the group.
+    const placing = placeTab(cdp, created, request, group);
+    placing.catch(() => {});
     const newTarget = await cdp.ensurePageTarget(created, session);
     const newTab = cdp.tabManager.getTab(newTarget.id);
     // createTarget starts at about:blank; waitForLoad only accepts the target page.
@@ -1403,6 +1533,8 @@ async function dispatchUnchecked(
       tab: newTab?.shortId ?? newTarget.id.slice(-4).toLowerCase(),
       browser: newTarget.browserId,
       seq: newTab?.recordAction(),
+      ...(await placing),
+      ...(viewport ? { viewport: viewportInfo(viewport) } : {}),
     });
   }
 
@@ -1528,6 +1660,8 @@ async function dispatchUnchecked(
   // Refs belong to the session that took the snapshot.
   const refKey = session?.id ?? "";
   const refInfo = (ref: string) => tab.refs.get(refKey)?.refs[ref];
+  /** A phone viewport may only be put on, or taken off, a tab this session works with. */
+  const mayEmulate = (t: TabState) => isOwnTab(t, session?.id) || cdp.viewportOf(target.id)?.owner === session?.id;
 
   switch (request.action) {
     // -----------------------------------------------------------------------
@@ -1535,11 +1669,17 @@ async function dispatchUnchecked(
     // -----------------------------------------------------------------------
     case "open": {
       if (!request.url) return fail(request.id, "Missing url parameter");
+      const { viewport, group } = newTabSettings(request);
+      if (viewport && !mayEmulate(tab)) return notOwnTabViewportResponse(request.id, tab);
       const seq = tab.recordAction();
       const marker = `__maOpen${Date.now()}`;
       // A crashed or hung renderer never answers the marker: ask it for
       // OPEN_PROBE_MS at most, so open cannot wait out its budget before navigating.
       const hung = await stopIfHung(cdp, target.id, tab, `window[${JSON.stringify(marker)}] = true; undefined`);
+      if (viewport) await cdp.setViewport(target.id, viewport, session?.id ?? "");
+      // The tab stays in the group it is in unless the caller names one.
+      const placing = placeTab(cdp, target.id, request, request.groupIsDefault ? undefined : group);
+      placing.catch(() => {});
       const nav = await cdp.pageCommand<{ loaderId?: string; errorText?: string }>(target.id, "Page.navigate", { url: request.url });
       if (nav.errorText) {
         // chrome://crash in a sandboxed renderer reports ERR_ABORTED and leaves
@@ -1561,6 +1701,8 @@ async function dispatchUnchecked(
         tabId: target.id,
         tab: shortId,
         seq,
+        ...(await placing),
+        ...(viewport ? { viewport: viewportInfo(viewport) } : {}),
       });
     }
 
@@ -1617,49 +1759,27 @@ async function dispatchUnchecked(
 
     case "screenshot": {
       await cdp.evaluate(target.id, CLEANUP_HIGHLIGHTS_SCRIPT, true).catch(() => {});
-      // A page that is not on screen (background tab, minimised window, screen
-      // off) renders no frames, and Chrome then holds the capture for 15 s or
-      // forever. Focus emulation makes every page report "visible", so this
-      // cannot be detected up front. In a headless browser nobody sees which
-      // tab is in front, so bring it forward; anywhere else give up after a
-      // deadline instead of wedging the tab.
-      const headless = await cdp.isHeadlessTarget(target.id);
-      if (headless) {
-        await cdp.activateTarget(target.id).catch(rethrowCancel(undefined));
-      }
-      // When the tab is already in front, switching tabs cannot help: the window
-      // itself is off screen (moved out of view, another workspace, minimised)
-      // or the screen is off. Say so instead of sending the caller back to
-      // tab select. A minimised window is known up front, so fail fast.
-      const windowOffscreen = (minimized: boolean) => errorResponse(
-        request.id,
-        "screenshot_timeout",
-        `screenshot_timeout: tab ${shortId} is in front, but its window ${minimized ? "is minimized" : `produced no frame within ${SCREENSHOT_CAPTURE_TIMEOUT_MS / 1000}s`}: the browser window is not on screen`,
-        "这个标签已经在窗口最前面，还是截不到图：浏览器窗口不在屏幕上（被移到可见区域外、在另一个工作区或被最小化），或者屏幕熄灭了。再切标签没有用；需要截图就告诉用户把窗口移回屏幕或点亮屏幕。要读页面内容可以用 snapshot。同一标签上的其他命令照常执行。",
-        "",
-      );
-      if (!headless && (await cdp.windowState(target.id)) === "minimized") return windowOffscreen(true);
+      // A page that is not on screen (background tab, minimised window, another
+      // workspace) renders no frames, and Chrome then holds every other capture
+      // for 15 s or forever: keep it drawing meanwhile. What still has no frame
+      // after the deadline (the screen is off or locked) gives up instead of
+      // wedging the tab.
       let result: { data: string };
       try {
-        result = await cdp.sessionCommand<{ data: string }>(
+        result = await cdp.withFrames(target.id, () => cdp.sessionCommand<{ data: string }>(
           target.id,
           "Page.captureScreenshot",
           { format: "png", fromSurface: true },
           SCREENSHOT_CAPTURE_TIMEOUT_MS,
-        );
+        ));
       } catch (err) {
         if (!(err instanceof CdpCallTimeoutError)) throw err;
-        if (!headless && cdp.isFrontTab(target.id)) return windowOffscreen(false);
         return errorResponse(
           request.id,
           "screenshot_timeout",
           `screenshot_timeout: the browser produced no frame for tab ${shortId} within ${SCREENSHOT_CAPTURE_TIMEOUT_MS / 1000}s`,
-          // Bringing a tab forward changes what the user sees: only the
-          // session that opened or claimed it is told to do so.
-          isOwnTab(tab, session?.id)
-            ? `浏览器不给后台标签渲染画面，所以截不到图。先用 ma-browser tab select --id ${shortId} 把它切到前面再截图；如果窗口最小化或屏幕熄灭，还要还原窗口或点亮屏幕。要读页面内容也可以用 snapshot。同一标签上的其他命令照常执行。`
-            : `这个标签在后台（或窗口最小化、屏幕熄灭），浏览器不给它渲染画面，所以截不到图。它不是当前会话打开的，可能是用户自己的页面，agent 不应该替用户切换窗口里的标签；需要截图就告诉用户。要读页面内容可以用 snapshot。`,
-          isOwnTab(tab, session?.id) ? `ma-browser tab select --id ${shortId}` : "",
+          "浏览器没有在限时内画出这个标签。后台标签本来就能直接截图，把标签切到前台没有用；常见原因是屏幕熄灭或锁屏、页面正忙。过几秒重试；一直不行就告诉用户点亮屏幕。要读页面内容可以用 `snapshot`。",
+          `ma-browser screenshot --tab ${shortId}`,
         );
       }
       const dataDir = path.join(process.env.BB_BROWSER_HOME || path.join(os.homedir(), ".bb-browser"), "screenshots");
@@ -1685,10 +1805,11 @@ async function dispatchUnchecked(
       const seq = tab.recordAction();
       const backendNodeId = await resolveTargetNode(cdp, target.id, tab, refKey, request);
       const point = await getInteractablePoint(cdp, target.id, backendNodeId);
+      let openedTabs: OpenedTab[] = [];
       if (request.action === "hover") {
-        await cdp.sessionCommand(target.id, "Input.dispatchMouseEvent", {
+        await cdp.withFrames(target.id, () => cdp.sessionCommand(target.id, "Input.dispatchMouseEvent", {
           type: "mouseMoved", x: point.x, y: point.y, button: "none",
-        });
+        }));
       } else if (point.coveredBy) {
         // A real click would land on the overlay (a modal, a cookie banner, a
         // CAPTCHA). Clicking the element through it with JS would bypass what
@@ -1700,10 +1821,11 @@ async function dispatchUnchecked(
           `ma-browser snapshot -i --tab ${shortId}`,
         );
       } else {
-        await mouseClick(cdp, target.id, point.x, point.y);
+        openedTabs = await cdp.newTabGuard.run(target.id, tab, session,
+          () => cdp.withFrames(target.id, () => mouseClick(cdp, target.id, point.x, point.y)), { backendNodeId });
       }
       const ref = request.ref ? refInfo(request.ref) : undefined;
-      return ok(request.id, { tab: shortId, seq, role: ref?.role, name: ref?.name });
+      return ok(request.id, { tab: shortId, seq, role: ref?.role, name: ref?.name, ...reportOpened(openedTabs) });
     }
 
     case "fill":
@@ -1797,7 +1919,7 @@ async function dispatchUnchecked(
     case "download": {
       if (!request.ref && !request.selector) return fail(request.id, "Missing ref or selector parameter");
       const seq = tab.recordAction();
-      const download = await downloadViaClick(cdp, target.id, tab, refKey, request);
+      const download = await downloadViaClick(cdp, target.id, tab, refKey, request, session);
       const ref = request.ref ? refInfo(request.ref) : undefined;
       return ok(request.id, { tab: shortId, seq, role: ref?.role, name: ref?.name, download });
     }
@@ -1833,8 +1955,15 @@ async function dispatchUnchecked(
       const plan = keyPressPlan(request.key ?? "", request.modifiers ?? []);
       if (!Array.isArray(plan)) return errorResponse(request.id, "bad_request", plan.error, plan.hint, plan.action);
       const seq = tab.recordAction();
-      for (const event of plan) await cdp.sessionCommand(target.id, "Input.dispatchKeyEvent", { ...event });
-      return ok(request.id, { tab: shortId, seq });
+      const type = () => cdp.withFrames(target.id, async () => {
+        for (const event of plan) await cdp.sessionCommand(target.id, "Input.dispatchKeyEvent", { ...event });
+      });
+      // Enter follows the focused link, Enter and Space press the focused button.
+      if (!/^(enter|return|space| )$/i.test(request.key ?? "")) {
+        await type();
+        return ok(request.id, { tab: shortId, seq });
+      }
+      return ok(request.id, { tab: shortId, seq, ...reportOpened(await cdp.newTabGuard.run(target.id, tab, session, type)) });
     }
 
     case "scroll": {
@@ -1848,10 +1977,36 @@ async function dispatchUnchecked(
         case "left": deltaX = -pixels; break;
         case "right": deltaX = pixels; break;
       }
-      await cdp.sessionCommand(target.id, "Input.dispatchMouseEvent", {
-        type: "mouseWheel", x: 0, y: 0, deltaX, deltaY,
+      await cdp.withFrames(target.id, async () => {
+        const watch = await watchScrolling(cdp, target.id);
+        await cdp.sessionCommand(target.id, "Input.dispatchMouseEvent", {
+          type: "mouseWheel", x: 0, y: 0, deltaX, deltaY,
+        });
+        await watch?.settled();
       });
       return ok(request.id, { tab: shortId, seq });
+    }
+
+    // -----------------------------------------------------------------------
+    // Phone viewport
+    // -----------------------------------------------------------------------
+    case "viewport": {
+      const command = request.viewportCommand ?? "set";
+      if (command === "status") {
+        return ok(request.id, { tab: shortId, viewport: viewportInfo(cdp.viewportOf(target.id)?.settings, await cdp.pageViewport(target.id)) });
+      }
+      if (command !== "set" && command !== "reset") {
+        return errorResponse(request.id, "bad_request", `Unknown viewport command ${JSON.stringify(command)}`, "viewport 只有设置、`status`、`reset` 和 `devices` 几种用法。", "ma-browser viewport status");
+      }
+      // Checked first: a wrong size is worth knowing about on any tab.
+      const settings = command === "set" ? resolveViewport(request.viewport ?? {}) : undefined;
+      if (!mayEmulate(tab)) return notOwnTabViewportResponse(request.id, tab);
+      const seq = tab.recordAction();
+      if (settings) await cdp.setViewport(target.id, settings, session?.id ?? "");
+      else await cdp.resetViewport(target.id);
+      // The page lays itself out again before its new size can be read.
+      const page = await cdp.withFrames(target.id, () => cdp.pageViewport(target.id));
+      return ok(request.id, { tab: shortId, seq, viewport: viewportInfo(settings, page) });
     }
 
     case "wait": {
@@ -1990,6 +2145,8 @@ async function dispatchUnchecked(
     // Tab lease
     // -----------------------------------------------------------------------
     case "tab_claim": {
+      // The previous session's phone viewport does not come with the tab.
+      if (cdp.viewportOf(target.id) && cdp.viewportOf(target.id)?.owner !== (session?.id ?? "")) await cdp.dropViewport(target.id);
       tab.leaseOwner = session?.id;
       tab.leaseMode = (request.leaseMode ?? "exclusive") as "shared" | "exclusive";
       if (request.intent && session?.agentId && bindingStore) {
@@ -2018,6 +2175,8 @@ async function dispatchUnchecked(
         }
         console.error(`[Daemon] Session ${session?.id ?? "default"} force-released tab ${shortId} from ${tab.leaseOwner}`);
       }
+      // Whoever gives the tab up (or takes it away) leaves it as the browser shows it.
+      if (tab.leaseOwner || cdp.viewportOf(target.id)?.owner === (session?.id ?? "")) await cdp.dropViewport(target.id);
       tab.leaseOwner = undefined;
       tab.leaseMode = "shared";
       bindingStore?.remove(tab.bbTabId);

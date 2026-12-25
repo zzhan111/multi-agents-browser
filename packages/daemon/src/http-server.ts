@@ -24,6 +24,7 @@ import {
   commandTimeoutMs,
   errorResponse,
   managedLaunchProblem,
+  viewportLabel,
   withErrorInfo,
   type CommandTimeoutInfo,
   type CommandTimeoutKind,
@@ -159,8 +160,11 @@ export class HttpServer {
     const tabs = this.cdp.tabManager.allTabs();
     for (const tab of expireStaleLeases(this.sessions, tabs, leaseTtlMs(), now)) {
       console.error(`[Daemon] Lease on tab ${tab.shortId} lapsed (holder idle > ${Math.round(leaseTtlMs() / 60_000)} min)`);
+      await this.cdp.dropViewport(tab.targetId);
     }
     const expired = new Set(expireIdleSessions(this.sessions, tabs, sessionIdleMs(), now));
+    const known = new Set(this.sessions.all().map((s) => s.id));
+    await this.cdp.dropOrphanedViewports(expired, (id) => known.has(id), sessionIdleMs(), now);
     for (const tab of tabs) {
       if (!tab.openedBy || !expired.has(tab.openedBy)) continue;
       if (tab.leaseMode === "exclusive" && tab.leaseOwner && !expired.has(tab.leaseOwner)) continue;
@@ -567,6 +571,8 @@ export class HttpServer {
       lastActionSeq: tab.lastActionSeq,
       leaseOwner: tab.leaseOwner,
       leaseMode: tab.leaseMode !== "shared" ? tab.leaseMode : undefined,
+      group: tab.group,
+      viewport: this.cdp.viewportOf(tab.targetId) ? viewportLabel(this.cdp.viewportOf(tab.targetId)!.settings) : undefined,
     }));
 
     this.sendJson(res, 200, {
@@ -781,6 +787,7 @@ export class HttpServer {
     if (liveTab) {
       liveTab.leaseOwner = undefined;
       liveTab.leaseMode = "shared";
+      void this.cdp.dropViewport(liveTab.targetId);
     }
 
     // Remove the persistent binding (whether or not the tab is live).

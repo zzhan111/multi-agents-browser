@@ -66,7 +66,7 @@ function offscreenShot(r, ms) {
   if (r.success) return "image";
   assert.equal(r.code, "screenshot_timeout", JSON.stringify(r));
   assert.doesNotMatch(r.action ?? "", /tab select/, "next step is not tab select");
-  assert.match(r.hint, /不在屏幕上/);
+  assert.match(r.hint, /点亮屏幕/);
   assert.equal(hintProblem(r.hint), null, r.hint);
   assert.ok(!r.error.includes(r.hint), "the hint is not repeated in the error");
   return r.code;
@@ -281,7 +281,7 @@ await h.run(async () => {
         const r = await cli(me, ["screenshot", join(h.home, "off.png"), "--tab", tab], { allowFailure: true });
         const ms = performance.now() - t;
         console.log(`  off-screen headed window: ${offscreenShot(r, ms)} in ${Math.round(ms)}ms`);
-        // Minimised as well: the browser itself knows, so the answer must come fast.
+        // Minimised as well.
         const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${a.data.isolated.port}/json/version`)).json();
         const ws = new WebSocket(webSocketDebuggerUrl);
         await new Promise((res, rej) => { ws.once("open", res); ws.once("error", rej); });

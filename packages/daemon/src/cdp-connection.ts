@@ -60,6 +60,16 @@ export class CdpCallTimeoutError extends Error {
   }
 }
 
+/**
+ * A background tab renders no frames: a screenshot of it hangs every other
+ * time, and a wheel event takes a second and lands one step late. A screencast
+ * makes the browser keep drawing the tab, without showing it. The pictures
+ * themselves are thrown away, so they are as small as they get.
+ */
+const FRAME_KEEPALIVE = { format: "jpeg", quality: 1, maxWidth: 64, maxHeight: 64 };
+/** Bound on the keep-alive calls, which nothing waits for. */
+const FRAME_KEEPALIVE_TIMEOUT_MS = 10_000;
+
 /** How long the liveness probe (Runtime.evaluate "0") may take before the renderer counts as hung. */
 const LIVENESS_PROBE_MS = 2_000;
 
@@ -199,6 +209,18 @@ export class CdpConnection {
   /** Optional hook notified when a new page target is created (e.g. popup window stealth guard). */
   onPageTargetCreated: ((targetId: string) => void) | null = null;
 
+  /** Runs each time the connection to the browser is up again (first connect and every reconnect). */
+  onConnected: (() => void) | null = null;
+
+  /** Runs with the live page targets once they are known, before any is attached. */
+  onTargetsListed: ((live: ReadonlySet<string>) => void) | null = null;
+
+  /**
+   * Runs on every new session of a tab before the session is handed out, to
+   * restore what Chrome keeps per session only (viewport emulation).
+   */
+  onSessionOpened: ((targetId: string, send: (method: string, params: JsonObject) => Promise<unknown>) => Promise<void>) | null = null;
+
   /** When true (during a hot-swap restart), suppress removeTab on targetDestroyed/detached so TabState can be rebound. */
   preservingTabsForSwap = false;
 
@@ -333,6 +355,7 @@ export class CdpConnection {
           this.ownedTargets.delete(targetId);
         }
       }
+      this.onTargetsListed?.(liveTargets);
     }
     for (const page of pages) {
       await this.attachAndEnable(page.targetId).catch(() => {});
@@ -340,6 +363,7 @@ export class CdpConnection {
     }
     if (this.socket !== ws || ws.readyState !== WebSocket.OPEN) throw new Error("CDP connection closed during initialization");
     this._connected = true;
+    this.onConnected?.();
 
     // Notify any waiters that CDP is ready
     for (const waiter of this.readyWaiters) {
@@ -382,6 +406,8 @@ export class CdpConnection {
     this.pending.clear();
     this.sessions.clear();
     this.attachedTargets.clear();
+    this.attaching.clear();
+    this.keptAlive.clear();
     for (const waiter of this.readyWaiters) waiter.reject(error);
     this.readyWaiters = [];
   }
@@ -529,6 +555,13 @@ export class CdpConnection {
     }
     if (method === "Inspector.targetReloadedAfterCrash") {
       tab.crashed = false;
+      return;
+    }
+
+    if (method === "Page.screencastFrame") {
+      // Unacknowledged frames stop the screencast, and with it the drawing.
+      const sessionId = this.sessions.get(targetId);
+      if (sessionId) await cdpCallContext.exit(() => this.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId, FRAME_KEEPALIVE_TIMEOUT_MS)).catch(() => {});
       return;
     }
 
@@ -739,8 +772,31 @@ export class CdpConnection {
   // Target management
   // ---------------------------------------------------------------------------
 
-  /** Attach to a target and enable required CDP domains. */
+  /** Attachments in progress, so that a command and the targetCreated event share one session. */
+  private attaching = new Map<string, Promise<string>>();
+
+  /** Attach to a target and enable required CDP domains. Resolves once the session is fully set up. */
   async attachAndEnable(targetId: string): Promise<string> {
+    const running = this.attaching.get(targetId);
+    if (running) {
+      try {
+        return await running;
+      } catch (err) {
+        // The command that started it was cancelled; this one was not.
+        if (!(err instanceof CommandCancelledError) || isOwnerCancelled(cdpCallContext.getStore())) throw err;
+        return this.attachAndEnable(targetId);
+      }
+    }
+    const attach = this.attachNow(targetId);
+    this.attaching.set(targetId, attach);
+    try {
+      return await attach;
+    } finally {
+      if (this.attaching.get(targetId) === attach) this.attaching.delete(targetId);
+    }
+  }
+
+  private async attachNow(targetId: string): Promise<string> {
     if (this.sessions.has(targetId)) {
       // Already attached — register tab state if not present
       this.ownedTargets.add(targetId);
@@ -761,6 +817,12 @@ export class CdpConnection {
     // Register in tab state manager
     this.tabManager.addTab(targetId).browserId = this.browserId;
 
+    // Sent on this very session: sessionCommand() would attach again if it went
+    // away meanwhile, i.e. wait for the attachment it is part of.
+    const send = (method: string, params: JsonObject = {}): Promise<unknown> => {
+      if (this.socket !== socket) return Promise.reject(new Error("CDP connection closed"));
+      return this.send(method, params, result.sessionId);
+    };
     // Enable domains
     const domains: Array<[string, JsonObject?]> = [
       ["Page.enable"], ["Runtime.enable"], ["Inspector.enable"],
@@ -769,8 +831,9 @@ export class CdpConnection {
     ];
     for (const [method, params] of domains) {
       if (this.socket !== socket) throw new Error("CDP connection closed");
-      await this.sessionCommand(targetId, method, params).catch(() => {});
+      await send(method, params).catch(() => {});
     }
+    await this.onSessionOpened?.(targetId, send);
     if (this.socket !== socket) throw new Error("CDP connection closed");
 
     return result.sessionId;
@@ -795,6 +858,53 @@ export class CdpConnection {
     }));
   }
 
+  /**
+   * Evaluate an expression in a target that is not a tab (an extension's
+   * service worker) on a session of its own, closed again afterwards: an open
+   * one would keep the worker from ever going idle.
+   */
+  async evaluateInTarget<T>(targetId: string, expression: string, timeoutMs: number): Promise<T> {
+    const { sessionId } = await this.browserCommand<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true }, timeoutMs);
+    try {
+      const r = await this.send<{ result: { value?: T }; exceptionDetails?: { text?: string; exception?: { description?: string } } }>(
+        "Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId, timeoutMs);
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] || r.exceptionDetails.text || "Runtime.evaluate failed");
+      return r.result.value as T;
+    } finally {
+      await cdpCallContext.exit(() => this.browserCommand("Target.detachFromTarget", { sessionId }, timeoutMs)).catch(() => {});
+    }
+  }
+
+  /** Tabs being kept drawing, with the number of operations that need it. */
+  private keptAlive = new Map<string, number>();
+
+  /**
+   * Run `fn` while the browser keeps drawing the tab, even if it is in the
+   * background, its window is minimised or on another workspace. Commands on
+   * one session run in order, so nothing waits for the screencast calls; they
+   * are not the command's own either, or cancelling it would leave them on.
+   */
+  async withFrames<T>(targetId: string, fn: () => Promise<T>): Promise<T> {
+    const sessionId = this.sessions.get(targetId) ?? await this.attachAndEnable(targetId);
+    const cast = (method: string, params: JsonObject) => {
+      cdpCallContext.exit(() => this.send(method, params, sessionId, FRAME_KEEPALIVE_TIMEOUT_MS)).catch(() => {});
+    };
+    const users = this.keptAlive.get(targetId) ?? 0;
+    this.keptAlive.set(targetId, users + 1);
+    if (users === 0) cast("Page.startScreencast", FRAME_KEEPALIVE);
+    try {
+      return await fn();
+    } finally {
+      const left = (this.keptAlive.get(targetId) ?? 1) - 1;
+      if (left > 0) {
+        this.keptAlive.set(targetId, left);
+      } else {
+        this.keptAlive.delete(targetId);
+        cast("Page.stopScreencast", {});
+      }
+    }
+  }
+
   /** Check if a session exists for a given targetId. */
   hasSession(targetId: string): boolean {
     return this.sessions.has(targetId);
@@ -805,9 +915,9 @@ export class CdpConnection {
   // ---------------------------------------------------------------------------
 
   /** Send a browser-level CDP command. */
-  async browserCommand<T = unknown>(method: string, params: JsonObject = {}): Promise<T> {
+  async browserCommand<T = unknown>(method: string, params: JsonObject = {}, timeoutMs?: number): Promise<T> {
     if (!this.socket) throw new Error("CDP not connected");
-    return this.send<T>(method, params);
+    return this.send<T>(method, params, undefined, timeoutMs);
   }
 
   /** Send a session-level CDP command (flat protocol). */

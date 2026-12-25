@@ -11,6 +11,7 @@
  * Calls without a tab go to the caller's current tab's browser, then `main`.
  */
 
+import os from "node:os";
 import path from "node:path";
 import {
   browserIdFor,
@@ -27,6 +28,7 @@ import {
   launchManagedBrowser,
   managedLaunchProblem,
   parseCdpAddress,
+  processHints,
   stopIsolatedBrowser,
   type IsolatedBrowser,
   readManagedPid,
@@ -41,9 +43,11 @@ import {
   type BrowserWindowModeInfo,
   type CdpAddress,
   type LaunchManagedBrowserOptions,
+  type PageViewport,
   type Request,
   type Response,
   type ResponseData,
+  type ViewportSettings,
   type WindowModeDriver,
 } from "@ma-browser/shared";
 import {
@@ -58,6 +62,9 @@ import type { TabState, TabStateManager } from "./tab-state.js";
 import type { AgentSession, SessionManager } from "./session-state.js";
 import type { StateStore } from "./state-store.js";
 import { launchProblemError } from "./launch-problem.js";
+import { NewTabGuard } from "./new-tab-guard.js";
+import { TabGroups } from "./tab-groups.js";
+import { READ_PAGE_SIZE, READ_PAGE_VIEWPORT, ViewportStore, applyViewport, clearViewport, viewportTookEffect, type TabViewport } from "./viewport-emulation.js";
 
 /** Attached browsers, re-attached on the next daemon start (e.g. after a tray mode switch). */
 const ATTACHED_FILE = "attached-browsers.json";
@@ -99,7 +106,19 @@ export class HintedError extends Error {
   }
 }
 
+/** How a new tab is opened. */
+export interface NewTabOptions {
+  /** Emulated before the page loads. */
+  viewport?: ViewportSettings;
+  /** Called with the target ID while the tab is still blank. */
+  onCreated?: (targetId: string) => void;
+}
+
 export class BrowserPool {
+  /** Opens tabs that pages open by themselves in the background. */
+  readonly newTabGuard: NewTabGuard;
+  private readonly tabGroups = new TabGroups();
+  private readonly viewports: ViewportStore;
   readonly main: CdpConnection;
   readonly tabManager: TabStateManager;
   /** Browsers attached beyond `main`, keyed by browser ID. */
@@ -142,6 +161,9 @@ export class BrowserPool {
     this.strictCdp = options.strictCdp ?? false;
     this.forceManaged = options.forceManaged ?? false;
     this.retryDelay = options.retryDelay ?? defaultRetryDelay;
+    this.newTabGuard = new NewTabGuard(this);
+    this.viewports = new ViewportStore(store);
+    this.adopt(main);
     const saved = this.strictCdp ? [] : store?.read<CdpAddress[]>(ATTACHED_FILE);
     if (Array.isArray(saved)) {
       for (const addr of saved) {
@@ -150,6 +172,19 @@ export class BrowserPool {
         }
       }
     }
+  }
+
+  /** Wire up a connection before its first connect. */
+  private adopt(conn: CdpConnection): void {
+    conn.onSessionOpened = async (targetId, send) => {
+      const saved = this.viewports.get(targetId);
+      if (!saved) return;
+      await applyViewport(send, saved.settings).catch((err) => {
+        console.warn(`[Daemon] Could not restore the viewport of tab ${this.tabManager.getShortId(targetId) ?? targetId}: ${err instanceof Error ? err.message : String(err)}`);
+      });
+    };
+    conn.onTargetsListed = (live) => this.viewports.prune(conn.browserId, live);
+    conn.onConnected = () => void this.loadTabGroups(conn);
   }
 
   /** Try each desired endpoint once now. Offline entries keep retrying until detached. */
@@ -274,6 +309,7 @@ export class BrowserPool {
     this.stealthSweepTimers.clear();
     for (const c of this.all()) {
       c.onPageTargetCreated = null;
+      c.onConnected = null;
       c.disconnect();
     }
   }
@@ -488,14 +524,171 @@ export class BrowserPool {
    * starts blank and is marked as the session's before it loads `url`, so a
    * dialog the page opens while loading is handled as on any agent tab.
    */
-  async createTarget(url: string, browser?: string, session?: AgentSession): Promise<string> {
+  async createTarget(url: string, browser?: string, session?: AgentSession, options: NewTabOptions = {}): Promise<string> {
     const conn = this.browserForNewTab(browser, session);
-    const created = await conn.browserCommand<{ targetId: string }>("Target.createTarget", { url: "about:blank", background: true });
-    await conn.attachAndEnable(created.targetId);
-    const tab = this.tabManager.getTab(created.targetId);
+    const { targetId } = await conn.browserCommand<{ targetId: string }>("Target.createTarget", { url: "about:blank", background: true });
+    await conn.attachAndEnable(targetId);
+    const tab = this.tabManager.getTab(targetId);
     if (tab && session) tab.openedBy = session.id;
-    if (url !== "about:blank") await conn.sessionCommand(created.targetId, "Page.navigate", { url });
-    return created.targetId;
+    if (options.viewport) await this.setViewport(targetId, options.viewport, session?.id ?? "");
+    options.onCreated?.(targetId);
+    if (url !== "about:blank") await conn.sessionCommand(targetId, "Page.navigate", { url });
+    return targetId;
+  }
+
+  /** Open in the background what the page in `opener` wanted to open in front (see new-tab-guard.ts). */
+  async openFromPage(
+    opener: TabState,
+    page: { url: string; referrer?: string; name?: string; onCreated?: (targetId: string) => void },
+    session?: AgentSession,
+  ): Promise<string> {
+    // Nobody waits for the page to load: the click has been made.
+    const load = (targetId: string) => this.sessionCommand<{ isDownload?: boolean }>(targetId, "Page.navigate", { url: page.url, ...(page.referrer ? { referrer: page.referrer } : {}) });
+    // A named window is reused, as the browser itself would.
+    const reused = page.name ? opener.openedWindows.get(page.name) : undefined;
+    if (reused && this.tabManager.getTab(reused)) {
+      void load(reused).catch(() => {});
+      return reused;
+    }
+    const targetId = await this.createTarget("about:blank", opener.browserId, session, { onCreated: page.onCreated });
+    // A tab that only started a download stays blank: close it, as the browser would.
+    void load(targetId).then((r) => (r.isDownload ? this.closeTarget(targetId) : undefined)).catch(() => {});
+    if (page.name) opener.openedWindows.set(page.name, targetId);
+    // The browser would have put it next to its opener, in the same group.
+    if (opener.group) void this.groupTab(targetId, opener.group).catch(() => {});
+    return targetId;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tab groups
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Browsers the tab-group extension may be loaded into: the managed one and
+   * disposable ones. Never a browser a person uses, even when it is attached:
+   * nothing of ours belongs in there.
+   */
+  private async mayExtend(conn: CdpConnection): Promise<boolean> {
+    if (!isLoopbackHost(conn.host)) return false;
+    if (this.isolated.has(conn.browserId) || (await this.isConnectionManaged(conn))) return true;
+    const profile = (await processHints(true)).find((h) => h.port === conn.port)?.userDataDir;
+    if (!profile || !isIsolatedUserDataDir(profile)) return false;
+    // A daemon pinned to one browser (test runs) owns it; an attached browser counts
+    // as disposable only when its profile is in the temporary directory.
+    if (this.strictCdp && conn === this.main) return true;
+    const inside = path.relative(os.tmpdir(), profile);
+    return !!inside && !inside.startsWith("..") && !path.isAbsolute(inside);
+  }
+
+  private readonly extendable = new WeakMap<CdpConnection, { debuggerUrl: string | null; allowed: Promise<boolean> }>();
+
+  private canExtend(conn: CdpConnection): Promise<boolean> {
+    let known = this.extendable.get(conn);
+    if (!known || known.debuggerUrl !== conn.debuggerUrl) {
+      known = { debuggerUrl: conn.debuggerUrl, allowed: this.mayExtend(conn).catch(() => false) };
+      this.extendable.set(conn, known);
+    }
+    return known.allowed;
+  }
+
+  private async loadTabGroups(conn: CdpConnection): Promise<void> {
+    if (!(await this.canExtend(conn)) || !conn.connected) return;
+    await this.tabGroups.load(conn).catch((err) => {
+      if (!conn.connected) return;
+      console.warn(`[Daemon] Tab groups are not available in browser ${conn.browserId}: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+
+  /**
+   * Put a tab into the group called `name`, creating the group if needed.
+   * Returns null, or why it could not be done (for a person to read).
+   */
+  async groupTab(targetId: string, name: string): Promise<string | null> {
+    const conn = await this.connFor(targetId);
+    if (!(await this.canExtend(conn))) return "这个浏览器不是 ma-browser 自己起的，不往里面装标签组扩展，所以没有分组。";
+    try {
+      await this.tabGroups.add(conn, targetId, name);
+    } catch (err) {
+      if (err instanceof CommandCancelledError) throw err;
+      if (!this.tabManager.getTab(targetId)) return "标签在放进标签组之前就关掉了。";
+      console.warn(`[Daemon] Could not put tab ${this.tabManager.getShortId(targetId) ?? targetId} into group "${name}": ${err instanceof Error ? err.message : String(err)}`);
+      return "没能放进标签组，页面已照常打开。原因见 daemon 日志。";
+    }
+    const tab = this.tabManager.getTab(targetId);
+    if (tab) tab.group = name;
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Viewport emulation
+  // ---------------------------------------------------------------------------
+
+  viewportOf(targetId: string): TabViewport | undefined {
+    return this.viewports.get(targetId);
+  }
+
+  /** Emulate a phone viewport on one tab, on behalf of session `owner`. */
+  async setViewport(targetId: string, settings: ViewportSettings, owner: string): Promise<void> {
+    const conn = await this.connFor(targetId);
+    await applyViewport((method, params) => conn.sessionCommand(targetId, method, params), settings);
+    this.viewports.set(targetId, { settings, owner, browserId: conn.browserId, since: Date.now() });
+    await this.waitForViewport(targetId, viewportTookEffect(settings));
+  }
+
+  /** Give the tab its window's own size back. Returns whether it was emulated. */
+  async resetViewport(targetId: string): Promise<boolean> {
+    // Forgotten first: a tab that cannot be reached now must not get it back on its next session.
+    const had = this.viewports.get(targetId);
+    this.viewports.delete(targetId);
+    const conn = await this.connFor(targetId);
+    const size = had && await conn.sessionCommand<{ result?: { value?: string } }>(targetId, "Runtime.evaluate", { expression: READ_PAGE_SIZE, returnByValue: true }, 500)
+      .then((r) => r.result?.value, (err) => { if (err instanceof CommandCancelledError) throw err; });
+    await clearViewport((method, params) => conn.sessionCommand(targetId, method, params));
+    if (had && size) await this.waitForViewport(targetId, viewportTookEffect(had.settings, size));
+    return !!had;
+  }
+
+  /** Wait briefly until the page shows a changed viewport; a page that is busy gets it later. */
+  private async waitForViewport(targetId: string, expression: string): Promise<void> {
+    const deadline = Date.now() + 500;
+    try {
+      while (Date.now() < deadline) {
+        const r = await this.sessionCommand<{ result?: { value?: boolean } }>(targetId, "Runtime.evaluate", { expression, returnByValue: true }, 500);
+        if (r.result?.value) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    } catch (err) {
+      if (err instanceof CommandCancelledError) throw err;
+    }
+  }
+
+  /** resetViewport() for tabs changing hands: only if emulated, and a failure is logged, not thrown. */
+  async dropViewport(targetId: string): Promise<void> {
+    if (!this.viewports.get(targetId)) return;
+    await this.resetViewport(targetId).catch((err) => {
+      if (err instanceof CommandCancelledError) throw err;
+      console.warn(`[Daemon] Could not reset the viewport of tab ${this.tabManager.getShortId(targetId) ?? targetId}: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+
+  /**
+   * End emulations whose session is gone: `ended` just expired, and after a
+   * daemon restart a session that has not come back within `maxIdleMs`.
+   */
+  async dropOrphanedViewports(ended: ReadonlySet<string>, isKnown: (sessionId: string) => boolean, maxIdleMs: number, now = Date.now()): Promise<void> {
+    for (const [targetId, viewport] of this.viewports.entries()) {
+      if (!this.tabManager.getTab(targetId)) {
+        // Closed since; while its browser is away it may still come back.
+        if (this.all().some((c) => c.browserId === viewport.browserId && c.connected)) this.viewports.delete(targetId);
+        continue;
+      }
+      if (ended.has(viewport.owner) || (!isKnown(viewport.owner) && viewport.since < now - maxIdleMs)) await this.dropViewport(targetId);
+    }
+  }
+
+  /** The size, pixel ratio, touch points and user agent the page sees right now. */
+  async pageViewport(targetId: string): Promise<PageViewport> {
+    return this.evaluate<PageViewport>(targetId, READ_PAGE_VIEWPORT, true);
   }
 
   /**
@@ -546,35 +739,18 @@ export class BrowserPool {
     return (await this.connFor(targetId)).sessionCommand<T>(targetId, method, params, timeoutMs);
   }
 
-  /** True when the tab lives in a headless browser, where no person sees which tab is in front. */
-  async isHeadlessTarget(targetId: string): Promise<boolean> {
-    return this.isNativeHeadless(await this.connFor(targetId));
-  }
-
-  /** Per browser, the tab ma last brought to the front (the user may have switched tabs since). */
-  private readonly frontTabs = new Map<string, string>();
-
-  /** Make the tab the visible one in its window (it then renders frames again). */
+  /**
+   * Make the tab the visible one in its window and raise the window. Takes the
+   * foreground from the user: only for `open --front` and `tab select`, which
+   * ask for exactly that.
+   */
   async activateTarget(targetId: string): Promise<void> {
-    const conn = await this.connFor(targetId);
-    await conn.browserCommand("Target.activateTarget", { targetId });
-    this.frontTabs.set(conn.browserId, targetId);
+    await (await this.connFor(targetId)).browserCommand("Target.activateTarget", { targetId });
   }
 
-  /** Whether ma itself last brought this tab to the front of its window. */
-  isFrontTab(targetId: string): boolean {
-    return [...this.frontTabs.values()].includes(targetId);
-  }
-
-  /** The tab's window state ("normal", "minimized", ...), or null when the browser cannot say. */
-  async windowState(targetId: string): Promise<string | null> {
-    try {
-      const res = await (await this.connFor(targetId)).browserCommand<{ bounds?: { windowState?: string } }>(
-        "Browser.getWindowForTarget", { targetId });
-      return res.bounds?.windowState ?? null;
-    } catch {
-      return null;
-    }
+  /** Run `fn` while the browser keeps drawing the tab, wherever it is (see CdpConnection.withFrames). */
+  async withFrames<T>(targetId: string, fn: () => Promise<T>): Promise<T> {
+    return (await this.connFor(targetId)).withFrames(targetId, fn);
   }
 
   async pageCommand<T = unknown>(targetId: string, method: string, params: JsonObject = {}): Promise<T> {
@@ -660,6 +836,7 @@ export class BrowserPool {
     if (signal.aborted) throw new Error(`Attach to ${id} was cancelled`);
 
     const conn = new CdpConnection(ep.host, ep.port, this.tabManager);
+    this.adopt(conn);
     pending.conn = conn;
     this.extra.set(id, conn);
     try {
@@ -1584,7 +1761,7 @@ export class BrowserPool {
 
       // 2. Snapshot all live page tabs of `main` so none can be lost.
       const beforePages = (await this.main.getTargets().catch(() => [])).filter((t) => t.type === "page");
-      const snapshots = beforePages.map((t) => ({ oldTargetId: t.id, url: t.url }));
+      const snapshots = beforePages.map((t) => ({ oldTargetId: t.id, url: t.url, viewport: this.viewports.get(t.id) }));
       const oldPid = await this.resolveManagedPid();
       const previousPort = this.main.port;
 
@@ -1628,7 +1805,7 @@ export class BrowserPool {
       // 5. Reconcile restored targets against pre-switch snapshot & rebind shortIds.
       const afterPages = (await this.main.getTargets().catch(() => [])).filter((t) => t.type === "page");
       const unclaimed = [...afterPages];
-      const reboundOldIds = new Set<string>();
+      const reboundOldIds = new Map<string, string>();
 
       const bindPair = (oldId: string, newId: string) => {
         const rebound = this.tabManager.rebindTab(oldId, newId);
@@ -1636,7 +1813,7 @@ export class BrowserPool {
           rebound.browserId = this.main.browserId;
         }
         sessions?.remapTarget(oldId, newId);
-        reboundOldIds.add(oldId);
+        reboundOldIds.set(oldId, newId);
       };
 
       const isBlankLike = (u: string) => !u || u === "about:blank" || u.startsWith("chrome://newtab");
@@ -1690,8 +1867,13 @@ export class BrowserPool {
 
       // Drop any un-rebound stale entries from the previous browser instance.
       for (const snap of snapshots) {
-        if (!reboundOldIds.has(snap.oldTargetId)) {
+        const newId = reboundOldIds.get(snap.oldTargetId);
+        if (!newId) {
           this.tabManager.removeTab(snap.oldTargetId);
+        } else if (snap.viewport) {
+          await this.setViewport(newId, snap.viewport.settings, snap.viewport.owner).catch((err) => {
+            console.warn(`[Daemon] Could not restore the viewport of tab ${this.tabManager.getShortId(newId) ?? newId}: ${err instanceof Error ? err.message : String(err)}`);
+          });
         }
       }
 

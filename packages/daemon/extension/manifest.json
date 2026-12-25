@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "ma-browser tab groups",
+  "version": "1.0.0",
+  "description": "Lets the ma-browser daemon put its tabs into named tab groups. Loaded over CDP for as long as the browser runs; it reads no pages.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkxqhXKz5F1vaSbJroU7DkjgZ/GGj1R2sGc6MAuWVKU+DJfz2a3aVbyB8r0G51n4gQMhZiGlAZyo2Oz1PlyngGdsZdLCmFIqz7VkorPZOauF9/bPkxdbJBzBa9n33bKtqPi76T6FmeIIqJLjKvkYyqdixlBRFKdS1+Wx6XtaaQYc4PAJxnHBaRPCvAB3uMulT4YdpuqhN4/Uq8+10CQvCrxTyd0NZexuWH1uNWoknxgK/wRAq/cRqFGVq+DyOa/dry+JSy1APO2olzz93Vy7tB3BkM4bSaq+B8jGih480S6iMpbMiqUdkFR0VK95PkULlxv2p5PF1dFRr7RknR/QLYwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabGroups", "tabs", "debugger"],
+  "background": { "service_worker": "sw.js" }
+}

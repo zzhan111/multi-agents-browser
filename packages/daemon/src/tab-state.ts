@@ -112,6 +112,12 @@ export class TabState {
   /** Session ID that opened this tab through ma-browser (undefined = opened elsewhere). */
   openedBy?: string;
 
+  /** Tab group the daemon put this tab into. */
+  group?: string;
+
+  /** Windows this page opened by name (window name -> targetId), so that the same name reuses the tab. */
+  readonly openedWindows = new Map<string, string>();
+
   /** Session ID that holds the lease on this tab (undefined = unclaimed). */
   leaseOwner?: string;
   /** "exclusive" blocks other sessions; "shared" allows concurrent access. */

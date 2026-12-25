@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { CommandTimeoutInfo } from "./command-timeouts.js";
+import type { ViewportSettings, ViewportSpec } from "./viewport.js";
 
 /**
  * ma-browser 通信协议 — CLI/MCP ↔ Daemon ↔ Chrome CDP
@@ -20,6 +21,7 @@ export type ActionType =
   | "download"
   | "get"
   | "screenshot"
+  | "viewport"
   | "close"
   | "wait"
   | "press"
@@ -175,6 +177,16 @@ export interface Request {
   modeAction?: "status" | "headed" | "headless";
   /** browser_mode：切换/确保有头模式时将窗口置于前台 */
   focus?: boolean;
+  /** 手机视口：viewport 命令要设置的值；open/tab_new 带上时在页面第一次加载前生效 */
+  viewport?: ViewportSpec;
+  /** viewport 子命令：set（默认）、status、reset、devices（列出预设） */
+  viewportCommand?: "set" | "status" | "reset" | "devices";
+  /** open/tab_new：把标签放进这个名字的标签组（同名复用）。客户端没有写 --group 时填当前项目名 */
+  group?: string;
+  /** group 是客户端按当前目录填的默认值，不是用户写的：放不进组时不提醒 */
+  groupIsDefault?: boolean;
+  /** open/tab_new：打开时把标签切到前台一次 */
+  front?: boolean;
   /** browser_mode：强制使用 Chromium 原生 --headless=new 热切换（默认在 Windows 下使用零重启窗口隐身） */
   nativeHeadless?: boolean;
 }
@@ -259,6 +271,15 @@ export interface RefInfo {
   name?: string;
   /** 标签名 */
   tagName?: string;
+}
+
+/** 页面里实际读到的视口（viewport 命令返回） */
+export interface PageViewport {
+  innerWidth: number;
+  innerHeight: number;
+  devicePixelRatio: number;
+  maxTouchPoints: number;
+  userAgent: string;
 }
 
 /** 标签页信息 */
@@ -393,6 +414,16 @@ export interface ResponseData {
   waitedMs?: number;
   /** 所属浏览器 ID（open/tab_new 返回；cdp_attach 返回目标浏览器） */
   browser?: string;
+  /** viewport 命令：emulated 为 false 时标签用的是浏览器窗口自己的尺寸；page 是页面里实际读到的值 */
+  viewport?: ({ emulated: true } & Omit<ViewportSettings, "userAgentMetadata"> | { emulated: false }) & { page?: PageViewport };
+  /** viewport devices：全部设备预设 */
+  devices?: Array<Omit<ViewportSettings, "userAgentMetadata"> & { label: string }>;
+  /** open/tab_new：标签所在的标签组名 */
+  group?: string;
+  /** open/tab_new：写了 --group 但没能放进标签组的原因（页面已照常打开） */
+  groupWarning?: string;
+  /** click/press：页面自己要开新标签，已改为在后台打开的标签 */
+  openedTabs?: Array<{ tab: string; tabId: string; url: string }>;
   /** 租约模式（tab_claim 命令返回） */
   lease?: "shared" | "exclusive";
   /** 租约持有者 session ID（tab_claim 命令返回） */
