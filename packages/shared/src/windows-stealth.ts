@@ -202,7 +202,6 @@ public static class MaBrowserStealthWin32 {
   const int SW_SHOWNORMAL = 1;
   const int SW_SHOWMAXIMIZED = 3;
   const int SW_SHOWNOACTIVATE = 4;
-  const int SW_SHOW = 5;
   const int SW_RESTORE = 9;
 
   const uint SWP_NOZORDER = 0x0004;
@@ -414,7 +413,19 @@ public static class MaBrowserStealthWin32 {
         ShowWindow(h, SW_HIDE);
         SetExStyle(h, restoredEx);
         SetWindowPos(h, IntPtr.Zero, rx, ry, rw, rh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        ShowWindow(h, wasMax ? SW_SHOWMAXIMIZED : (focus ? SW_SHOWNORMAL : SW_SHOW));
+        if (focus) {
+          ShowWindow(h, wasMax ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
+        } else {
+          // SW_SHOW and SW_SHOWMAXIMIZED both activate the window; without
+          // --focus the user keeps typing where they are. Windows cannot
+          // maximize without activating, so a maximized window comes back
+          // filling the work area instead.
+          RECT work;
+          if (wasMax && SystemParametersInfoW(SPI_GETWORKAREA, 0, out work, 0)) {
+            SetWindowPos(h, IntPtr.Zero, work.Left, work.Top, work.Right - work.Left, work.Bottom - work.Top, SWP_NOZORDER | SWP_NOACTIVATE);
+          }
+          ShowWindow(h, SW_SHOWNOACTIVATE);
+        }
       } else if (IsIconic(h) && focus) {
         ShowWindow(h, SW_RESTORE);
       }
