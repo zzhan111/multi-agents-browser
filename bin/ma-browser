@@ -1,0 +1,6 @@
+#!/bin/sh
+# `ma-browser` in Git Bash on Windows, which does not find ma-browser.cmd by that name.
+root=$(cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
+# node.exe needs a Windows path. Git Bash converts it, but not under MSYS_NO_PATHCONV=1.
+if command -v cygpath >/dev/null 2>&1; then root=$(cygpath -m "$root"); fi
+exec node "$root/dist/cli.js" "$@"

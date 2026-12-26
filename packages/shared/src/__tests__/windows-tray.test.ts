@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const trayPath = fileURLToPath(new URL("../../../../scripts/windows-tray.ps1", import.meta.url));
@@ -58,9 +58,45 @@ test("tray scripts keep UTF-8 BOM and LF and ship their worker", () => {
   assert.ok(files.includes("scripts/windows-tray-worker.ps1"));
   assert.ok(files.includes("scripts/windows-autostart.ps1"), "the tray menu runs it");
   assert.ok(files.includes("bin/ma-browser.cmd"), "the Windows PATH entry");
+  assert.ok(files.includes("bin/ma-browser"), "the same for Git Bash");
   // The tray shows "启动失败：<worker error>", so the worker must not say 启动失败 itself.
   assert.doesNotMatch(worker, /throw "启动失败/);
   assert.match(tray, /Set-StatusText "启动失败：\$\(\$result\.error\)"/);
+});
+
+test("bin/ma-browser, the launcher for Git Bash, stays an executable sh script with LF line ends", () => {
+  const repo = dirname(packagePath);
+  assert.match(readFileSync(join(repo, "bin/ma-browser"), "utf8"), /^#!\/bin\/sh\n[^\r]*$/);
+  assert.match(readFileSync(join(repo, ".gitattributes"), "utf8"), /^bin\/ma-browser text eol=lf$/m);
+  if (!windows) assert.equal(statSync(join(repo, "bin/ma-browser")).mode & 0o111, 0o111, "executable");
+});
+
+test("bin/ma-browser runs the CLI next to it, by a Windows path where there is cygpath, and passes arguments on as they are", { skip: windows }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ma launcher "));
+  try {
+    for (const d of ["bin", "dist", "elsewhere", "tools"]) mkdirSync(join(dir, d));
+    cpSync(join(dirname(packagePath), "bin/ma-browser"), join(dir, "bin/ma-browser"));
+    writeFileSync(join(dir, "dist/cli.js"), "console.log(JSON.stringify(process.argv.slice(1))); process.exitCode = 3;");
+    writeFileSync(join(dir, "package.json"), "{}");
+    const args = ["fetch", "/api/me.json", "--body", '{"k":"hello world"}', "", "@5"];
+    const run = (path: string) => {
+      try {
+        execFileSync("ma-browser", args, { cwd: join(dir, "elsewhere"), env: { ...process.env, PATH: path }, stdio: "pipe" });
+      } catch (e) {
+        const { status, stdout } = e as { status: number; stdout: Buffer };
+        return { status, argv: JSON.parse(String(stdout)) as string[] };
+      }
+      return assert.fail("the exit code of the CLI is lost");
+    };
+    const found = [join(dir, "bin"), dirname(process.execPath), process.env.PATH].join(delimiter);
+    assert.deepEqual(run(found), { status: 3, argv: [join(dir, "dist/cli.js"), ...args] });
+    // Git Bash has cygpath; this one maps to another copy, so that the answer shows that it was asked.
+    cpSync(join(dir, "dist"), join(dir, "windows/dist"), { recursive: true });
+    writeFileSync(join(dir, "tools/cygpath"), `#!/bin/sh\n[ "$1" = -m ] && echo "$2/windows"\n`, { mode: 0o755 });
+    assert.deepEqual(run([join(dir, "tools"), found].join(delimiter)), { status: 3, argv: [join(dir, "windows/dist/cli.js"), ...args] });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("no PowerShell script uses typographic quotes, which PowerShell reads as string delimiters", () => {
