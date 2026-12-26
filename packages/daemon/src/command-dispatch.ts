@@ -1814,9 +1814,10 @@ async function dispatchUnchecked(
         // A real click would land on the overlay (a modal, a cookie banner, a
         // CAPTCHA). Clicking the element through it with JS would bypass what
         // the page put in the way, so refuse and let the caller deal with it.
+        const asked = request.ref ? `ref ${request.ref}` : `selector ${JSON.stringify(request.selector)}`;
         throw new HintedError(
           "target_covered",
-          `target_covered: ref ${request.ref} is covered by <${point.coveredBy}>; nothing was clicked`,
+          `target_covered: ${asked} is covered by <${point.coveredBy}>; nothing was clicked`,
           "目标被遮罩、弹窗或验证码挡住了，ma-browser 不会穿透点击。请先关掉遮挡物（或请用户处理验证码），然后重新 snapshot 再点击",
           `ma-browser snapshot -i --tab ${shortId}`,
         );
