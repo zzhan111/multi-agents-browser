@@ -61,6 +61,8 @@ ma-browser fill @3 "text"    # 填写输入框
 ma-browser close             # 完成后关闭 tab
 ```
 
+本文的示例都按 bash 写。在 Windows 的 PowerShell 或 cmd 里有几处写法不同，见 [Windows 终端里的写法](#windows-终端里的写法)。
+
 ## 在后台干活，不打扰用户
 
 用户可能正在用这个浏览器或这台机器。标签在后台就能完成所有操作，包括截图，**不用先切过去**。
@@ -75,8 +77,8 @@ ma-browser screenshot shot.png --tab <id>     # 后台标签直接截
 - **会抢前台的只有这几个**：`open --front`、`tab new --front`（切一次，之后的命令不再切）、`tab select`、`mode headed --focus`。只在用户要看的时候用，不要为了操作或截图去 `tab select`。
 - **标签组**：`open` 和 `tab new` 新开的标签都会进组。不写 `--group` 时，组名是当前目录所在 git 仓库的目录名，不在仓库里就是当前文件夹名（看的是运行 `ma-browser` 命令或 MCP server 的目录）。`open <url> --tab <id>` 不改已有标签的组，除非写了 `--group`。组里最后一个标签关掉，组就消失。
 - 标签组只在 ma 自己起的浏览器里有（橙档、WIN 托管浏览器、隔离浏览器），靠一个临时加载的小扩展实现，浏览器退出就没了。用 `cdp attach` 接入的用户浏览器不装扩展，也不分组；写了 `--group` 时返回里会有 `groupWarning`，页面照常打开。
-- **页面自己开新标签**（`target=_blank` 链接、`window.open` 按钮）：`click`、`press`、`download` 会把新标签改在后台打开；`click` 和 `press` 返回的 `openedTabs` 里有它的短 ID，直接用 `--tab` 操作。
-- **拦不住、仍会抢前台的情况**：`window.open` 带宽高的弹窗（多是第三方登录窗口）、`rel=opener` 链接、先开空白窗口再写内容、`blob:`/`data:` 地址、表单提交到新标签、跨站 iframe 里的链接。只是要看那个地址时，不要点，改用 `ma-browser open <链接地址>`（地址用 `get url @N` 读）。
+- **页面自己开新标签**（`target=_blank` 链接、`window.open` 按钮）：`click`、`press`、`download` 会把新标签改在后台打开；`click` 和 `press` 返回的 `openedTabs` 里有它的短 ID，直接用 `--tab` 操作。点击返回之后页面才去开的（比如 `setTimeout` 里的 `window.open`）也留在后台，但不在这次的 `openedTabs` 里，用 `tab list` 找。
+- **拦不住、仍会抢前台的情况**：`window.open` 带窗口特性（宽高或 `popup` 等）的弹窗（多是第三方登录窗口）、`rel=opener` 链接、先开空白窗口再写内容、`blob:`/`data:` 地址、表单提交到新标签、跨站 iframe 里的链接。只是要看那个地址时，不要点，改用 `ma-browser open <链接地址>`（地址用 `get url @N` 读）。
 - 有头浏览器第一次启动、`mode headed`、`isolated start --headed` 会新开一个窗口，要不要给它焦点由桌面决定。
 
 ## 手机视口：测试手机版布局
@@ -108,6 +110,7 @@ ma-browser viewport devices                                    # 列出全部预
 - 只影响这一个标签，而且只能改自己打开或认领的标签，否则报 `permission`。刷新、跳转、daemon 重启后设置还在；`viewport reset`、`tab release`、标签被别的会话认领或关闭时结束。
 - 页面没有 `<meta name=viewport>` 时，`--mobile` 下 `innerWidth` 会是 980，和真手机一样：这说明页面没做手机适配，不是设置失败。
 - 给已打开的页面套预设后，页面脚本马上读到新 UA；服务器按 UA 返回不同内容的，再 `refresh` 一次。
+- 开着触屏模拟加载的页面（`open --device`、`--touch`，或设好后刷新过），`viewport reset` 或释放之后 `'ontouchstart' in window` 仍然为真，`refresh` 之后才消失；靠它判断触屏的页面，重置后要刷新再看。
 - 这是桌面 Chromium 的模拟，不是真机：iPhone 预设也不是 Safari 内核。
 
 ## Site 系统 — 把任何网站变成命令行 API
@@ -374,6 +377,32 @@ MCP：启动参数加 `--remote win`（`ma-browser-mcp --remote win`），下载
 --tab <tabId>        # 指定操作的标签页 ID（几乎所有命令通用）
 --browser <id>       # 无 --tab 时把命令/新 tab 路由到该浏览器（cdp list 的 id）
 --mcp                # 启动 MCP server（用于 Claude Code / Cursor 等 AI 工具）
+```
+
+## Windows 终端里的写法
+
+在 Windows 的 Git Bash 里，示例基本可以原样用（它会把以 `/` 开头的参数改写成 Windows 路径）。PowerShell 和 cmd 里这几处要改：
+
+| bash 示例 | PowerShell | cmd |
+|---|---|---|
+| `命令1 && 命令2` | 5.1 不支持 `&&`，写 `命令1; if ($?) { 命令2 }`；7 起可以用 `&&` | 一样 |
+| `export BB_SESSION_ID=agent-a` | `$env:BB_SESSION_ID="agent-a"` | `set BB_SESSION_ID=agent-a`（单独一行，值不加引号） |
+| `--body '{"k":"v"}'` | 5.1 会吃掉里面的双引号，写 `--body '{\"k\":\"v\"}'`；7.3 起一样 | cmd 不剥单引号，写 `--body "{\"k\":\"v\"}"` |
+| `click @5` | `click '@5'`（不加引号时 `@5` 会被当成展开变量，参数就没了） | 一样 |
+| `命令 &` 加 `wait` | 一条一条运行 | 一条一条运行 |
+| 行尾的 `# 注释` | 一样 | 没有这种注释，只复制 `#` 前面的部分 |
+
+例如带 JSON 的 POST 请求：
+
+```powershell
+# Windows PowerShell 5.1
+$env:BB_SESSION_ID="agent-a"
+ma-browser fetch https://api.example.com/data --method POST --body '{\"k\":\"v\"}'
+```
+
+```bat
+set BB_SESSION_ID=agent-a
+ma-browser fetch https://api.example.com/data --method POST --body "{\"k\":\"v\"}"
 ```
 
 ## Ref 使用说明

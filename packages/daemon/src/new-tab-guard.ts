@@ -7,10 +7,10 @@
  * background tab.
  *
  * What cannot be opened that way still goes to the browser as usual (and takes
- * the foreground): pop-up windows (`window.open` with a size, mostly login
- * dialogs that talk to their opener), `rel=opener` links, blank windows the
- * page writes into, blob: and data: addresses, form posts, and frames of
- * another site.
+ * the foreground): pop-up windows (`window.open` with a size, `popup` or any
+ * other window feature, mostly login dialogs that talk to their opener),
+ * `rel=opener` links, blank windows the page writes into, blob: and data:
+ * addresses, form posts, and frames of another site.
  */
 
 import type { BrowserPool } from "./browser-pool.js";

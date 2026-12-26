@@ -539,7 +539,7 @@ Key capabilities:
 - browser_network: Capture network requests/responses (API reverse engineering). Supports incremental queries with since: "last_action"
 - browser_console: Read console messages. Supports since/filter/limit
 - browser_errors: Read JavaScript errors. Supports since/limit
-- browser_screenshot: Visual page capture; works on a background tab as it is
+- browser_screenshot: Visual page capture; works on a background tab as it is. With the screen locked or off it may fail with screenshot_timeout after about 8 seconds: selecting the tab does not help, use browser_snapshot instead
 - browser_viewport: Phone layouts — give one tab a phone size or a device preset (which also switches the user agent), read it back, or reset it. browser_open takes viewport/device too, so the page's first load is already phone-sized
 - browser_tab_list/tab_new: Multi-tab support — use tab parameter (short ID like "c416") for concurrent operations
 - browser_close_all: Close tabs opened by ma-browser during the current MCP session
@@ -550,7 +550,8 @@ Tab management:
 - Omit tab to target your current tab: the last one you opened or selected
 - Everything works on a background tab, screenshots included, and nothing interrupts the user. Only browser_open with front: true (once, to show the user where you work) and browser_tab_select take the foreground: never select a tab just to use or capture it
 - New tabs go into a tab group named after the project this server runs in; pass group for another name
-- A page that opens a tab by itself on click (target=_blank, window.open) gets it in the background, listed as openedTabs. Pop-up windows of a given size (mostly sign-in dialogs) still come to the front; when only the address matters, browser_open it
+- A tab the page opens by itself on browser_click or browser_press (target=_blank, window.open) opens in the background, listed as openedTabs; one opened after the call has returned (from a timer) is in the background too, but only browser_tab_list shows it
+- Still coming to the front, because they cannot be held back: pop-up windows (window.open with a size, "popup" or any other window feature; mostly sign-in dialogs), rel=opener links, a blank window the page fills in afterwards, blob: and data: addresses, forms submitted to a new tab, links inside a cross-site iframe. When only the address matters, browser_open it
 
 Multiple browsers:
 - browser_cdp_list: find browsers started with --remote-debugging-port (user Chrome, sandboxes) and see which are attached

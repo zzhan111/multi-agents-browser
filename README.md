@@ -66,6 +66,8 @@ ma-browser site recommend     # see which adapters match your browsing habits
 ma-browser site zhihu/hot     # go
 ```
 
+The examples are written for bash. For what differs in PowerShell and cmd (`&&`, `export`, JSON arguments, `@5`), see the table "Windows 终端里的写法" in [SKILL.md](skills/ma-browser/SKILL.md#windows-终端里的写法).
+
 ### Windows headless tray
 
 After building from source, run this from the repository directory:
@@ -180,9 +182,9 @@ ma-browser viewport 390x844 --dpr 3 --mobile --touch   # phone layout; or --devi
 
 `upload` uses CDP `DOM.setFileInputFiles` and fires input/change; target the file input's ref, its label/wrapper, or a selector such as `"input[type=file]"` for hidden inputs. Paths may be relative or absolute (including Windows `C:\...`); multiple files need a `multiple` input, and an `accept` mismatch is rejected unless `--force`. Custom upload widgets often read the file on change and clear the input, so `uploadedFiles` can be empty while the page UI shows the file — check with `snapshot`.
 
-**In the background.** `open` makes a background tab, and every command, screenshots included, works there without taking the foreground; `open --front` shows the tab once. New tabs go into a tab group named with `--group <name>`, by default after the git repository (or folder) you run the command in; that needs ma-browser's own browser, the extension behind it is never loaded into one you attached. A tab a page opens by itself (`target=_blank`, `window.open`) opens in the background too, except pop-up windows of a given size, which are mostly sign-in dialogs.
+**In the background.** `open` makes a background tab, and every command, screenshots included, works there without taking the foreground; `open --front` shows the tab once. New tabs go into a tab group named with `--group <name>`, by default after the git repository (or folder) you run the command in; that needs ma-browser's own browser, the extension behind it is never loaded into one you attached. A tab a page opens by itself (`target=_blank`, `window.open`) opens in the background too and is listed as `openedTabs`; one it opens only after the click has returned is in the background but not listed, so look in `tab list`. Pop-up windows (`window.open` with a size, `popup` or another window feature, mostly sign-in dialogs) and a few rarer cases still come to the front; [SKILL.md](skills/ma-browser/SKILL.md) lists them.
 
-**Phone layouts.** `viewport <width>x<height>` or `viewport --device <name>` (`viewport devices` lists them; presets switch the user agent as well) changes one tab only and survives reloads, navigation and daemon restarts until `viewport reset`. `open <url> --viewport 390x844 --mobile` applies it before the first load. Screenshots are in physical pixels.
+**Phone layouts.** `viewport <width>x<height>` or `viewport --device <name>` (`viewport devices` lists them; presets switch the user agent as well) changes one tab only and survives reloads, navigation and daemon restarts until `viewport reset`. `open <url> --viewport 390x844 --mobile` applies it before the first load. Screenshots are in physical pixels. A page loaded with touch emulation keeps `'ontouchstart' in window` after a reset until it is reloaded.
 
 All commands support `--json` output, `--jq <expr>` for inline filtering, and `--tab <id>` for concurrent multi-tab operations.
 

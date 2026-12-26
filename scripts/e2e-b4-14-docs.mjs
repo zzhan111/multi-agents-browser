@@ -28,7 +28,7 @@ const SELECT_FIRST = /先(用|执行)?\s*`?(ma-browser )?tab select|截图前.{0
 await runBatch4(async (h) => {
   const run = (args) => new Promise((resolve) => {
     execFile(process.execPath, [join(h.dist, "cli.js"), ...args], {
-      env: { ...h.baseEnv, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}`, BB_SESSION_ID: "docs" }, cwd: h.home, timeout: 60_000,
+      env: { ...h.baseEnv, ...h.clientEnv(), BB_SESSION_ID: "docs" }, cwd: h.home, timeout: 60_000,
     }, (error, stdout, stderr) => resolve({ ok: !error, out: stdout, err: stderr }));
   });
   const mcp = await h.surface("MCP", "docs-mcp");
@@ -59,6 +59,26 @@ await runBatch4(async (h) => {
     }
     described("browser_viewport", ["size", "device", "dpr", "mobile", "touch", "command"]);
     assert.match(tool("browser_screenshot").description, /background/i);
+    const instructions = mcp.client.getInstructions();
+    // No frame while the screen is locked or off: all three say what happens and what to do instead.
+    for (const [name, text] of Object.entries({ "SKILL.md": section("### 截图"), instructions, browser_screenshot: tool("browser_screenshot").description })) {
+      assert.match(text, /screenshot_timeout/, name);
+      assert.match(text, /8 (秒|seconds)/, name);
+      assert.match(text, /切标签没有用|[Ss]electing the tab does not help/, name);
+      assert.match(text, /snapshot/, name);
+    }
+    // Which new tabs still come to the front: the same cases everywhere.
+    const background = section("## 在后台干活，不打扰用户");
+    for (const [name, text] of Object.entries({ "SKILL.md": background, instructions, browser_click: tool("browser_click").description })) {
+      for (const word of [/window\.open/, /`?"?popup"?`?/, /rel=opener/, /空白窗口|blank window/, /blob:/, /data:/, /表单|forms/, /跨站 iframe|cross-site iframe/, /openedTabs/, /tab list|tab_list/]) {
+        assert.match(text, word, `${name} on tabs that open by themselves`);
+      }
+      assert.doesNotMatch(text, /given size|带宽高的弹窗/, name);
+    }
+    assert.match(tool("browser_press").description, /Enter or Space.*background.*openedTabs/);
+    assert.match(section("## 手机视口：测试手机版布局"), /ontouchstart/);
+    const windows = section("## Windows 终端里的写法");
+    for (const text of ["&&", "$env:", "set BB_SESSION_ID=", "'@5'", String.raw`'{\"k\":\"v\"}'`, String.raw`"{\"k\":\"v\"}"`]) assert.ok(windows.includes(text), `the Windows section has ${text}`);
     // What SKILL.md says about the MCP names them too.
     const line = skill.split("\n").find((l) => l.startsWith("MCP 里对应的参数"));
     for (const [, name] of line.matchAll(/`(browser_\w+)`/g)) tool(name);
@@ -90,6 +110,8 @@ await runBatch4(async (h) => {
           // Later lines work on this tab.
           tab = args.includes("--json") ? JSON.parse(out).data.tab : /Tab ID: (\w+)/.exec(out)?.[1];
           assert.ok(tab, `the tab is named in: ${out}`);
+          // The same short ID with and without --json, as `tab list` shows it.
+          assert.ok((await h.status()).tabs.some((t) => t.shortId === tab), `${tab} is a short ID`);
         }
         const view = args[0] === "tab" ? null : await h.spy.view(await h.targetOf(tab));
         if (line.includes("--viewport 390x844")) assert.equal(view.innerWidth, 390, line);
@@ -103,6 +125,15 @@ await runBatch4(async (h) => {
     }
     assert.equal(ran.length, 17, "every example, no more");
     console.log(`  ${ran.length} examples ran:\n    ${ran.join("\n    ")}`);
+
+    // Other output that names a tab uses the short ID as well.
+    const idLine = (out) => /^Tab ID: (\w+)$/m.exec(out)?.[1];
+    const created = idLine(await cli(["tab", "new", `${h.origin}/next`]));
+    assert.ok((await h.status()).tabs.some((t) => t.shortId === created), `tab new says ${created}`);
+    assert.equal(await h.spy.evalIn(await h.targetOf(created), "location.pathname"), "/next");
+    assert.equal(idLine(await cli(["trace", "start", "--tab", created])), created);
+    assert.ok((await cli(["trace", "status", "--tab", created])).includes(`标签页 ${created}`));
+    await cli(["trace", "stop", "--tab", created]);
 
     // "地址用 get url @N 读": the address of a link, without clicking it.
     await cli(["open", `${h.origin}/links`]);

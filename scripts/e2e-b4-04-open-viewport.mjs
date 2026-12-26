@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Batch 4 item 4: `open <url> --viewport 390x844 --mobile` is in effect before
 // the page's first script runs; --device also sends the phone's user agent with
-// the very first request; a wrong size opens no tab. CLI and MCP.
+// the very first request; a wrong size opens no tab. A page loaded with touch on
+// keeps `ontouchstart` after a reset until it is reloaded. CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-04-open-viewport.mjs [dist]
 import { assert, runBatch4 } from "./lib/e2e-batch4.mjs";
 
@@ -23,6 +24,14 @@ await runBatch4(async (h) => {
       const alone = await s.try("open", { url: `${h.origin}/page`, mobile: true });
       assert.deepEqual([alone.success, alone.code], [false, "bad_request"], JSON.stringify(alone));
       assert.equal((await h.spy.pages()).length, count, "nothing was opened");
+      const touch = () => h.spy.evalIn(b.tabId, "[navigator.maxTouchPoints, 'ontouchstart' in window]");
+      const states = [await touch()];
+      await s.call("viewport", { tab: b.tab, command: "reset" });
+      states.push(await touch());
+      await s.call("refresh", { tab: b.tab });
+      states.push(await touch());
+      assert.deepEqual(states, [[5, true], [0, true], [0, false]], "documented: only a reload takes ontouchstart away");
+      console.log(`  ${s.name}: [maxTouchPoints, 'ontouchstart' in window] with pixel-8, after reset, after refresh: ${JSON.stringify(states)}`);
       for (const { tab } of [a, b]) await s.call("close", { tab });
     });
   }

@@ -108,7 +108,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "screenshot",
     action: "screenshot",
-    description: "Take a screenshot of the visible part of the page. Works on a background tab as it is: never select the tab first. The image is in physical pixels (viewport size times device pixel ratio).",
+    description: "Take a screenshot of the visible part of the page. Works on a background tab as it is: never select the tab first. The image is in physical pixels (viewport size times device pixel ratio). While the screen is locked or off the browser may draw nothing: the screenshot then fails with screenshot_timeout after about 8 seconds. Selecting the tab does not help; read the page with snapshot instead.",
     category: "observe",
     args: z.object({
       tab: z.string().optional().describe("Tab short ID"),
@@ -117,7 +117,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "viewport",
     action: "viewport",
-    description: "Test phone layouts: give one tab a phone viewport (size, or a device preset that also switches the user agent), read it back, or reset it. Only that tab changes, and only a tab this session opened or claimed. The setting survives reloads, navigation and daemon restarts, and ends with reset, tab release or closing the tab.",
+    description: "Test phone layouts: give one tab a phone viewport (size, or a device preset that also switches the user agent), read it back, or reset it. Only that tab changes, and only a tab this session opened or claimed. The setting survives reloads, navigation and daemon restarts, and ends with reset, tab release or closing the tab. A page loaded with touch on keeps 'ontouchstart' in window until it is reloaded, even after a reset.",
     category: "observe",
     args: z.object({
       size: z.string().optional().describe("WIDTHxHEIGHT in CSS pixels, e.g. \"390x844\""),
@@ -147,7 +147,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "click",
     action: "click",
-    description: "Click an element by ref from snapshot, or by CSS selector (first match). A tab the page opens because of it (target=_blank, window.open) opens in the background and is listed as openedTabs; only a pop-up window of a given size, mostly a sign-in dialog, still comes to the front.",
+    description: "Click an element by ref from snapshot, or by CSS selector (first match). A tab the page opens because of it (target=_blank, window.open) opens in the background and is listed as openedTabs. One the page opens only after the click has returned (from a timer, say) stays in the background too but is not listed: find it with tab_list. These cannot be held back and still come to the front: pop-up windows (window.open with a size, \"popup\" or any other window feature; mostly sign-in dialogs), rel=opener links, a blank window the page fills in afterwards, blob: and data: addresses, forms submitted to a new tab, and links inside a cross-site iframe. When only the address matters, open it instead of clicking.",
     category: "interact",
     args: z.object({
       ref: z.string().optional().describe("Element ref from snapshot (give ref or selector)"),
@@ -251,7 +251,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "press",
     action: "press",
-    description: "Press a key or key combination like a real keyboard, in the focused element: Backspace and Delete delete a character (or the selection), Enter submits a native form, activates a button or link and adds a newline in a textarea, Escape closes a modal dialog, arrow keys, Home and End move the caret or change a select, Tab and Shift+Tab move focus, Control+a selects all text. The page gets keydown events with the real key, code, keyCode and modifier state. Use fill or type for whole strings",
+    description: "Press a key or key combination like a real keyboard, in the focused element: Backspace and Delete delete a character (or the selection), Enter submits a native form, activates a button or link and adds a newline in a textarea, Escape closes a modal dialog, arrow keys, Home and End move the caret or change a select, Tab and Shift+Tab move focus, Control+a selects all text. The page gets keydown events with the real key, code, keyCode and modifier state. A tab the page opens because of it (Enter on a link, Enter or Space on a button) opens in the background and is listed as openedTabs, as with click. Use fill or type for whole strings",
     category: "interact",
     args: z.object({
       key: z.string().describe("Case-sensitive key name such as Enter, Tab, Backspace, Delete, Escape, ArrowDown, Home, End, Space, F5 or a single character; join modifiers (Control, Alt, Shift, Meta) with +, e.g. Shift+Tab or Control+a. A wrong name is rejected with the correct spelling"),

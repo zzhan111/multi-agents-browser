@@ -44,9 +44,12 @@ await runBatch4(async (h) => {
         await s.call("close", { tab: r.openedTabs[0].tab });
       }
       // Opened after the click has returned.
-      await s.call("click", { tab, selector: "#late", name: "Late button" });
+      const late = await s.call("click", { tab, selector: "#late", name: "Late button" });
       for (let i = 0; i < 50 && !(await opened("late")).length; i++) await sleep(100);
       assert.equal((await opened("late")).length, 1, "a tab opened 600 ms later is caught as well");
+      assert.equal(late.openedTabs, undefined, "the click had returned by then, so it cannot name the tab");
+      const listed = await s.call("tab_list");
+      assert.ok((listed.tabs ?? listed.result).some((t) => t.url.endsWith("/opened?by=late")), "tab list does");
       assert.equal(await h.spy.active(), front);
       // A download in a new tab: the file arrives, and the tab that would stay blank is gone again.
       const pagesBefore = (await h.spy.pages()).length;
@@ -74,28 +77,34 @@ await runBatch4(async (h) => {
       await h.spy.evalIn(tabId, "document.querySelector('#blank').focus()");
       const pressed = await s.call("press", { tab, key: "Enter" });
       assert.equal(pressed.openedTabs?.length, 1, JSON.stringify(pressed));
+      // And so is Space on a button.
+      await h.spy.evalIn(tabId, "document.querySelector('#open').focus()");
+      const spaced = await s.call("press", { tab, key: "Space" });
+      assert.equal(spaced.openedTabs?.length, 1, JSON.stringify(spaced));
       assert.equal(await h.spy.active(), front);
       const same = await s.call("click", { tab, selector: "#same", name: "Same tab link" });
       assert.equal(same.openedTabs, undefined);
       for (let i = 0; i < 50 && !(await h.spy.evalIn(tabId, "location.pathname").catch(() => "")).endsWith("/next"); i++) await sleep(100);
       assert.equal(await h.spy.evalIn(tabId, "location.pathname"), "/next", "an ordinary link still navigates");
-      console.log(`  ${s.name}: _blank link, window.open button, stopPropagation link, window.open after 600 ms, Enter on a link: each one background tab, active tab stayed ${front}`);
+      console.log(`  ${s.name}: _blank link, window.open button, stopPropagation link, window.open after 600 ms, Enter on a link, Space on a button: each one background tab, active tab stayed ${front}`);
       for (const t of await h.spy.pages()) if (t.url.includes("/opened?")) await h.spy.send("Target.closeTarget", { targetId: t.targetId });
       await s.call("close", { tab });
     });
   }
 
-  await h.check("item 10 (documented limit): a pop-up window with a size is still the browser's own, and comes to the front", async () => {
+  await h.check("item 10 (documented limit): a pop-up window, by its size or by the popup feature alone, is still the browser's own, and comes to the front", async () => {
     const [s] = surfaces;
     const { tab } = await s.call("open", { url: `${h.origin}/links` });
-    const r = await s.call("click", { tab, selector: "#popup", name: "Popup button" });
-    let pop;
-    for (let i = 0; i < 50 && !(pop = (await h.spy.pages()).find((t) => t.url.endsWith("by=popup") && t.title === "opened")); i++) await sleep(100);
-    assert.ok(pop, "the pop-up opened");
-    assert.equal(r.openedTabs, undefined);
-    assert.equal(await h.spy.evalIn(pop.targetId, "!!window.opener"), true, "with its opener, which sign-in dialogs need");
-    console.log(`  window.open(url, name, "width=400,height=300"): a real pop-up window with window.opener; active tabs now ${await h.spy.active()}`);
-    await h.spy.send("Target.closeTarget", { targetId: pop.targetId });
+    for (const [id, name, features] of [["popup", "Popup button", "width=400,height=300"], ["feature", "Feature button", "popup"]]) {
+      const r = await s.call("click", { tab, selector: `#${id}`, name });
+      let pop;
+      for (let i = 0; i < 50 && !(pop = (await h.spy.pages()).find((t) => t.url.endsWith(`by=${id}`) && t.title === "opened")); i++) await sleep(100);
+      assert.ok(pop, "the pop-up opened");
+      assert.equal(r.openedTabs, undefined);
+      assert.equal(await h.spy.evalIn(pop.targetId, "!!window.opener"), true, "with its opener, which sign-in dialogs need");
+      console.log(`  window.open(url, name, "${features}"): a real pop-up window with window.opener; active tabs now ${await h.spy.active()}`);
+      await h.spy.send("Target.closeTarget", { targetId: pop.targetId });
+    }
     await s.call("close", { tab });
   });
 });
