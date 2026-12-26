@@ -17,7 +17,7 @@ const all = [
   "driveby-check.mjs",
 ];
 // Item 17 is about starting without a display, so it brings its own environment.
-const suites = process.env.E2E_HEADED === "1" ? all.filter((f) => /^e2e-(23|b4-(?!17))/.test(f)) : all;
+const suites = process.env.E2E_HEADED === "1" ? all.filter((f) => /^e2e-(23|b3-15|b4-(?!17))/.test(f)) : all;
 const failed = [];
 for (const suite of suites) {
   console.log(`\n=== ${suite}`);

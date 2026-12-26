@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Batch 3, browser tiers (items 11 and 12). Everything here is headless; windows
-// (item 15, the orange window's class) are checked by e2e-b4-08 and e2e-b4-11 on
-// a private X server, never on a desktop somebody uses.
+// Batch 3, browser tiers (items 11 and 12). Everything here is headless. Windows
+// are checked on a private X server, never on a desktop somebody uses: the gray
+// one (item 15) by e2e-b3-15, the class of the orange one by e2e-b4-08.
 //   gray:   `isolated start` gives a disposable browser (temp profile, no cookies,
 //           random loopback port, headless by default); two run side by side;
 //           `isolated stop` leaves no directory, process or port behind, and the

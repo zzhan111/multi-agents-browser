@@ -25,6 +25,13 @@ await runBatch4(async (h) => {
   const plain = h.dir("plain-folder");
   const names = async () => Object.fromEntries((await h.spy.groups()).map((g) => [g.title, g.tabs.length]));
 
+  if (HEADED) {
+    await h.check("batch 3 item 12: the window of ma's own browser has the class ma-browser-orange", async () => {
+      const win = xdo("search", "--onlyvisible", "--class", h.windowClass).split("\n")[0];
+      assert.equal(xdo("getwindowclassname", win), "ma-browser-orange");
+    });
+  }
+
   for (const kind of ["CLI", "MCP"]) {
     await h.check(`item 8 (${kind}): groups by name, by repository, by folder, and gone with the last tab`, async () => {
       const s = await h.surface(kind, `grp-${kind}`, inside);

@@ -33,8 +33,9 @@ const baseEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k])
 /**
  * `ownBrowser`: the daemon starts its managed browser itself (the orange tier, on
  * a port Chromium picks) instead of being pinned to one the harness started.
+ * `noBrowser`: the same daemon without any default browser.
  */
-export async function startHarness({ daemonEnv = {}, headed = false, browserArgs = [], ownBrowser = false } = {}) {
+export async function startHarness({ daemonEnv = {}, headed = false, browserArgs = [], noBrowser = false, ownBrowser = noBrowser } = {}) {
   if (headed && !PRIVATE_DISPLAY) throw new Error("a browser with a window needs a private X server on display :100 to :999: run `pnpm test:e2e:headed`");
   const dist = resolve(process.argv[2] ?? "dist");
   const home = mkdtempSync(join(tmpdir(), "ma-e2e-s-"));
@@ -86,13 +87,15 @@ export async function startHarness({ daemonEnv = {}, headed = false, browserArgs
   async function startDaemon(env = daemonEnv) {
     rmSync(join(home, "daemon.json"), { force: true });
     const [args, own] = ownBrowser
-      ? [[], { MA_BROWSER_EXECUTABLE: browserFile("chromium"), MA_BROWSER_HEADLESS: headed ? "0" : "1" }]
+      ? [[], { MA_BROWSER_EXECUTABLE: browserFile("chromium"), MA_BROWSER_HEADLESS: headed ? "0" : "1", ...(noBrowser ? { MA_BROWSER_NO_LAUNCH: "1" } : {}) }]
       : [["--cdp-port", String(cdpPort), "--strict-cdp"], {}];
     daemon = spawn(process.execPath, [join(dist, "daemon.js"), "--port", String(httpPort), ...args], { env: { ...baseEnv, BB_BROWSER_HOME: home, ...own, ...env }, stdio: "ignore" });
     children.add(daemon);
     for (let i = 0; i < 100; i++) {
       try {
-        if ((await status()).cdpConnected) {
+        const { cdpConnected } = await status();
+        if (noBrowser) return;
+        if (cdpConnected) {
           if (ownBrowser) cdpPort = Number(readFileSync(browserFile("cdp-port"), "utf8"));
           return;
         }
