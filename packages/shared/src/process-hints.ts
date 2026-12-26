@@ -52,15 +52,19 @@ export function defaultUserDataDirs(): string[] {
 }
 
 function normalizeUserDataDir(dir: string): string {
-  const resolved = path.resolve(dir).replace(/(?:\|\/)+$/, "");
+  const resolved = path.resolve(dir).replace(/(?:\\|\/)+$/, "");
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+/** Whether two spellings name the same profile directory. */
+export function sameUserDataDir(a: string, b: string): boolean {
+  return normalizeUserDataDir(a) === normalizeUserDataDir(b);
 }
 
 /** True when `userDataDir` points to a standard browser profile shared with daily windows. */
 export function isDefaultUserDataDir(userDataDir?: string): boolean {
   if (!userDataDir || !userDataDir.trim()) return true;
-  const target = normalizeUserDataDir(userDataDir);
-  return defaultUserDataDirs().some((d) => normalizeUserDataDir(d) === target);
+  return defaultUserDataDirs().some((d) => sameUserDataDir(d, userDataDir));
 }
 
 /** True only when a process explicitly runs under its own non-default `--user-data-dir`. */

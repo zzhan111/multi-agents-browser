@@ -140,6 +140,7 @@ export {
   inspectCdp,
   isDefaultUserDataDir,
   isIsolatedUserDataDir,
+  sameUserDataDir,
   isLoopbackHost,
   parseCdpAddress,
   processHints,

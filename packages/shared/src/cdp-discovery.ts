@@ -25,10 +25,11 @@ import {
   hintFromArgs,
   isDefaultUserDataDir,
   isIsolatedUserDataDir,
+  sameUserDataDir,
   readDevToolsActivePort,
   splitCommandLine,
 } from "./process-hints.js";
-export { splitCommandLine, isDefaultUserDataDir, isIsolatedUserDataDir };
+export { splitCommandLine, isDefaultUserDataDir, isIsolatedUserDataDir, sameUserDataDir };
 import {
   DEFAULT_CDP_PORT,
   readManagedPort,
