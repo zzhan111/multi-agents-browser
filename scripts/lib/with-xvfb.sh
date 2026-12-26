@@ -9,7 +9,29 @@ for tool in Xvfb openbox xdotool xterm; do
   command -v "$tool" >/dev/null || { echo "with-xvfb: $tool is not installed" >&2; exit 1; }
 done
 pids=()
-cleanup() { for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done; }
+xvfb=""
+# End these processes of ours and wait until they are gone.
+stop() {
+  for pid in "$@"; do kill "$pid" 2>/dev/null || true; done
+  for pid in "$@"; do
+    for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    kill -9 "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+}
+# End the X server of display $1, process $2, and see that its lock and socket are
+# gone. It removes them itself unless it was killed too early. A lock with another
+# process in it means that the number is somebody else's: leave both alone.
+stop_server() {
+  stop "$2"
+  local lock="/tmp/.X$1-lock" owner=""
+  if [ -e "$lock" ]; then owner=$(tr -d ' \n' <"$lock" 2>/dev/null) || owner=unknown; fi
+  if [ -z "$owner" ] || [ "$owner" = "$2" ]; then rm -f "$lock" "/tmp/.X11-unix/X$1"; fi
+}
+cleanup() {
+  stop "${pids[@]}"
+  if [ -n "$xvfb" ]; then stop_server "$n" "$xvfb"; fi
+}
 trap cleanup EXIT
 
 # A display number of our own, well away from a desktop's. Never let Xvfb pick one
@@ -28,8 +50,9 @@ for _ in $(seq 20); do
     kill -0 "$xvfb" 2>/dev/null || break
     sleep 0.1
   done
-  if [ -n "$display" ]; then pids+=("$xvfb"); break; fi
-  kill "$xvfb" 2>/dev/null || true
+  if [ -n "$display" ]; then break; fi
+  stop_server "$n" "$xvfb"
+  xvfb=""
 done
 [ -n "$display" ] || { echo "with-xvfb: Xvfb did not start" >&2; exit 1; }
 export DISPLAY=":$display"
