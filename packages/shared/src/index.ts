@@ -65,6 +65,7 @@ export {
   COMMANDS,
   findCommand,
   getCommandsByCategory,
+  ACTIVE_TAB_CLICK_NOTE,
 } from "./commands.js";
 
 export {

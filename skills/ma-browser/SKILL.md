@@ -74,7 +74,8 @@ ma-browser open <url> --group my-app          # 放进名为 my-app 的标签组
 ma-browser screenshot shot.png --tab <id>     # 后台标签直接截
 ```
 
-- **会抢前台的只有这几个**：`open --front`、`tab new --front`（切一次，之后的命令不再切）、`tab select`、`mode headed --focus`。只在用户要看的时候用，不要为了操作或截图去 `tab select`。
+- **会抢前台的只有这几个**，外加下一条的 Linux 例外：`open --front`、`tab new --front`（只在打开时切一次）、`tab select`、`mode headed --focus`。MCP 里对应的是 `browser_open` 和 `browser_tab_new` 的 `front: true`、`browser_tab_select`、`browser_mode` 的 `focus: true`。只在用户要看的时候用，不要为了操作或截图去 `tab select`。
+- **Linux 上的例外**：在 Linux（X11 和 Wayland）上，标签如果仍是浏览器的活动标签，`click`、`download` 这类真实的鼠标点击或触摸会让 Chromium 把窗口拉到前台。要避开，就在离开前把浏览器切到别的标签，或者只在后台标签上操作。Windows 不受影响。这是 Chromium 150 起 Linux 版的行为，没有开关。
 - **标签组**：`open` 和 `tab new` 新开的标签都会进组。不写 `--group` 时，组名是当前目录所在 git 仓库的目录名，不在仓库里就是当前文件夹名（看的是运行 `ma-browser` 命令或 MCP server 的目录）。`open <url> --tab <id>` 不改已有标签的组，除非写了 `--group`。组里最后一个标签关掉，组就消失。
 - 标签组只在 ma 自己起的浏览器里有（橙档、WIN 托管浏览器、隔离浏览器），靠一个临时加载的小扩展实现，浏览器退出就没了。用 `cdp attach` 接入的用户浏览器不装扩展，也不分组；写了 `--group` 时返回里会有 `groupWarning`，页面照常打开。
 - **页面自己开新标签**（`target=_blank` 链接、`window.open` 按钮）：`click`、`press`、`download` 会把新标签改在后台打开；`click` 和 `press` 返回的 `openedTabs` 里有它的短 ID，直接用 `--tab` 操作。点击返回之后页面才去开的（比如 `setTimeout` 里的 `window.open`）也留在后台，但不在这次的 `openedTabs` 里，用 `tab list` 找。

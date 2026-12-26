@@ -27,6 +27,7 @@ import {
   selectedRemoteName,
   validRemoteName,
   quoteValue,
+  ACTIVE_TAB_CLICK_NOTE,
 } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, CommandDef, Request, Response, DaemonInfo } from "@ma-browser/shared";
 import { execFile, spawn } from "node:child_process";
@@ -548,7 +549,8 @@ Tab management:
 - Tab IDs are short hex strings (e.g. "c416") returned by tab_list or open commands
 - Pass tab short ID to any tool to target a specific tab
 - Omit tab to target your current tab: the last one you opened or selected
-- Everything works on a background tab, screenshots included, and nothing interrupts the user. Only browser_open with front: true (once, to show the user where you work) and browser_tab_select take the foreground: never select a tab just to use or capture it
+- Everything works on a background tab, screenshots included, and nothing interrupts the user. Only these take the foreground: browser_open and browser_tab_new with front: true (once, to show the user where you work), browser_tab_select, browser_mode with mode headed and focus: true, and the Linux case below. Never select a tab just to use or capture it
+- ${ACTIVE_TAB_CLICK_NOTE}
 - New tabs go into a tab group named after the project this server runs in; pass group for another name
 - A tab the page opens by itself on browser_click or browser_press (target=_blank, window.open) opens in the background, listed as openedTabs; one opened after the call has returned (from a timer) is in the background too, but only browser_tab_list shows it
 - Still coming to the front, because they cannot be held back: pop-up windows (window.open with a size, "popup" or any other window feature; mostly sign-in dialogs), rel=opener links, a blank window the page fills in afterwards, blob: and data: addresses, forms submitted to a new tab, links inside a cross-site iframe. When only the address matters, browser_open it

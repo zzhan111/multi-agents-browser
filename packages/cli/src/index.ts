@@ -89,6 +89,11 @@ ma-browser - AI Agent 浏览器自动化工具
   press <key>                  像真键盘一样按键：Enter、Backspace、Escape、Shift+Tab、Control+a 等
   scroll <dir> [px]            滚动页面
 
+  在 Linux（X11 和 Wayland）上，标签如果仍是浏览器的活动标签，click、download 这类
+  真实的鼠标点击或触摸会让 Chromium 把窗口拉到前台。要避开，就在离开前把浏览器切到
+  别的标签，或者只在后台标签上操作。Windows 不受影响。这是 Chromium 150 起 Linux 版的
+  行为，没有开关。
+
 页面信息：
   get text|url|title <ref>     获取页面内容
   screenshot [path]            截图（后台标签直接截，不用切到前台；按物理像素）

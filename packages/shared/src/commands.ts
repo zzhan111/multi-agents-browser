@@ -24,6 +24,9 @@ export interface CommandDef {
   args: z.ZodObject<any>;
 }
 
+/** Where a click takes the foreground after all; e2e-b4-14 keeps the README and SKILL.md in step. */
+export const ACTIVE_TAB_CLICK_NOTE = "On Linux (X11 and Wayland), a real mouse click or touch, as click and download make, has Chromium bring its window to the front if the tab is still the browser's active tab. To avoid that, switch the browser to another tab before leaving it, or work only on background tabs. Windows is not affected. Chromium on Linux does this since version 150 and has no switch for it.";
+
 // ---------------------------------------------------------------------------
 // Command definitions
 // ---------------------------------------------------------------------------
@@ -147,7 +150,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "click",
     action: "click",
-    description: "Click an element by ref from snapshot, or by CSS selector (first match). A tab the page opens because of it (target=_blank, window.open) opens in the background and is listed as openedTabs. One the page opens only after the click has returned (from a timer, say) stays in the background too but is not listed: find it with tab_list. These cannot be held back and still come to the front: pop-up windows (window.open with a size, \"popup\" or any other window feature; mostly sign-in dialogs), rel=opener links, a blank window the page fills in afterwards, blob: and data: addresses, forms submitted to a new tab, and links inside a cross-site iframe. When only the address matters, open it instead of clicking.",
+    description: "Click an element by ref from snapshot, or by CSS selector (first match). A tab the page opens because of it (target=_blank, window.open) opens in the background and is listed as openedTabs. One the page opens only after the click has returned (from a timer, say) stays in the background too but is not listed: find it with tab_list. These cannot be held back and still come to the front: pop-up windows (window.open with a size, \"popup\" or any other window feature; mostly sign-in dialogs), rel=opener links, a blank window the page fills in afterwards, blob: and data: addresses, forms submitted to a new tab, and links inside a cross-site iframe. When only the address matters, open it instead of clicking. " + ACTIVE_TAB_CLICK_NOTE,
     category: "interact",
     args: z.object({
       ref: z.string().optional().describe("Element ref from snapshot (give ref or selector)"),
@@ -239,7 +242,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "download",
     action: "download",
-    description: "Click a link or button that starts a file download, wait for the browser to finish it, and save the file on this machine (also across --remote). Returns the saved path, size and sha256.",
+    description: "Click a link or button that starts a file download, wait for the browser to finish it, and save the file on this machine (also across --remote). Returns the saved path, size and sha256. " + ACTIVE_TAB_CLICK_NOTE,
     category: "interact",
     args: z.object({
       ref: z.string().optional().describe("Element ref from snapshot that starts the download"),

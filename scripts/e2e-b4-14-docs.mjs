@@ -7,6 +7,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ACTIVE_TAB_CLICK_NOTE } from "../packages/shared/dist/index.js";
 import { assert, readPng, runBatch4 } from "./lib/e2e-batch4.mjs";
 
 const skill = readFileSync(new URL("../skills/ma-browser/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -67,6 +68,17 @@ await runBatch4(async (h) => {
       assert.match(text, /切标签没有用|[Ss]electing the tab does not help/, name);
       assert.match(text, /snapshot/, name);
     }
+    // What takes the foreground, and the one case on Linux where a click does: the same words everywhere.
+    for (const word of ["browser_open and browser_tab_new with front: true", "browser_tab_select", "browser_mode with mode headed and focus: true"]) assert.ok(instructions.includes(word), `the MCP instructions name ${word}`);
+    for (const word of ["`open --front`", "`tab new --front`", "`tab select`", "`mode headed --focus`", "`browser_open` 和 `browser_tab_new` 的 `front: true`", "`browser_tab_select`", "`browser_mode` 的 `focus: true`"]) assert.ok(section("## 在后台干活，不打扰用户").includes(word), `SKILL.md names ${word}`);
+    const readme = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
+    for (const [name, text] of Object.entries({ instructions, browser_click: tool("browser_click").description, browser_download: tool("browser_download").description, "README.md": readme("README.md") })) {
+      assert.ok(text.includes(ACTIVE_TAB_CLICK_NOTE), `${name} has the note on clicks on the active tab`);
+    }
+    const plain = (text) => text.replace(/[\s`]/g, "");
+    const note = plain(/\*\*Linux 上的例外\*\*：(.*)/.exec(skill)[1]);
+    for (const word of ["X11和Wayland", "活动标签", "click、download", "切到别的标签", "只在后台标签上操作", "Windows不受影响", "Chromium150起", "没有开关"]) assert.ok(note.includes(word), `the note in SKILL.md says ${word}`);
+    for (const [name, text] of Object.entries({ "--help": help, "README.zh-CN.md": readme("README.zh-CN.md") })) assert.ok(plain(text).includes(note), `${name} has the same note as SKILL.md`);
     // Which new tabs still come to the front: the same cases everywhere.
     const background = section("## 在后台干活，不打扰用户");
     for (const [name, text] of Object.entries({ "SKILL.md": background, instructions, browser_click: tool("browser_click").description })) {
