@@ -66,6 +66,8 @@ async function main(h) {
         } else {
           assert.equal(r.code, "screenshot_timeout", JSON.stringify(r));
           assert.deepEqual(errorInfoProblems(r), [], JSON.stringify(r));
+          assert.match(r.hint, /点亮屏幕/, "a dark or locked screen is the usual cause");
+          assert.ok(!r.error.includes(r.hint), "the hint is not repeated in the error");
           assert.doesNotMatch(`${r.hint} ${r.action}`, /tab select/, "the way out is not tab select");
           console.log(`  ${label}: ${r.code} in ${ms} ms; ${r.hint}`);
         }
