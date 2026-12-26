@@ -186,6 +186,7 @@ function cliSurface(h, env, cwd) {
     screenshot: (a) => ["screenshot", a.path, ...flags(a, ["tab"])],
     eval: (a) => ["eval", a.script, ...flags(a, ["tab"])],
     click: async (a) => ["click", await refOf(a), ...flags(a, ["tab"])],
+    hover: async (a) => ["hover", await refOf(a), ...flags(a, ["tab"])],
     fill: async (a) => ["fill", await refOf(a), a.text, ...flags(a, ["tab"])],
     press: (a) => ["press", a.key, ...flags(a, ["tab"])],
     scroll: (a) => ["scroll", a.direction, String(a.pixels), ...flags(a, ["tab"])],
