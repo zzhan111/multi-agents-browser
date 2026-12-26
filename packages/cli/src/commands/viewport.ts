@@ -9,7 +9,7 @@
  */
 
 import { generateId, viewportLabel, type Request, type Response, type ResponseData } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 import { viewportSpec } from "../tab-options.js";
 
@@ -49,7 +49,7 @@ export async function viewportCommand(args: string[], options: ViewportOptions =
   const response: Response = await sendCommand(request);
 
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else if (!response.success) {
     console.error(`错误: ${response.error}`);
     process.exit(1);

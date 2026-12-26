@@ -10,7 +10,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
 export interface ScreenshotOptions {
@@ -84,7 +84,7 @@ export async function screenshotCommand(
     }
   } else {
     if (options.json) {
-      console.log(JSON.stringify(response, null, 2));
+      printResponse(response);
     } else {
       console.error(`错误: ${response.error}`);
     }

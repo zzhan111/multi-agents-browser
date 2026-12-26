@@ -27,6 +27,12 @@ export function handleJqResponse(response: Response): void {
   }
 }
 
+/** Print a response under --json. A failed command exits non-zero, as it does in text mode. */
+export function printResponse(response: Response, indent = 2): void {
+  console.log(JSON.stringify(response, null, indent));
+  if (!response.success) process.exitCode = 1;
+}
+
 /** Global `--browser <id>` (parsed in index.ts): route commands without an explicit tab to that browser. */
 let globalBrowser: string | undefined;
 let jsonOutput = false;

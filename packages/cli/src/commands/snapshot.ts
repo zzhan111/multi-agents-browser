@@ -4,7 +4,7 @@
  */
 
 import { generateId, wrapUntrusted, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
 export interface SnapshotOptions {
@@ -45,7 +45,7 @@ export async function snapshotCommand(
 
   // 输出结果
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else {
     if (response.success) {
       // Title and URL are page-controlled too, so they go inside the wrapper.

@@ -9,7 +9,7 @@
 
 import { hintedError, responseError } from "@ma-browser/shared";
 import { generateId } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 
 interface TraceOptions {
   json?: boolean;
@@ -28,7 +28,7 @@ export async function traceCommand(
   });
 
   if (options.json) {
-    console.log(JSON.stringify(response));
+    printResponse(response, 0);
     return;
   }
 

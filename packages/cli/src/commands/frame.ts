@@ -7,7 +7,7 @@
 
 import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
 export interface FrameOptions {
@@ -39,7 +39,7 @@ export async function frameCommand(
   const response: Response = await sendCommand(request);
 
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else {
     if (response.success) {
       const frameInfo = response.data?.frameInfo;
@@ -72,7 +72,7 @@ export async function frameMainCommand(
   const response: Response = await sendCommand(request);
 
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else {
     if (response.success) {
       console.log("已返回主 frame");

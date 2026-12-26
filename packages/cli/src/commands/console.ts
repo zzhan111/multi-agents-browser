@@ -3,7 +3,7 @@
  */
 
 import { generateId, type Request } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 
 interface ConsoleOptions {
   json?: boolean;
@@ -30,7 +30,7 @@ export async function consoleCommand(options: ConsoleOptions = {}): Promise<void
   const response = await sendCommand(request);
 
   if (options.json) {
-    console.log(JSON.stringify(response));
+    printResponse(response, 0);
     return;
   }
 

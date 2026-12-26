@@ -18,7 +18,7 @@ import {
   type Request,
   type Response,
 } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { isDaemonRunning } from "../daemon-manager.js";
 import { preferCdpEndpoint } from "../cdp-discovery.js";
 
@@ -93,8 +93,7 @@ export async function cdpCommand(args: string[], options: CdpOptions = {}): Prom
   }
 
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
-    if (!response.success) process.exitCode = 1;
+    printResponse(response);
     return;
   }
   if (!response.success) {

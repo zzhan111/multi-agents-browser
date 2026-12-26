@@ -9,7 +9,7 @@
 
 import { hintedError, keyComboProblem, parseKeyCombo } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 import { openedTabLines } from "../tab-options.js";
 
@@ -44,7 +44,7 @@ export async function pressCommand(
 
   // 输出结果
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else {
     if (response.success) {
       const displayKey = modifiers.length > 0 ? `${modifiers.join("+")}+${key}` : key;

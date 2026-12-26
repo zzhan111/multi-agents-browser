@@ -4,7 +4,7 @@
 
 import { hintedError, responseError } from "@ma-browser/shared";
 import { generateId, type Request } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 
 interface NetworkOptions {
   json?: boolean;
@@ -48,7 +48,7 @@ export async function networkCommand(
   const response = await sendCommand(request as Request);
 
   if (options.json) {
-    console.log(JSON.stringify(response));
+    printResponse(response, 0);
     return;
   }
 

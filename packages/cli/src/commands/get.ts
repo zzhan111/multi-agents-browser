@@ -8,7 +8,7 @@
 
 import { hintedError } from "@ma-browser/shared";
 import { generateId, wrapUntrusted, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
 export interface GetOptions {
@@ -53,7 +53,7 @@ export async function getCommand(
 
   // 输出结果
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else {
     if (response.success) {
       const value = response.data?.value ?? "";

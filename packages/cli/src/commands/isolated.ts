@@ -7,7 +7,7 @@
  */
 
 import { generateId, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 
 export interface IsolatedOptions {
   json?: boolean;
@@ -35,8 +35,7 @@ export async function isolatedCommand(args: string[], options: IsolatedOptions =
   }
 
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
-    if (!response.success) process.exitCode = 1;
+    printResponse(response);
     return;
   }
   if (!response.success) {

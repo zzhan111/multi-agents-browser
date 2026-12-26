@@ -8,7 +8,7 @@
 
 import path from "node:path";
 import { DEFAULT_DOWNLOAD_DIR, generateId, saveDownload, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { parseUploadTarget } from "./upload.js";
 
 export interface DownloadOptions {
@@ -36,7 +36,7 @@ export async function downloadCommand(target: string, options: DownloadOptions =
       console.log(`  sha256 ${meta.sha256}`);
     }
   } else if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
     process.exitCode = 1;
   } else {
     console.error(`错误: ${response.error}`);

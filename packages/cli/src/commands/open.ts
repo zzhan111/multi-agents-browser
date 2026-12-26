@@ -12,7 +12,7 @@
 
 import { hintedError, viewportLabel } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 import { groupLines, newTabOptions, tabIdLines } from "../tab-options.js";
 import { getSiteHintForDomain } from "./site.js";
@@ -64,7 +64,7 @@ export async function openCommand(
 
   // 输出结果
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else {
     if (response.success) {
       console.log(`已打开: ${response.data?.url ?? normalizedUrl}`);

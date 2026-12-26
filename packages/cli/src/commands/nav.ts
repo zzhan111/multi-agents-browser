@@ -7,7 +7,7 @@
  */
 
 import { generateId, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand } from "../client.js";
+import { printResponse, sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
 export interface NavOptions {
@@ -30,7 +30,7 @@ export async function backCommand(options: NavOptions = {}): Promise<void> {
   const response: Response = await sendCommand(request);
 
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else {
     if (response.success) {
       const url = response.data?.url ?? "";
@@ -61,7 +61,7 @@ export async function forwardCommand(options: NavOptions = {}): Promise<void> {
   const response: Response = await sendCommand(request);
 
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else {
     if (response.success) {
       const url = response.data?.url ?? "";
@@ -92,7 +92,7 @@ export async function refreshCommand(options: NavOptions = {}): Promise<void> {
   const response: Response = await sendCommand(request);
 
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
+    printResponse(response);
   } else {
     if (response.success) {
       const title = response.data?.title ?? "";

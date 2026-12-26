@@ -128,7 +128,7 @@ ma-browser - AI Agent 浏览器自动化工具
   --remote <name> <command>    对远程 daemon 执行命令，如 ma-browser --remote win tab list
 
 选项：
-  --json               以 JSON 格式输出
+  --json               以 JSON 格式输出（命令失败时退出码同样是 1）
   --port <n>           指定 Chrome CDP 端口
   --jq <expr>          对 JSON 输出应用 jq 过滤（直接作用于数据，跳过 id/success 信封）
   -i, --interactive    只输出可交互元素（snapshot 命令）

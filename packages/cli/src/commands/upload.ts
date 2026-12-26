@@ -11,7 +11,7 @@
 import { hintedError } from "@ma-browser/shared";
 import path from "node:path";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
-import { sendCommand, handleJqResponse } from "../client.js";
+import { printResponse, sendCommand, handleJqResponse } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
 
 export interface UploadOptions {
@@ -50,8 +50,7 @@ export async function uploadCommand(
   if (response.success) handleJqResponse(response);
 
   if (options.json) {
-    console.log(JSON.stringify(response, null, 2));
-    if (!response.success) process.exitCode = 1;
+    printResponse(response);
   } else if (response.success) {
     const uploaded = response.data?.uploadedFiles ?? [];
     console.log(`已上传 ${response.data?.files?.length ?? files.length} 个文件到 ${target}`);
