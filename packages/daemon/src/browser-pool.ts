@@ -11,7 +11,6 @@
  * Calls without a tab go to the caller's current tab's browser, then `main`.
  */
 
-import os from "node:os";
 import path from "node:path";
 import {
   browserIdFor,
@@ -35,6 +34,7 @@ import {
   readManagedPort,
   readPersistedBrowserMode,
   resolveInitialBrowserMode,
+  sameUserDataDir,
   windowsStealth,
   writePersistedBrowserMode,
   type BrowserDisplayMode,
@@ -564,20 +564,19 @@ export class BrowserPool {
   // ---------------------------------------------------------------------------
 
   /**
-   * Browsers the tab-group extension may be loaded into: the managed one and
-   * disposable ones. Never a browser a person uses, even when it is attached:
-   * nothing of ours belongs in there.
+   * Whether the tab-group extension may be loaded into a browser: only into
+   * ma-browser's own, the managed one and those of `isolated start`. Never into
+   * one that was attached, wherever its profile is, nor into a default browser
+   * that is somebody else's.
    */
   private async mayExtend(conn: CdpConnection): Promise<boolean> {
+    if (conn !== this.main) return this.isolated.has(conn.browserId);
     if (!isLoopbackHost(conn.host)) return false;
-    if (this.isolated.has(conn.browserId) || (await this.isConnectionManaged(conn))) return true;
+    if (isManagedDebugger(conn.host, conn.port, conn.debuggerUrl)) return true;
+    // One that restarted itself has a new debugger URL but still runs on ma's own
+    // profile. The recorded port proves nothing: another browser may hold it by now.
     const profile = (await processHints(true)).find((h) => h.port === conn.port)?.userDataDir;
-    if (!profile || !isIsolatedUserDataDir(profile)) return false;
-    // A daemon pinned to one browser (test runs) owns it; an attached browser counts
-    // as disposable only when its profile is in the temporary directory.
-    if (this.strictCdp && conn === this.main) return true;
-    const inside = path.relative(os.tmpdir(), profile);
-    return !!inside && !inside.startsWith("..") && !path.isAbsolute(inside);
+    return !!profile && sameUserDataDir(profile, path.join(currentManagedBrowserDir(), "profile"));
   }
 
   private readonly extendable = new WeakMap<CdpConnection, { debuggerUrl: string | null; allowed: Promise<boolean> }>();
@@ -1163,7 +1162,7 @@ export class BrowserPool {
   private buildBrowserLabel(managed: boolean, userDataDir?: string, origin?: "auto" | "attached"): string {
     if (managed) return "受管";
     if (userDataDir) {
-      const base = path.basename(userDataDir.replace(/(?:\|\/)+$/, ""));
+      const base = path.basename(userDataDir.replace(/(?:\\|\/)+$/, ""));
       if (base) return base;
     }
     return origin === "auto" ? "外部默认" : "用户";

@@ -7,7 +7,9 @@
 
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -29,8 +31,9 @@ const TOKEN = "background-tabs-token";
 const USER = "USER0000AAAA1111";
 const PAGE = { innerWidth: 390, innerHeight: 844, devicePixelRatio: 3, maxTouchPoints: 5, userAgent: "fake" };
 
-async function startFakeBrowser() {
-  const targets = [{ targetId: USER, type: "page", title: "user mail", url: "https://mail.example/" }];
+/** `name` keeps the tab IDs of two browsers apart. */
+async function startFakeBrowser(name = "") {
+  const targets = [{ targetId: USER + name, type: "page", title: "user mail", url: "https://mail.example/" }];
   const calls: Call[] = [];
   /** Commands the page of a tab does not answer. */
   const mute = new Set<string>();
@@ -59,11 +62,13 @@ async function startFakeBrowser() {
           return reply({ sessionId });
         }
         case "Target.createTarget": {
-          const targetId = `AGENT${String(++created).padStart(6, "0")}CCC${created}`;
+          const targetId = `AGENT${name}${String(++created).padStart(6, "0")}CCC${created}`;
           targets.push({ targetId, type: "page", title: "agent", url: "about:blank" });
           reply({ targetId });
           return ws.send(JSON.stringify({ method: "Target.targetCreated", params: { targetInfo: targets.at(-1) } }));
         }
+        case "Extensions.loadUnpacked":
+          return reply({ id: "e".repeat(32) });
         case "Page.captureScreenshot":
           return reply({ data: Buffer.from("png").toString("base64") });
         case "Runtime.evaluate": {
@@ -324,6 +329,46 @@ describe("background tabs and phone viewports (batch 4)", () => {
     const byDefault = await must({ action: "tab_new", group: "my-app", groupIsDefault: true });
     assert.equal(byDefault.groupWarning, undefined, "nobody asked for it, so nothing is said");
     assert.equal(fake.calls.filter((c) => c.method.startsWith("Extensions.")).length, 0);
+  });
+
+  it("an attached browser gets no extension and no group, even with its profile in the temporary directory", async () => {
+    const attached = await startFakeBrowser("OTHER");
+    // What the process list shows for a browser started with a throw-away profile.
+    const proc = spawn(process.execPath, ["-e", "console.log(1); setInterval(() => {}, 1000)", "--", `--remote-debugging-port=${attached.port}`, `--user-data-dir=${join(home, "throw-away")}`], { stdio: ["ignore", "pipe", "ignore"] });
+    await once(proc.stdout, "data");
+    const { id } = await daemon.pool.attach({ host: "127.0.0.1", port: attached.port }, { persist: false });
+    try {
+      const r = await must({ action: "tab_new", browser: id, group: "x" });
+      assert.equal(r.browser, id);
+      assert.equal(r.group, undefined);
+      assert.match(String(r.groupWarning), /不是 ma-browser 自己起的/);
+      assert.deepEqual(attached.calls.filter((c) => c.method.startsWith("Extensions.")), []);
+    } finally {
+      await daemon.pool.detach(id);
+      proc.kill();
+      await attached.close();
+    }
+  });
+
+  it("the default browser gets the extension only when it is the one ma-browser started", async () => {
+    const loads = () => fake.calls.filter((c) => c.method === "Extensions.loadUnpacked").length;
+    const dir = join(home, "browser");
+    mkdirSync(dir);
+    try {
+      // A port on record says nothing about who listens there now.
+      writeFileSync(join(dir, "cdp-port"), String(fake.port));
+      const stranger = await startDaemon();
+      assert.match(String(await stranger.pool.groupTab(USER, "x")), /不是 ma-browser 自己起的/);
+      assert.equal(loads(), 0);
+      await stranger.stop();
+      writeFileSync(join(dir, "debugger-url"), `ws://127.0.0.1:${fake.port}/devtools/browser/x`);
+      const own = await startDaemon();
+      for (let i = 0; i < 100 && !loads(); i++) await new Promise((r) => setTimeout(r, 20));
+      assert.equal(loads(), 1);
+      await own.stop();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 });
 
