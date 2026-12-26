@@ -66,7 +66,7 @@ ma-browser site recommend     # 看看哪些和你的浏览习惯匹配
 ma-browser site zhihu/hot     # 开搞
 ```
 
-示例都按 bash 写。PowerShell 和 cmd 里 `&&`、`export`、JSON 参数、`@5` 的写法不同，见 SKILL.md 的 [Windows 终端里的写法](skills/ma-browser/SKILL.md#windows-终端里的写法)。
+示例都按 bash 写。Windows 的 Git Bash 里可以原样用，参数以 `/` 开头时在命令前加 `MSYS_NO_PATHCONV=1`。PowerShell 和 cmd 里 `&&`、`export`、`@5`、批处理里的 `call`，以及 `--body`、`--headers`、`--jq`、`eval`、`fill` 的引号写法都不同（JSON 照抄可能只送出半截），见 SKILL.md 的 [Windows 终端里的写法](skills/ma-browser/SKILL.md#windows-终端里的写法)。
 
 ### Windows 无头托盘
 

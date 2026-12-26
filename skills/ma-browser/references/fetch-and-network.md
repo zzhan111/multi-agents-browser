@@ -28,6 +28,8 @@ ma-browser fetch https://api.example.com/data --output response.json
 ma-browser fetch https://www.reddit.com/api/me.json --json
 ```
 
+`--body`、`--headers` 按 bash 写。Windows 的 PowerShell 和 cmd 里引号写法不同，见 [SKILL.md](../SKILL.md#windows-终端里的写法)。
+
 ### 完整选项
 
 | 选项 | 说明 |

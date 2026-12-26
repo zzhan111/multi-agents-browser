@@ -66,7 +66,7 @@ ma-browser site recommend     # see which adapters match your browsing habits
 ma-browser site zhihu/hot     # go
 ```
 
-The examples are written for bash. For what differs in PowerShell and cmd (`&&`, `export`, JSON arguments, `@5`), see the table "Windows 终端里的写法" in [SKILL.md](skills/ma-browser/SKILL.md#windows-终端里的写法).
+The examples are written for bash. Git Bash on Windows runs them as they are, with `MSYS_NO_PATHCONV=1` before a command that has an argument starting with `/`. For what differs in PowerShell and cmd (`&&`, `export`, `@5`, `call` in batch files, and the quotes of `--body`, `--headers`, `--jq`, `eval` and `fill`; a JSON argument copied as it is can arrive cut off), see the table "Windows 终端里的写法" in [SKILL.md](skills/ma-browser/SKILL.md#windows-终端里的写法).
 
 ### Windows headless tray
 

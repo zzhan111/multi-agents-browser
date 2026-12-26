@@ -78,7 +78,7 @@ await runBatch4(async (h) => {
     assert.match(tool("browser_press").description, /Enter or Space.*background.*openedTabs/);
     assert.match(section("## 手机视口：测试手机版布局"), /ontouchstart/);
     const windows = section("## Windows 终端里的写法");
-    for (const text of ["&&", "$env:", "set BB_SESSION_ID=", "'@5'", String.raw`'{\"k\":\"v\"}'`, String.raw`"{\"k\":\"v\"}"`]) assert.ok(windows.includes(text), `the Windows section has ${text}`);
+    for (const text of ["&&", "$env:", "set BB_SESSION_ID=", "'@5'", String.raw`'{\"k\":\"v\"}'`, String.raw`ma-browser --% fetch <url> --body "{\"k\":\"v\"}"`, String.raw`--headers "{\"X-Test\":\"Bearer xxx\"}"`, "MSYS_NO_PATHCONV=1 ma-browser fetch /", '--jq ".uploadedFiles"', "`call`"]) assert.ok(windows.includes(text), `the Windows section has ${text}`);
     // What SKILL.md says about the MCP names them too.
     const line = skill.split("\n").find((l) => l.startsWith("MCP 里对应的参数"));
     for (const [, name] of line.matchAll(/`(browser_\w+)`/g)) tool(name);

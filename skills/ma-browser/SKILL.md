@@ -154,10 +154,12 @@ adapter 仍需要浏览器里的登录会话，不能绕过访问限制。
 ```bash
 ma-browser fetch <url>                                    # GET 请求
 ma-browser fetch <url> --method POST --body '{"k":"v"}'   # POST 请求
-ma-browser fetch <url> --headers '{"Auth":"Bearer xxx"}'  # 自定义请求头
+ma-browser fetch <url> --headers '{"Authorization":"Bearer xxx"}'   # 自定义请求头
 ma-browser fetch <url> --output data.json                 # 保存到文件
 ma-browser fetch /api/me.json                             # 相对路径（用当前 tab 的 origin）
 ```
+
+Windows 的 PowerShell 和 cmd 里，`--body`、`--headers` 的 JSON 要换一种引号写法，照抄会报错或只送出半截，见 [Windows 终端里的写法](#windows-终端里的写法)。
 
 自动域名路由：绝对路径自动查找匹配 tab 或新建；相对路径使用当前 tab。
 
@@ -254,7 +256,7 @@ ma-browser scroll up 500        # 向上滚动 500px（页面停稳后才返回�
 
 ```bash
 ma-browser snapshot -i                         # button [ref=6] "Doc" [file accept=".pdf"]
-ma-browser upload @6 /home/me/report.pdf --json --jq '.uploadedFiles'
+ma-browser upload @6 /home/me/report.pdf --json --jq '.uploadedFiles'   # cmd 里写 --jq ".uploadedFiles"
 ma-browser snapshot -i -s upload               # 确认页面显示了文件名
 ```
 
@@ -373,7 +375,7 @@ MCP：启动参数加 `--remote win`（`ma-browser-mcp --remote win`），下载
 ## 全局选项
 
 ```bash
---json               # 以 JSON 格式输出（所有命令通用）
+--json               # 以 JSON 格式输出（所有命令通用）；命令失败时退出码是 1，和不加时一样
 --tab <tabId>        # 指定操作的标签页 ID（几乎所有命令通用）
 --browser <id>       # 无 --tab 时把命令/新 tab 路由到该浏览器（cdp list 的 id）
 --mcp                # 启动 MCP server（用于 Claude Code / Cursor 等 AI 工具）
@@ -381,28 +383,42 @@ MCP：启动参数加 `--remote win`（`ma-browser-mcp --remote win`），下载
 
 ## Windows 终端里的写法
 
-在 Windows 的 Git Bash 里，示例基本可以原样用（它会把以 `/` 开头的参数改写成 Windows 路径）。PowerShell 和 cmd 里这几处要改：
+在 Windows 的 Git Bash 里，示例可以原样用，只有一处要注意：以 `/` 开头的参数会被它改写成 Windows 路径，要在命令前加 `MSYS_NO_PATHCONV=1`，例如 `MSYS_NO_PATHCONV=1 ma-browser fetch /api/me.json`（这时文件路径写成 `D:/...`）。
+
+PowerShell 和 cmd 里这几处要改：
 
 | bash 示例 | PowerShell | cmd |
 |---|---|---|
 | `命令1 && 命令2` | 5.1 不支持 `&&`，写 `命令1; if ($?) { 命令2 }`；7 起可以用 `&&` | 一样 |
 | `export BB_SESSION_ID=agent-a` | `$env:BB_SESSION_ID="agent-a"` | `set BB_SESSION_ID=agent-a`（单独一行，值不加引号） |
-| `--body '{"k":"v"}'` | 5.1 会吃掉里面的双引号，写 `--body '{\"k\":\"v\"}'`；7.3 起一样 | cmd 不剥单引号，写 `--body "{\"k\":\"v\"}"` |
+| `--body '{"k":"v"}'`、`--headers '{…}'` | 命令名后加 `--%`，外层换成双引号：`ma-browser --% fetch <url> --body "{\"k\":\"v\"}"` | 外层换成双引号：`--body "{\"k\":\"v\"}"` |
+| `--jq '.uploadedFiles'` | 一样 | `--jq ".uploadedFiles"` |
+| `eval`、`fill` 的内容里有双引号 | 也会丢。`eval` 改成外双内单：`eval "document.querySelector('#name').value"`；`fill` 用 `--%`：`ma-browser --% fill @3 "a \"b\" c"` | `fill @3 "a \"b\" c"` |
 | `click @5` | `click '@5'`（不加引号时 `@5` 会被当成展开变量，参数就没了） | 一样 |
 | `命令 &` 加 `wait` | 一条一条运行 | 一条一条运行 |
-| 行尾的 `# 注释` | 一样 | 没有这种注释，只复制 `#` 前面的部分 |
+| 行尾的 `# 注释` | 一样（`--%` 后面不行） | 没有这种注释，只复制 `#` 前面的部分 |
+| 脚本里连着几条命令 | 一样 | 写进 `.bat` 时每条前面加 `call`，否则第一条跑完脚本就结束；直接敲命令不用加 |
 
-例如带 JSON 的 POST 请求：
+原因：
+
+- **PowerShell 会吃掉单引号里的双引号**。写成 `'{\"k\":\"v\"}'` 能保住引号，但只在 JSON 里没有空格时有效，一有空格就断开：`--headers '{\"X-Test\":\"Bearer xxx\"}'` 直接报错；`--body '{\"k\":\"hello world\"}'` 不报错，却只送出 `{"k":"hello`。所以 JSON 一律用 `--%`。PowerShell 7 对 `ma-browser.cmd` 沿用同样的规则。
+- **`--%` 后面到行尾的内容原样传过去**，所以 `$变量`、`;` 和 `>` 在它后面都不起作用，`@5` 也不用加引号。
+- **cmd 不会去掉单引号**，单引号会成为参数的一部分，所以外层一律用双引号。
+
+带 JSON 的请求，PowerShell：
 
 ```powershell
-# Windows PowerShell 5.1
 $env:BB_SESSION_ID="agent-a"
-ma-browser fetch https://api.example.com/data --method POST --body '{\"k\":\"v\"}'
+ma-browser --% fetch https://api.example.com/data --method POST --body "{\"k\":\"hello world\"}"
+ma-browser --% fetch https://api.example.com/data --headers "{\"X-Test\":\"Bearer xxx\"}"
 ```
+
+cmd：
 
 ```bat
 set BB_SESSION_ID=agent-a
-ma-browser fetch https://api.example.com/data --method POST --body "{\"k\":\"v\"}"
+ma-browser fetch https://api.example.com/data --method POST --body "{\"k\":\"hello world\"}"
+ma-browser fetch https://api.example.com/data --headers "{\"X-Test\":\"Bearer xxx\"}"
 ```
 
 ## Ref 使用说明
