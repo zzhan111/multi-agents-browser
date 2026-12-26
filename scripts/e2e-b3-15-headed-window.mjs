@@ -40,7 +40,8 @@ async function main(h) {
     ({ pid } = JSON.parse(readFileSync(join(isolated.dir, "owner.json"), "utf8")));
     for (let i = 0; i < 50 && !(win = windows("--onlyvisible")[0]); i++) await sleep(100);
     assert.ok(win, "the window is on the screen");
-    assert.deepEqual([xdo("getwindowclassname", win), xdo("getwindowpid", win)], [CLASS, String(pid)]);
+    // Found by its class, so that is right. (`xdotool getwindowclassname` is missing from Ubuntu's xdotool.)
+    assert.equal(xdo("getwindowpid", win), String(pid), "the window of the browser it started");
     const others = (await h.status()).browsers.filter((b) => b.connected && b.id !== browser);
     assert.deepEqual(others, [], "the only browser that runs");
   });

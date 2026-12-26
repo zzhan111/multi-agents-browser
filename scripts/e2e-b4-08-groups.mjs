@@ -8,7 +8,7 @@
 // E2E_WINDOW_SHOT=<file> with E2E_HEADED=1 keeps a picture of the whole window.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-08-groups.mjs [dist]
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort } from "./lib/e2e-sessions-harness.mjs";
@@ -27,8 +27,9 @@ await runBatch4(async (h) => {
 
   if (HEADED) {
     await h.check("batch 3 item 12: the window of ma's own browser has the class ma-browser-orange", async () => {
-      const win = xdo("search", "--onlyvisible", "--class", h.windowClass).split("\n")[0];
-      assert.equal(xdo("getwindowclassname", win), "ma-browser-orange");
+      const wins = xdo("search", "--onlyvisible", "--class", "^ma-browser-orange$").split("\n").filter(Boolean);
+      const pid = readFileSync(join(h.home, "browser", "browser-pid"), "utf8").trim();
+      assert.ok(wins.some((w) => xdo("getwindowpid", w) === pid), `one of the windows ${wins.join(", ")} belongs to browser process ${pid}`);
     });
   }
 
