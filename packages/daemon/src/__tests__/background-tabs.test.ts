@@ -120,7 +120,7 @@ describe("background tabs and phone viewports (batch 4)", () => {
     const http = new HttpServer({ host: "127.0.0.1", port, cdp: pool, token: TOKEN });
     await http.start();
     return {
-      cdp, pool, http,
+      cdp, pool, http, port,
       post: async (body: Json, session = "owner") => {
         const res = await fetch(`http://127.0.0.1:${port}/command`, {
           method: "POST",
@@ -350,23 +350,46 @@ describe("background tabs and phone viewports (batch 4)", () => {
     }
   });
 
-  it("the default browser gets the extension only when it is the one ma-browser started", async () => {
+  it("the default browser counts as managed, and gets the extension, only when it is ma-browser's own", async () => {
     const loads = () => fake.calls.filter((c) => c.method === "Extensions.loadUnpacked").length;
+    const loaded = async (n: number) => { for (let i = 0; i < 100 && loads() < n; i++) await new Promise((r) => setTimeout(r, 20)); return loads(); };
+    /** What `status` says about the default browser. */
+    const managed = async (d: Awaited<ReturnType<typeof startDaemon>>) => {
+      const res = await fetch(`http://127.0.0.1:${d.port}/status`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+      const { browsers } = await res.json() as { browsers: Array<{ default: boolean; managed: boolean }> };
+      return browsers.find((b) => b.default)?.managed;
+    };
     const dir = join(home, "browser");
     mkdirSync(dir);
+    let proc: ReturnType<typeof spawn> | undefined;
+    const started: Array<Awaited<ReturnType<typeof startDaemon>>> = [];
+    const start = async () => { const d = await startDaemon(); started.push(d); return d; };
     try {
-      // A port on record says nothing about who listens there now.
+      // The port and the PID on record say nothing about who listens there now.
       writeFileSync(join(dir, "cdp-port"), String(fake.port));
-      const stranger = await startDaemon();
+      writeFileSync(join(dir, "browser-pid"), String(process.pid));
+      const stranger = await start();
+      assert.equal(await managed(stranger), false);
       assert.match(String(await stranger.pool.groupTab(USER, "x")), /不是 ma-browser 自己起的/);
       assert.equal(loads(), 0);
-      await stranger.stop();
+      const mode = await stranger.post({ action: "browser_mode", modeAction: "headed" });
+      assert.deepEqual([mode.success, mode.code], [false, "unsupported"], "nor is its window switched");
+
+      // The one that ma-browser launched.
       writeFileSync(join(dir, "debugger-url"), `ws://127.0.0.1:${fake.port}/devtools/browser/x`);
-      const own = await startDaemon();
-      for (let i = 0; i < 100 && !loads(); i++) await new Promise((r) => setTimeout(r, 20));
-      assert.equal(loads(), 1);
-      await own.stop();
+      assert.equal(await managed(await start()), true);
+      assert.equal(await loaded(1), 1);
+
+      // One that restarted itself: another debugger URL, still ma-browser's profile, whatever port is on record.
+      writeFileSync(join(dir, "debugger-url"), `ws://127.0.0.1:${fake.port}/devtools/browser/before-the-restart`);
+      writeFileSync(join(dir, "cdp-port"), "1");
+      proc = spawn(process.execPath, ["-e", "console.log(1); setInterval(() => {}, 1000)", "--", `--remote-debugging-port=${fake.port}`, `--user-data-dir=${join(dir, "profile")}`], { stdio: ["ignore", "pipe", "ignore"] });
+      await once(proc.stdout!, "data");
+      assert.equal(await managed(await start()), true);
+      assert.equal(await loaded(2), 2);
     } finally {
+      proc?.kill();
+      for (const d of started) await d.stop();
       rmSync(dir, { recursive: true });
     }
   });

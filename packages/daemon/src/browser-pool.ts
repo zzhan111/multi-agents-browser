@@ -570,28 +570,11 @@ export class BrowserPool {
    * that is somebody else's.
    */
   private async mayExtend(conn: CdpConnection): Promise<boolean> {
-    if (conn !== this.main) return this.isolated.has(conn.browserId);
-    if (!isLoopbackHost(conn.host)) return false;
-    if (isManagedDebugger(conn.host, conn.port, conn.debuggerUrl)) return true;
-    // One that restarted itself has a new debugger URL but still runs on ma's own
-    // profile. The recorded port proves nothing: another browser may hold it by now.
-    const profile = (await processHints(true)).find((h) => h.port === conn.port)?.userDataDir;
-    return !!profile && sameUserDataDir(profile, path.join(currentManagedBrowserDir(), "profile"));
-  }
-
-  private readonly extendable = new WeakMap<CdpConnection, { debuggerUrl: string | null; allowed: Promise<boolean> }>();
-
-  private canExtend(conn: CdpConnection): Promise<boolean> {
-    let known = this.extendable.get(conn);
-    if (!known || known.debuggerUrl !== conn.debuggerUrl) {
-      known = { debuggerUrl: conn.debuggerUrl, allowed: this.mayExtend(conn).catch(() => false) };
-      this.extendable.set(conn, known);
-    }
-    return known.allowed;
+    return conn === this.main ? this.isMainManaged() : this.isolated.has(conn.browserId);
   }
 
   private async loadTabGroups(conn: CdpConnection): Promise<void> {
-    if (!(await this.canExtend(conn)) || !conn.connected) return;
+    if (!(await this.mayExtend(conn)) || !conn.connected) return;
     await this.tabGroups.load(conn).catch((err) => {
       if (!conn.connected) return;
       console.warn(`[Daemon] Tab groups are not available in browser ${conn.browserId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -604,7 +587,7 @@ export class BrowserPool {
    */
   async groupTab(targetId: string, name: string): Promise<string | null> {
     const conn = await this.connFor(targetId);
-    if (!(await this.canExtend(conn))) return "这个浏览器不是 ma-browser 自己起的，不往里面装标签组扩展，所以没有分组。";
+    if (!(await this.mayExtend(conn))) return "这个浏览器不是 ma-browser 自己起的，不往里面装标签组扩展，所以没有分组。";
     try {
       await this.tabGroups.add(conn, targetId, name);
     } catch (err) {
@@ -1089,40 +1072,41 @@ export class BrowserPool {
     return null;
   }
 
+  /** Whether the default browser runs on ma-browser's own profile, by its process. */
+  private mainProfile: { debuggerUrl: string | null; own: Promise<boolean>; until: number } | null = null;
+
+  /**
+   * Whether the default browser is ma-browser's own: the one it launched, or one
+   * that restarted itself (a new debugger URL) on ma-browser's own profile. The
+   * recorded port proves nothing: another browser may hold it by now.
+   */
   private async isMainManaged(): Promise<boolean> {
     if (this.forceManaged) return true;
-    if (!isLoopbackHost(this.main.host)) return false;
-    const mPort = readManagedPort();
-    if (mPort !== null) return mPort === this.main.port;
-    const pid = await this.resolveManagedPid();
-    if (pid !== null) return true;
-    try {
-      const eps = await discoverCdpEndpoints({ ports: [this.main.port], processes: true, thorough: true });
-      // --strict-cdp pins the daemon to one browser it never launches itself;
-      // when that browser runs on the daemon's own managed profile it is the
-      // daemon's browser, whoever started it.
-      const ownProfile = path.resolve(currentManagedBrowserDir(), "profile");
-      return eps.some((e) => isLoopbackHost(e.host) && e.port === this.main.port &&
-        (e.managed || (this.strictCdp && !!e.userDataDir && path.resolve(e.userDataDir) === ownProfile)));
-    } catch {
-      return false;
+    const { host, port, debuggerUrl } = this.main;
+    if (!isLoopbackHost(host)) return false;
+    if (isManagedDebugger(host, port, debuggerUrl)) return true;
+    let known = this.mainProfile;
+    if (!known || known.debuggerUrl !== debuggerUrl || Date.now() > known.until) {
+      const ownProfile = path.join(currentManagedBrowserDir(), "profile");
+      const own = processHints(true).then((hints) => {
+        const profile = hints.find((h) => h.port === port)?.userDataDir;
+        return !!profile && sameUserDataDir(profile, ownProfile);
+      });
+      // Asked on every status poll and slow on Windows, so remembered; a "no" can
+      // also mean that the process list was not readable, so not for good.
+      const check = { debuggerUrl, own, until: Infinity };
+      void own.then((yes) => { if (!yes) check.until = Date.now() + 60_000; });
+      known = this.mainProfile = check;
     }
+    return known.own;
   }
 
-  private readonly managedCache = new Map<CdpConnection, { debuggerUrl: string | null; managed: boolean }>();
-
-  /** info() plus whether each connected browser is ma-browser's own (cached per browser instance). */
+  /** info() plus whether each connected browser is ma-browser's own. */
   async infoWithManaged(): Promise<BrowserInfo[]> {
     const rows = this.info();
     await Promise.all(this.all().map(async (conn) => {
       const row = rows.find((r) => r.id === conn.browserId);
-      if (!row || !conn.connected) return;
-      let cached = this.managedCache.get(conn);
-      if (!cached || cached.debuggerUrl !== conn.debuggerUrl) {
-        cached = { debuggerUrl: conn.debuggerUrl, managed: await this.isConnectionManaged(conn).catch(() => false) };
-        this.managedCache.set(conn, cached);
-      }
-      row.managed = cached.managed;
+      if (row && conn.connected) row.managed = await this.isConnectionManaged(conn);
     }));
     return rows;
   }
