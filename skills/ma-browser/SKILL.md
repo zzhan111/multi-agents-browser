@@ -41,15 +41,20 @@ allowed-tools: Bash(ma-browser:*)
 - MCP 会话默认不能执行页面 JavaScript（eval、site run、trace start）。需要时由用户在 MCP server 的环境变量里设置 `BB_SESSION_SCOPE=full` 并重启 MCP。
 - `network requests` 输出里的 Cookie、Set-Cookie、Authorization 一律打码；请求体和响应体只在加 `--with-body` 时返回，且只能用在本会话自己打开或认领（`tab claim`）的标签上。
 
-## 浏览器模式（有头 / 无头无损切换）
+## 浏览器模式（有头 / 无头切换）
 
 ```bash
 ma-browser mode status --json             # 查询当前模式和托盘状态
 ma-browser mode headed --focus --json     # 切到有头并置前窗口，供用户交互登录/过验证
-ma-browser mode headless --json           # 切回无头（后台隐藏窗口）
+ma-browser mode headless --json           # 切回无头（不显示窗口）
 ```
 
-MCP 使用 `browser_mode`，参数 `mode` 为 `status`、`headed` 或 `headless`（默认 `status`，可选 `focus: true` 置前窗口）。Windows 下默认采用零重启窗口隐身机制切换，不会重启 daemon 或浏览器，所有打开的标签页、页面内未提交状态、独占租约及短 tab ID 均保持不变；只读会话仅可查询。
+MCP 使用 `browser_mode`，参数 `mode` 为 `status`、`headed` 或 `headless`（默认 `status`，可选 `focus: true` 置前窗口）。切换不重启 daemon，标签页、独占租约和短 tab ID 都保留；只读会话仅可查询。
+
+- **Windows 上切换默认不重启浏览器**，只是隐藏或显示窗口，页面里没提交的内容也还在。
+- **Linux 上切换会重启浏览器**：PID 会变，页面重新加载，填了没提交的内容会丢。
+- **别人的浏览器不能切换**：用 `cdp attach` 接管的，或默认浏览器不是 ma 自己起的，`mode headed` 和 `mode headless` 会报 `unsupported`，`mode status` 照常能查。只有一种例外：Windows 上用独立配置目录启动的本机浏览器，可以加 `--browser <id>` 隐藏或显示窗口。
+- **窗口已经是有头时，`--focus`（MCP 的 `focus: true`）只在 Windows 上生效**，Linux 上不会把它带到前台。
 
 ## 快速开始
 
@@ -392,7 +397,7 @@ PowerShell 和 cmd 里这几处要改：
 |---|---|---|
 | `命令1 && 命令2` | 5.1 不支持 `&&`，写 `命令1; if ($?) { 命令2 }`；7 起可以用 `&&` | 一样 |
 | `export BB_SESSION_ID=agent-a` | `$env:BB_SESSION_ID="agent-a"` | `set BB_SESSION_ID=agent-a`（单独一行，值不加引号） |
-| `--body '{"k":"v"}'`、`--headers '{…}'` | 命令名后加 `--%`，外层换成双引号：`ma-browser --% fetch <url> --body "{\"k\":\"v\"}"` | 外层换成双引号：`--body "{\"k\":\"v\"}"` |
+| `--body '{"k":"v"}'`、`--headers '{…}'`（值里有 `&`、`\|`、`>` 时改用 Git Bash，见下面） | 命令名后加 `--%`，外层换成双引号：`ma-browser --% fetch <url> --body "{\"k\":\"v\"}"` | 外层换成双引号：`--body "{\"k\":\"v\"}"` |
 | `--jq '.uploadedFiles'` | 一样 | `--jq ".uploadedFiles"` |
 | `eval`、`fill` 的内容里有双引号 | 也会丢。`eval` 改成外双内单：`eval "document.querySelector('#name').value"`；`fill` 用 `--%`：`ma-browser --% fill @3 "a \"b\" c"` | `fill @3 "a \"b\" c"` |
 | `click @5` | `click '@5'`（不加引号时 `@5` 会被当成展开变量，参数就没了） | 一样 |
@@ -403,7 +408,8 @@ PowerShell 和 cmd 里这几处要改：
 原因：
 
 - **PowerShell 会吃掉单引号里的双引号**。写成 `'{\"k\":\"v\"}'` 能保住引号，但只在 JSON 里没有空格时有效，一有空格就断开：`--headers '{\"X-Test\":\"Bearer xxx\"}'` 直接报错；`--body '{\"k\":\"hello world\"}'` 不报错，却只送出 `{"k":"hello`。所以 JSON 一律用 `--%`。PowerShell 7 对 `ma-browser.cmd` 沿用同样的规则。
-- **`--%` 后面到行尾的内容原样传过去**，所以 `$变量`、`;` 和 `>` 在它后面都不起作用，`@5` 也不用加引号。
+- **`--%` 后面的内容 PowerShell 原样传过去**，所以 `$变量` 和 `;` 在它后面不起作用，`@5` 也不用加引号。但 `|` 仍会结束这一段；`>` 也仍然有效：命令经 `ma-browser.cmd` 运行，cmd.exe 会执行它，`ma-browser --% get title > title.txt` 会写出文件。
+- **JSON 的值里有 `&`、`|`、`>` 时，PowerShell 和 cmd 里都会被截断或报错**：`ma-browser.cmd` 由 cmd.exe 运行，它不认 `\"` 这种转义，这几个字符就落到了引号外面，被当成命令分隔、管道和重定向。例如 `--body "{\"q\":\"a&b\"}"` 只送出 `{"q":"a`。这种请求到 Git Bash 里发：那里用的是 `bin/ma-browser`（sh 启动脚本），不经过 cmd.exe，照 bash 示例写就行。
 - **cmd 不会去掉单引号**，单引号会成为参数的一部分，所以外层一律用双引号。
 
 带 JSON 的请求，PowerShell：
@@ -414,12 +420,12 @@ ma-browser --% fetch https://api.example.com/data --method POST --body "{\"k\":\
 ma-browser --% fetch https://api.example.com/data --headers "{\"X-Test\":\"Bearer xxx\"}"
 ```
 
-cmd：
+cmd，存成 `.bat` 文件的写法。每条前面都有 `call`，否则第一条跑完脚本就结束；在 cmd 窗口里一条一条敲时不用写 `call`：
 
 ```bat
 set BB_SESSION_ID=agent-a
-ma-browser fetch https://api.example.com/data --method POST --body "{\"k\":\"hello world\"}"
-ma-browser fetch https://api.example.com/data --headers "{\"X-Test\":\"Bearer xxx\"}"
+call ma-browser fetch https://api.example.com/data --method POST --body "{\"k\":\"hello world\"}"
+call ma-browser fetch https://api.example.com/data --headers "{\"X-Test\":\"Bearer xxx\"}"
 ```
 
 ## Ref 使用说明

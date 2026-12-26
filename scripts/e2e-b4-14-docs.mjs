@@ -91,6 +91,23 @@ await runBatch4(async (h) => {
     assert.match(section("## 手机视口：测试手机版布局"), /ontouchstart/);
     const windows = section("## Windows 终端里的写法");
     for (const text of ["&&", "$env:", "set BB_SESSION_ID=", "'@5'", String.raw`'{\"k\":\"v\"}'`, String.raw`ma-browser --% fetch <url> --body "{\"k\":\"v\"}"`, String.raw`--headers "{\"X-Test\":\"Bearer xxx\"}"`, "MSYS_NO_PATHCONV=1 ma-browser fetch /", '--jq ".uploadedFiles"', "`call`"]) assert.ok(windows.includes(text), `the Windows section has ${text}`);
+    assert.match(windows, /`>` 也仍然有效/, "cmd.exe carries out a redirection after --%");
+    assert.match(windows, /JSON 的值里有 `&`、`\|`、`>` 时.*截断或报错.*Git Bash.*`bin\/ma-browser`/, "JSON that ma-browser.cmd breaks, and the way around it");
+    for (const [, block] of windows.matchAll(/```bat\n([\s\S]*?)```/g)) {
+      for (const line of block.split("\n").filter((l) => /\bma-browser\b/.test(l))) assert.match(line, /^call /, `a batch file ends after: ${line}`);
+    }
+    // Switching the mode: whose browser, what restarts, and where focus works.
+    const mode = tool("browser_mode");
+    const modeTexts = {
+      "SKILL.md": section("## 浏览器模式（有头 / 无头切换）"),
+      "README.md": readme("README.md").split("\n").find((l) => l.includes("`ma-browser mode status|headed|headless")),
+      "README.zh-CN.md": readme("README.zh-CN.md").split("\n").find((l) => l.includes("`ma-browser mode status|headed|headless")),
+      browser_mode: `${mode.description} ${mode.inputSchema.properties.focus.description}`,
+    };
+    for (const [name, text] of Object.entries(modeTexts)) {
+      for (const word of [/unsupported/, /不能切换|cannot be switched|Only a default browser that ma-browser started itself/, /Linux 上(切换)?会重启浏览器|On Linux (it does restart|a switch restarts) the browser/, /PID (会变|changes)/, /已经是有头时|already headed/, /只在 Windows 上生效|on Windows only/]) assert.match(text, word, `${name} on switching the mode`);
+      if (name !== "browser_mode") assert.match(text, /cdp attach/, name);
+    }
     // What SKILL.md says about the MCP names them too.
     const line = skill.split("\n").find((l) => l.startsWith("MCP 里对应的参数"));
     for (const [, name] of line.matchAll(/`(browser_\w+)`/g)) tool(name);

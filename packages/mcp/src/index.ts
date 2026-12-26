@@ -875,10 +875,10 @@ for (const cmd of COMMANDS) {
 // Browser mode is owned by the live daemon (zero-restart stealth on Windows, hot-swap fallback elsewhere).
 tool(
   "browser_mode",
-  "Query or switch the managed browser mode between headed (visible window for interactive login or verification) and headless (hidden in background). Preserves open tabs, in-page state, and short tab IDs without restarting the daemon.",
+  "Query or switch the managed browser mode between headed (visible window for interactive login or verification) and headless (hidden in background). Keeps open tabs and short tab IDs, and does not restart the daemon. On Windows the browser normally keeps running and in-page state is kept too. On Linux a switch restarts the browser: its PID changes and the pages load again, losing what was typed in but not submitted. Only a default browser that ma-browser started itself can be switched: with somebody else's, headed and headless fail with unsupported, while status still works.",
   {
     mode: z.enum(["status", "headed", "headless"]).optional().describe("status (default) to query current mode, headed to show the browser window, or headless to hide the window in the background"),
-    focus: z.boolean().optional().describe("When mode is headed, bring the browser window to the foreground (default: false)"),
+    focus: z.boolean().optional().describe("When mode is headed, bring the browser window to the foreground (default: false). When the window is already headed, this works on Windows only"),
   },
   async ({ mode, focus }) => {
     try {

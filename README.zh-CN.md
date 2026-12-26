@@ -80,7 +80,7 @@ Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '
 
 右键 →「发现并接管已有 Chrome」会列出本机所有可调试浏览器（打勾 = 已接管）；点击某一项即可接管，或点「全部接管」。失败时以气泡提示原因。
 
-Agent 可调用 `ma-browser mode status|headed|headless [--focus] --json` 或 MCP `browser_mode`（`mode` 参数同名）。模式切换由常驻 daemon 直接托管执行，无需重启 daemon，原有标签页、独占租约与短 tab ID 保持有效。
+Agent 可调用 `ma-browser mode status|headed|headless [--focus] --json` 或 MCP `browser_mode`（`mode` 参数同名）。切换不重启 daemon，原有标签页、独占租约与短 tab ID 保持有效。Windows 上默认也不重启浏览器，只是隐藏或显示窗口；Linux 上会重启浏览器，PID 会变，页面重新加载，填了没提交的内容会丢。别人的浏览器不能切换：用 `cdp attach` 接管的，或默认浏览器不是 ma 自己起的，`mode headed` 和 `mode headless` 会报 `unsupported`；只有一种例外，Windows 上用独立配置目录启动的本机浏览器，可以加 `--browser <id>` 隐藏或显示窗口。窗口已经是有头时，`--focus`（MCP 的 `focus: true`）只在 Windows 上生效。
 
 手工验证左键流程：托盘处于无头模式时，先运行 `.\scripts\check-windows-tray.ps1 -Mode headed -ExpectForeground -DelaySeconds 10`，再左键点击托盘图标，窗口即时弹出置前后检查通过。用其他程序盖住窗口后以 `-DelaySeconds 10` 重复一次。
 
