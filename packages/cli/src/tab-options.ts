@@ -43,6 +43,11 @@ export function newTabOptions(argv: string[] = process.argv): Pick<Request, "vie
   };
 }
 
+/** The new tab's short ID, the one `--json`, `tab list` and `--tab` use. */
+export function tabIdLines(data: ResponseData | undefined): string[] {
+  return data?.tab ? [`Tab ID: ${data.tab}`] : [];
+}
+
 /** Lines about tabs the page opened by itself, which stay in the background. */
 export function openedTabLines(data: ResponseData | undefined): string[] {
   return (data?.openedTabs ?? []).map((t) => `页面开了新标签（留在后台）: ${t.tab} ${t.url}`);

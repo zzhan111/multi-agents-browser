@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newTabOptions, optionValue, viewportSpec } from "../tab-options.js";
+import { newTabOptions, optionValue, tabIdLines, viewportSpec } from "../tab-options.js";
 
 const argv = (line: string) => ["node", "ma-browser", ...line.split(" ").filter(Boolean)];
 
@@ -25,4 +25,9 @@ test("an option without its value is refused; a value that is no number reaches 
   assert.equal(optionValue("--group", argv("open x")), undefined);
   assert.deepEqual(viewportSpec("390x844", argv("viewport 390x844 --dpr three")), { size: "390x844", dpr: "three" });
   assert.deepEqual(viewportSpec(undefined, argv("viewport")), {});
+});
+
+test("a new tab is named by its short ID, the one --json and --tab use", () => {
+  assert.deepEqual(tabIdLines({ tab: "3ced", tabId: "3ABDCCC45326A620922D0C8977F33CED" }), ["Tab ID: 3ced"]);
+  assert.deepEqual(tabIdLines(undefined), []);
 });

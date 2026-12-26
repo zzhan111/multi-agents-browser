@@ -14,7 +14,7 @@ import { hintedError, viewportLabel } from "@ma-browser/shared";
 import { generateId, type Request, type Response } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
-import { groupLines, newTabOptions } from "../tab-options.js";
+import { groupLines, newTabOptions, tabIdLines } from "../tab-options.js";
 import { getSiteHintForDomain } from "./site.js";
 
 export interface OpenOptions {
@@ -74,9 +74,7 @@ export async function openCommand(
       if (response.data?.readyState && response.data.readyState !== "complete") {
         console.log(`注意: 页面还没加载完（readyState: ${response.data.readyState}），内容可能不全，可以先 snapshot 看看`);
       }
-      if (response.data?.tabId) {
-        console.log(`Tab ID: ${response.data.tabId}`);
-      }
+      for (const line of tabIdLines(response.data)) console.log(line);
       if (response.data?.viewport?.emulated) console.log(`视口: ${viewportLabel(response.data.viewport)}`);
       for (const line of groupLines(response.data)) console.log(line);
       // 提示：如果该域名有 site adapter，引导使用

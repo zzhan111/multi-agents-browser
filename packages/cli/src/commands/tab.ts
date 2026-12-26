@@ -15,7 +15,7 @@ import { hintedError } from "@ma-browser/shared";
 import { generateId, type Request, type Response, type TabInfo } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
-import { groupLines, newTabOptions } from "../tab-options.js";
+import { groupLines, newTabOptions, tabIdLines } from "../tab-options.js";
 
 export interface TabOptions {
   json?: boolean;
@@ -167,6 +167,7 @@ export async function tabCommand(
         case "tab_new": {
           const url = response.data?.url ?? "about:blank";
           console.log(`已创建新标签页: ${url}`);
+          for (const line of tabIdLines(response.data)) console.log(line);
           for (const line of groupLines(response.data)) console.log(line);
           break;
         }

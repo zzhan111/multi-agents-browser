@@ -40,9 +40,8 @@ export async function traceCommand(
 
   switch (subCommand) {
     case "start": {
-      const status = data?.traceStatus;
       console.log("开始录制用户操作");
-      console.log(`标签页 ID: ${status?.tabId || 'N/A'}`);
+      console.log(`Tab ID: ${data?.tab}`);
       console.log("\n在浏览器中进行操作，完成后运行 'ma-browser trace stop' 停止录制");
       break;
     }
@@ -97,7 +96,7 @@ export async function traceCommand(
     case "status": {
       const status = data?.traceStatus;
       if (status?.recording) {
-        console.log(`录制中 (标签页 ${status.tabId})`);
+        console.log(`录制中 (标签页 ${data?.tab})`);
         console.log(`已录制 ${status.eventCount} 个事件`);
       } else {
         console.log("未在录制");
