@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Batch 3, browser tiers (items 11, 12, 15).
+// Batch 3, browser tiers (items 11 and 12). Everything here is headless; windows
+// (item 15, the orange window's class) are checked by e2e-b4-08 and e2e-b4-11 on
+// a private X server, never on a desktop somebody uses.
 //   gray:   `isolated start` gives a disposable browser (temp profile, no cookies,
 //           random loopback port, headless by default); two run side by side;
 //           `isolated stop` leaves no directory, process or port behind, and the
@@ -7,9 +9,6 @@
 //   orange: with the orange marker the daemon launches ma's own login browser on a
 //           random loopback port (never 19825), reports it managed, keeps it across
 //           a daemon restart, and never adopts another debuggable browser.
-//   item 15 (Hyprland only): a headed window moved out of the viewport either
-//           screenshots or fails within 10 s without sending the caller back to
-//           `tab select`. Windows open without focus, off screen, and are closed.
 // Usage: CHROMIUM=<chrome> node scripts/e2e-batch3-tiers.mjs [dist]
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -21,7 +20,6 @@ import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
-const HYPR = !!process.env.HYPRLAND_INSTANCE_SIGNATURE && !process.env.CI;
 const h = await startHarness();
 const { cli, origin, check } = h;
 const me = { BB_SESSION_ID: "tiers" };
@@ -60,19 +58,6 @@ function hintProblem(hint) {
   const repeated = sentences.find((x, i) => sentences.indexOf(x) !== i);
   return repeated ? `repeated "${repeated}"` : null;
 }
-/** A screenshot of an off-screen window: an image, or within 10 s an error that does not send the caller to tab select. */
-function offscreenShot(r, ms) {
-  assert.ok(ms < 10000, `took ${Math.round(ms)}ms`);
-  if (r.success) return "image";
-  assert.equal(r.code, "screenshot_timeout", JSON.stringify(r));
-  assert.doesNotMatch(r.action ?? "", /tab select/, "next step is not tab select");
-  assert.match(r.hint, /点亮屏幕/);
-  assert.equal(hintProblem(r.hint), null, r.hint);
-  assert.ok(!r.error.includes(r.hint), "the hint is not repeated in the error");
-  return r.code;
-}
-const hypr = (...a) => execFileSync("hyprctl", a, { encoding: "utf8" });
-const clientsOf = (cls) => JSON.parse(hypr("clients", "-j")).filter((c) => c.class === cls);
 
 // The fixture page sets a cookie, so a profile that shares state would show it.
 await h.run(async () => {
@@ -170,9 +155,8 @@ await h.run(async () => {
       // A decoy debuggable browser saved as attached by an earlier run: orange
       // must not restore it. (BB_CDP_DISCOVERY=all is not used here: its scan
       // always includes 19825, which would reach the user's Work browser.)
-      ...(HYPR ? { MA_BROWSER_HEADLESS: "0" } : { MA_BROWSER_HEADLESS: "1" }),
+      MA_BROWSER_HEADLESS: "1",
     });
-    let rule = null;
     let decoy = null;
     const run = (args) => new Promise((r, j) => execFile(process.execPath, [join(h.dist, "cli.js"), ...args, "--json"], { env, timeout: 60000 }, (e, so) => { try { r(JSON.parse(so)); } catch { j(new Error(`${args.join(" ")}: ${so || e?.message}`)); } }));
     let daemon;
@@ -192,11 +176,6 @@ await h.run(async () => {
       seedNewProfileLocalState(join(home, "decoy"));
       decoy = spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${decoyPort}`, `--user-data-dir=${join(home, "decoy")}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
       for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${decoyPort}/json/version`); break; } catch { await sleep(100); } }
-      if (HYPR) {
-        // Off screen and never focused, so the test does not take over the desktop.
-        rule = `ma_e2e_orange_rule_${process.pid}`;
-        hypr("eval", `${rule} = hl.window_rule({ match = { class = "^ma-browser-orange$" }, float = true, no_initial_focus = true, move = "6000 6000", suppress_event = "activate activatefocus" })`);
-      }
       await startDaemon();
       const st = await run(["status"]);
       const main = st.browsers.find((b) => b.default);
@@ -214,12 +193,6 @@ await h.run(async () => {
       const pid = Number(readFileSync(join(home, "browser", "browser-pid"), "utf8"));
       const cmdline = cmdlineOf(pid);
       assert.ok(cmdline.includes(`--user-data-dir=${profile}`), "runs on ma's profile");
-      if (HYPR) {
-        assert.ok(cmdline.includes("--class=ma-browser-orange"), "window class names the orange tier");
-        for (let i = 0; i < 30 && !clientsOf("ma-browser-orange").length; i++) await sleep(200);
-        assert.equal(clientsOf("ma-browser-orange").filter((c) => c.pid === pid).length >= 1, true, "hyprctl clients shows the orange window");
-        console.log("  hyprctl: window class ma-browser-orange");
-      }
       console.log(`  orange browser pid ${pid} on 127.0.0.1:${port}, profile ${profile}`);
 
       // Restart: the same browser is found again and still reported managed.
@@ -232,10 +205,9 @@ await h.run(async () => {
       assert.equal(main2.managed, true);
       assert.ok(alive(pid));
     } finally {
-      if (rule) hypr("eval", `${rule}:set_enabled(false)`);
       if (daemon) { daemon.kill("SIGTERM"); await new Promise((r) => (daemon.exitCode !== null ? r() : daemon.once("exit", r))); }
       const pid = Number(readFileSync(join(home, "browser", "browser-pid"), "utf8").trim() || 0);
-      // Close it the way a user would, so the compositor never sees a hung window.
+      // Close it the way a user would.
       try {
         const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${readFileSync(join(home, "browser", "cdp-port"), "utf8").trim()}/json/version`)).json();
         const ws = new WebSocket(webSocketDebuggerUrl);
@@ -246,63 +218,10 @@ await h.run(async () => {
       if (pid && alive(pid)) { try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch {} } }
       if (decoy) { decoy.kill(); await new Promise((r) => (decoy.exitCode !== null || decoy.signalCode !== null ? r() : decoy.once("exit", r))); }
       for (let i = 0; i < 50 && pid && alive(pid); i++) await sleep(100);
-      if (HYPR) for (let i = 0; i < 30 && clientsOf("ma-browser-orange").length; i++) await sleep(100);
       // Helpers (crashpad, GPU) leave the group a moment after the browser.
       if (pid) { try { process.kill(-pid, "SIGKILL"); } catch {} }
       await sleep(300);
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
-
-  if (HYPR) {
-    await check("item 15: a headed window outside the viewport screenshots or fails fast, never pointing at tab select again", async () => {
-      const rule = `ma_e2e_gray_rule_${process.pid}`;
-      hypr("eval", `${rule} = hl.window_rule({ match = { class = "^ma-browser-gray$" }, float = true, no_initial_focus = true, move = "6000 6000", suppress_event = "activate activatefocus" })`);
-      let id;
-      let mine = () => [];
-      try {
-        const focused = JSON.parse(hypr("activewindow", "-j")).address;
-        const a = await cli(me, ["isolated", "start", "--headed"]);
-        id = a.data.browser;
-        // Only this run's window: another run may have a gray window open too.
-        const pid = JSON.parse(readFileSync(join(a.data.isolated.dir, "owner.json"), "utf8")).pid;
-        mine = () => clientsOf("ma-browser-gray").filter((c) => c.pid === pid);
-        const tab = (await cli(me, ["open", `${origin}/offscreen`, "--browser", id])).data.tab;
-        let win;
-        for (let i = 0; i < 30 && !(win = mine()[0]); i++) await sleep(200);
-        assert.ok(win, "hyprctl shows the gray window");
-        hypr("dispatch", `hl.dsp.window.move({ x = 8000, y = 8000, window = "address:${win.address}" })`);
-        await sleep(500);
-        const mon = JSON.parse(hypr("monitors", "-j"));
-        const at = mine()[0].at;
-        assert.ok(!mon.some((m) => at[0] < m.x + m.width && at[1] < m.y + m.height && at[0] >= m.x - 1e4), `window at ${at} is outside every monitor`);
-        await cli(me, ["tab", "select", "--id", tab]);
-        const t = performance.now();
-        const r = await cli(me, ["screenshot", join(h.home, "off.png"), "--tab", tab], { allowFailure: true });
-        const ms = performance.now() - t;
-        console.log(`  off-screen headed window: ${offscreenShot(r, ms)} in ${Math.round(ms)}ms`);
-        // Minimised as well.
-        const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${a.data.isolated.port}/json/version`)).json();
-        const ws = new WebSocket(webSocketDebuggerUrl);
-        await new Promise((res, rej) => { ws.once("open", res); ws.once("error", rej); });
-        let n = 0;
-        const send = (method, params) => new Promise((res) => { const id = ++n; const on = (d) => { const m = JSON.parse(String(d)); if (m.id === id) { ws.off("message", on); res(m); } }; ws.on("message", on); ws.send(JSON.stringify({ id, method, params })); });
-        const targetId = (await send("Target.getTargets", {})).result.targetInfos.find((x) => x.type === "page" && x.url.endsWith("/offscreen")).targetId;
-        const { windowId } = (await send("Browser.getWindowForTarget", { targetId })).result;
-        await send("Browser.setWindowBounds", { windowId, bounds: { windowState: "minimized" } });
-        const state = (await send("Browser.getWindowForTarget", { targetId })).result.bounds.windowState;
-        ws.close();
-        await sleep(300);
-        const t2 = performance.now();
-        const r2 = await cli(me, ["screenshot", join(h.home, "min.png"), "--tab", tab], { allowFailure: true });
-        const ms2 = performance.now() - t2;
-        console.log(`  minimised (window state ${state}): ${offscreenShot(r2, ms2)} in ${Math.round(ms2)}ms${r2.success ? "" : `; hint: ${r2.hint}`}`);
-        assert.equal(JSON.parse(hypr("activewindow", "-j")).address, focused, "the user's focus never moved");
-      } finally {
-        if (id) await cli(me, ["isolated", "stop", id], { allowFailure: true });
-        hypr("eval", `${rule}:set_enabled(false)`);
-      }
-      assert.equal(mine().length, 0, "window closed");
-    });
-  }
 });

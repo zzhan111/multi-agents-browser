@@ -18,7 +18,9 @@ display=""
 for _ in $(seq 20); do
   n=$((100 + RANDOM % 900))
   if [ -e "/tmp/.X$n-lock" ] || [ -e "/tmp/.X11-unix/X$n" ]; then continue; fi
-  Xvfb ":$n" -screen 0 1280x900x24 -nolisten tcp >/dev/null 2>&1 &
+  # -noreset: otherwise the server restarts whenever its last client leaves, as the
+  # probe below does, and can drop a window manager that is just connecting.
+  Xvfb ":$n" -screen 0 1280x900x24 -nolisten tcp -noreset >/dev/null 2>&1 &
   xvfb=$!
   for _ in $(seq 100); do
     # Ask the server: its socket file is there a moment before it answers.
@@ -43,4 +45,5 @@ for _ in $(seq 100); do
   sleep 0.1
 done
 [ -n "$focused" ] || { echo "with-xvfb: the window standing for the user's did not come up" >&2; exit 1; }
+echo "with-xvfb: private X server on display $DISPLAY"
 "$@"

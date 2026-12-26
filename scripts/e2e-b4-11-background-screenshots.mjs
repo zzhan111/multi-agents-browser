@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Batch 4 item 11: 20 screenshots in a row of the same background tab, its
 // color changed before each: every one within 5 s and showing the new color.
-// With a window (E2E_HEADED=1) also 5 minimised and 5 on another workspace. A picture from the foreground is the same picture. CLI and MCP.
+// With a window (E2E_HEADED=1) also 5 minimised, 5 pushed off screen and 5 on another
+// workspace. A picture from the foreground is the same picture. CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-11-background-screenshots.mjs [dist]
-import { HEADED, HYPR, X11, assert, diffPng, hypr, runBatch4, sleep, xdo } from "./lib/e2e-batch4.mjs";
+import { HEADED, assert, diffPng, runBatch4, sleep, xdo } from "./lib/e2e-batch4.mjs";
 
 await runBatch4(async (h) => {
   const user = await h.surface("CLI", "the-user");
@@ -43,19 +44,20 @@ await runBatch4(async (h) => {
         assert.equal(h.focused(), focus);
         await h.spy.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "normal" } });
         await sleep(500);
-      }
-      if (HYPR) {
-        const win = () => JSON.parse(hypr("clients", "-j")).find((w) => w.class === h.windowClass);
-        const home = win().workspace.id;
-        hypr("dispatch", `hl.dsp.window.move({ workspace = "special:ma-e2e", follow = false, silent = true, window = "address:${win().address}" })`);
-        await sleep(500);
-        assert.notEqual(win().workspace.id, home, `the window is on another workspace: ${JSON.stringify(win().workspace)}`);
-        await series(`window on workspace ${win().workspace.name}`, 5);
-        assert.equal(h.focused(), focus);
-        hypr("dispatch", `hl.dsp.window.move({ workspace = "${home}", follow = false, silent = true, window = "address:${win().address}" })`);
-      }
-      if (X11) {
+        await h.lookAway(); // a restored window gets the focus
+
         const win = xdo("search", "--onlyvisible", "--class", h.windowClass).split("\n")[0];
+        const [width] = xdo("getdisplaygeometry").split(" ").map(Number);
+        const x = () => Number(/^X=(-?\d+)$/m.exec(xdo("getwindowgeometry", "--shell", win))[1]);
+        const home = x();
+        xdo("windowmove", win, String(width + 1000), "0");
+        await sleep(500);
+        // The window manager keeps a strip of it on screen.
+        assert.ok(x() >= width - 100, `the window is all but off screen: x ${x()} of ${width}`);
+        await series(`window ${width - x()} px short of off screen`, 5);
+        assert.equal(h.focused(), focus);
+        xdo("windowmove", win, String(home), "0");
+
         xdo("set_desktop_for_window", win, "1");
         await sleep(500);
         assert.deepEqual([xdo("get_desktop_for_window", win), xdo("get_desktop")], ["1", "0"], "the window is on another workspace");

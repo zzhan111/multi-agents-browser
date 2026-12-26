@@ -3,11 +3,9 @@
 // over both surfaces (CLI and MCP), and an observer with its own connection to
 // the browser, so that what a check asserts never comes from the daemon itself.
 //
-// E2E_HEADED=1 (with DISPLAY or WAYLAND_DISPLAY) runs the browser with a window.
-// scripts/lib/with-xvfb.sh gives it a private X server; on Hyprland the window
-// opens floating and never takes focus. A Wayland window
-// draws nothing while the session is locked or the screen is off; with
-// E2E_BROWSER_ARGS=--ozone-platform=x11 it does.
+// E2E_HEADED=1 runs the browser with a window, only ever on the private X server
+// of scripts/lib/with-xvfb.sh (`pnpm test:e2e:headed`): on a desktop the harness
+// refuses, because the tests would work in front of whoever is using it.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,15 +15,15 @@ import { inflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import WebSocket from "ws";
-import { sleep, startHarness } from "./e2e-sessions-harness.mjs";
+import { PRIVATE_DISPLAY, sleep, startHarness } from "./e2e-sessions-harness.mjs";
 
 export { assert, sleep };
 export const HEADED = process.env.E2E_HEADED === "1";
-export const HYPR = HEADED && !!process.env.HYPRLAND_INSTANCE_SIGNATURE;
-export const hypr = (...a) => execFileSync("hyprctl", a, { encoding: "utf8" });
-/** Private X server of scripts/lib/with-xvfb.sh: xdotool sees and moves its windows. */
-export const X11 = HEADED && !HYPR && (() => { try { execFileSync("xdotool", ["version"]); return true; } catch { return false; } })();
-export const xdo = (...a) => execFileSync("xdotool", a, { encoding: "utf8" }).trim();
+/** xdotool sees and moves the windows of the private X server, and no others. */
+export const xdo = (...a) => {
+  assert.ok(PRIVATE_DISPLAY, "xdotool is only for the private X server");
+  return execFileSync("xdotool", a, { encoding: "utf8" }).trim();
+};
 
 const page = (title, body, { meta = true } = {}) => `<!doctype html><html><head><meta charset="utf-8">
 ${meta ? `<meta name="viewport" content="width=device-width,initial-scale=1">` : ""}<title>${title}</title>
@@ -53,7 +51,8 @@ const PAGES = {
     <p><a id="cancelled" target="_blank" href="/opened?by=cancelled" onclick="event.preventDefault(); window.cancelled = 1">Cancelled link</a></p>
     <p><a id="same" href="/next">Same tab link</a></p>
     <p><a id="file" target="_blank" href="/file.bin">File link</a></p>
-    <p><button id="popup" onclick="window.open('/opened?by=popup', 'signin', 'width=400,height=300')">Popup button</button></p>`),
+    <p><button id="popup" onclick="window.open('/opened?by=popup', 'signin', 'width=400,height=300')">Popup button</button></p>
+    <p><button id="feature" onclick="window.open('/opened?by=feature', 'x', 'popup')">Feature button</button></p>`),
   "/opened": page("opened", `<p>opened by the page</p>`),
 };
 
@@ -102,7 +101,7 @@ export function diffPng(a, b, over = 2) {
 }
 
 /** An observer with its own browser connection. */
-async function connectSpy(cdpPort) {
+export async function connectSpy(cdpPort) {
   const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json();
   const ws = new WebSocket(webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.once("open", r); ws.once("error", j); });
@@ -151,6 +150,8 @@ async function connectSpy(cdpPort) {
     /** Path of the page in front, per window. */
     active: async () => (await inExtension("chrome.tabs.query({ active: true }).then((t) => t.map((x) => x.url || x.pendingUrl))")).map((u) => u.replace(/^https?:\/\/[^/]+/, "")).join(" | "),
     groups: () => inExtension(`chrome.tabGroups.query({}).then((gs) => Promise.all(gs.map(async (g) => ({ title: g.title, color: g.color, tabs: (await chrome.tabs.query({ groupId: g.id })).map((t) => (t.url || t.pendingUrl).replace(/^https?:\\/\\/[^/]+/, "")) }))))`),
+    /** Names of the extensions loaded over the debugging port. */
+    extensions: async () => (await send("Extensions.getExtensions")).extensions.map((e) => e.name),
     /** What the page itself sees. */
     view: (targetId) => evalIn(targetId, `({ innerWidth, innerHeight, dpr: devicePixelRatio, narrow: matchMedia("(max-width: 640px)").matches, coarse: matchMedia("(pointer: coarse)").matches, touch: navigator.maxTouchPoints, ua: navigator.userAgent, platform: navigator.platform, uaMobile: navigator.userAgentData?.mobile })`),
   };
@@ -160,7 +161,7 @@ async function connectSpy(cdpPort) {
 function cliSurface(h, env, cwd) {
   const run = (args, options = {}) => new Promise((resolveP) => {
     execFile(process.execPath, [join(h.dist, "cli.js"), ...args, "--json"], {
-      env: { ...h.baseEnv, BB_BROWSER_HOME: h.home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${h.cdpPort}`, ...env },
+      env: { ...h.baseEnv, ...h.clientEnv(), ...env },
       cwd: options.cwd ?? cwd, timeout: 60_000,
     }, (error, stdout) => {
       let json;
@@ -169,7 +170,7 @@ function cliSurface(h, env, cwd) {
     });
   });
   const flags = (args, names) => names.flatMap((n) => (args[n] === undefined || args[n] === false ? [] : args[n] === true ? [`--${n}`] : [`--${n}`, String(args[n])]));
-  const NEW_TAB = ["group", "front", "viewport", "device", "dpr", "mobile", "touch"];
+  const NEW_TAB = ["browser", "group", "front", "viewport", "device", "dpr", "mobile", "touch"];
   const refOf = async (args) => {
     const snap = await run(["snapshot", "-i", ...flags(args, ["tab"])]);
     const id = (await h.spy.evalIn(await h.targetOf(args.tab), `document.querySelector(${JSON.stringify(args.selector)}).id`));
@@ -193,6 +194,7 @@ function cliSurface(h, env, cwd) {
     download: async (a) => ["download", await refOf(a), "--out", a.dir, ...flags(a, ["tab"])],
     refresh: (a) => ["refresh", ...flags(a, ["tab"])],
     close: (a) => ["tab", "close", "--id", a.tab],
+    tab_list: () => ["tab", "list"],
     tab_claim: (a) => ["tab", "claim", "--id", a.tab],
     tab_release: (a) => ["tab", "release", "--id", a.tab],
   };
@@ -250,13 +252,9 @@ export async function runBatch4(main, options = {}) {
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
   const port = site.address().port;
 
-  let rule = null;
-  const cls = `ma-e2e-b4-${process.pid}`;
-  if (HYPR) {
-    rule = `ma_e2e_b4_rule_${process.pid}`;
-    hypr("eval", `${rule} = hl.window_rule({ match = { class = "^${cls}$" }, float = true, no_initial_focus = true, size = "900 700", move = "40 40", suppress_event = "activate activatefocus" })`);
-  }
-  const h = await startHarness({ ...options, headed: HEADED, browserArgs: ["--window-size=900,700", ...(HEADED ? [`--class=${cls}`, ...(process.env.E2E_BROWSER_ARGS ?? "").split(" ").filter(Boolean)] : [])] });
+  // The daemon names the window of a browser it starts itself.
+  const cls = options.ownBrowser ? "ma-browser-orange" : `ma-e2e-b4-${process.pid}`;
+  const h = await startHarness({ ...options, headed: HEADED, browserArgs: ["--window-size=900,700", ...(HEADED ? [...(options.ownBrowser ? [] : [`--class=${cls}`]), ...(process.env.E2E_BROWSER_ARGS ?? "").split(" ").filter(Boolean)] : [])] });
   // Downloads stay in the test's own directory, not in ~/Downloads.
   const downloads = join(h.home, "downloads");
   mkdirSync(join(h.home, "browser", "profile", "Default"), { recursive: true });
@@ -287,11 +285,11 @@ export async function runBatch4(main, options = {}) {
       return s;
     },
     surfaces: async (session) => [await h.surface("CLI", `${session}-cli`), await h.surface("MCP", `${session}-mcp`)],
-    /** The window with the keyboard focus, or null where that cannot be told. */
-    focused: () => (HYPR ? JSON.parse(hypr("activewindow", "-j")).address ?? "none" : X11 ? xdo("getactivewindow", "getwindowname") : null),
-    /** The user works in another window (on Hyprland the browser never had the focus). */
+    /** The window with the keyboard focus, or null without windows. */
+    focused: () => (HEADED ? xdo("getactivewindow", "getwindowname") : null),
+    /** The user works in another window. */
     async lookAway() {
-      if (!X11) return;
+      if (!HEADED) return;
       xdo("windowactivate", "--sync", xdo("search", "--name", "^user-window$"));
       assert.equal(h.focused(), "user-window");
     },
@@ -312,6 +310,5 @@ export async function runBatch4(main, options = {}) {
   } finally {
     site.close();
     site.closeAllConnections();
-    if (rule) hypr("eval", `${rule}:set_enabled(false)`);
   }
 }

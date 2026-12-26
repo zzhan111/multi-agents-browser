@@ -1,5 +1,5 @@
 // What the user looks at, recorded around each command: the browser's active
-// tab, and on Hyprland the focused window.
+// tab, and with E2E_HEADED=1 the focused window.
 import { assert } from "./e2e-batch4.mjs";
 
 /** Run the usual commands on `tab`; after each one, the foreground must still be `front`. */

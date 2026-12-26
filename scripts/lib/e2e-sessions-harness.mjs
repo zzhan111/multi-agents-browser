@@ -2,7 +2,7 @@
 // an isolated Chromium + --strict-cdp daemon + BB_BROWSER_HOME, a fixture
 // site, and a CLI runner whose session comes only from the env it is given.
 import { execFile, spawn } from "node:child_process";
-import { mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -18,16 +18,27 @@ export const freePort = async () => {
     if (ok) return port;
   }
 };
+/**
+ * Whether windows may be opened: only on a private X server with a display number
+ * of 100 to 999 (scripts/lib/with-xvfb.sh), never on somebody's desktop.
+ */
+export const PRIVATE_DISPLAY = /^:[1-9]\d\d(\.\d+)?$/.test(process.env.DISPLAY ?? "") && !process.env.WAYLAND_DISPLAY;
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 // Host session variables are stripped so only what a check passes in counts.
-const HOST_VARS = ["BB_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "PI_SESSION_ID", "AMP_CURRENT_THREAD_ID", "AMP_THREAD_ID"];
+const DESKTOP_VARS = PRIVATE_DISPLAY ? [] : ["DISPLAY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE"];
+const HOST_VARS = [...DESKTOP_VARS, "BB_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "PI_SESSION_ID", "AMP_CURRENT_THREAD_ID", "AMP_THREAD_ID"];
 // No test daemon may take the desktop's display variables from the real user manager.
 const baseEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !HOST_VARS.includes(k))), MA_BROWSER_SYSTEMCTL: process.env.MA_BROWSER_SYSTEMCTL ?? "/bin/false" };
 
-export async function startHarness({ daemonEnv = {}, headed = false, browserArgs = [] } = {}) {
+/**
+ * `ownBrowser`: the daemon starts its managed browser itself (the orange tier, on
+ * a port Chromium picks) instead of being pinned to one the harness started.
+ */
+export async function startHarness({ daemonEnv = {}, headed = false, browserArgs = [], ownBrowser = false } = {}) {
+  if (headed && !PRIVATE_DISPLAY) throw new Error("a browser with a window needs a private X server on display :100 to :999: run `pnpm test:e2e:headed`");
   const dist = resolve(process.argv[2] ?? "dist");
   const home = mkdtempSync(join(tmpdir(), "ma-e2e-s-"));
-  const cdpPort = await freePort();
+  let cdpPort = await freePort();
   const httpPort = await freePort();
   const children = new Set();
 
@@ -52,9 +63,9 @@ export async function startHarness({ daemonEnv = {}, headed = false, browserArgs
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
   const origin = `http://127.0.0.1:${site.address().port}`;
 
-  async function startBrowser(port, profile) {
+  async function startBrowser(port, profile, { window = headed } = {}) {
     seedNewProfileLocalState(profile);
-    const proc = spawn(CHROMIUM, [...(headed ? [] : ["--headless=new"]), ...browserArgs, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--disable-crash-reporter", "--disable-features=SpareRendererForSitePerProcess", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
+    const proc = spawn(CHROMIUM, [...(window ? [] : ["--headless=new"]), ...browserArgs, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--disable-crash-reporter", "--disable-features=SpareRendererForSitePerProcess", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
     children.add(proc);
     for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); return proc; } catch { await sleep(100); } }
     throw new Error("Chromium did not expose CDP");
@@ -66,23 +77,48 @@ export async function startHarness({ daemonEnv = {}, headed = false, browserArgs
     return (await fetch(`http://127.0.0.1:${httpPort}/status`, { headers: { authorization: `Bearer ${token}` } })).json();
   }
   let daemon;
+  const browserFile = (name) => join(home, "browser", name);
+  if (ownBrowser) {
+    mkdirSync(join(home, "browser"), { recursive: true });
+    writeFileSync(browserFile("orange"), "");
+    writeFileSync(browserFile("chromium"), `#!/bin/sh\nexec '${CHROMIUM}' "$@" ${browserArgs.map((a) => `'${a}'`).join(" ")}\n`, { mode: 0o755 });
+  }
   async function startDaemon(env = daemonEnv) {
     rmSync(join(home, "daemon.json"), { force: true });
-    daemon = spawn(process.execPath, [join(dist, "daemon.js"), "--port", String(httpPort), "--cdp-port", String(cdpPort), "--strict-cdp"], { env: { ...baseEnv, BB_BROWSER_HOME: home, ...env }, stdio: "ignore" });
+    const [args, own] = ownBrowser
+      ? [[], { MA_BROWSER_EXECUTABLE: browserFile("chromium"), MA_BROWSER_HEADLESS: headed ? "0" : "1" }]
+      : [["--cdp-port", String(cdpPort), "--strict-cdp"], {}];
+    daemon = spawn(process.execPath, [join(dist, "daemon.js"), "--port", String(httpPort), ...args], { env: { ...baseEnv, BB_BROWSER_HOME: home, ...own, ...env }, stdio: "ignore" });
     children.add(daemon);
     for (let i = 0; i < 100; i++) {
-      try { if ((await status()).cdpConnected) return; } catch { /* not up yet */ }
+      try {
+        if ((await status()).cdpConnected) {
+          if (ownBrowser) cdpPort = Number(readFileSync(browserFile("cdp-port"), "utf8"));
+          return;
+        }
+      } catch { /* not up yet */ }
       await sleep(200);
     }
     throw new Error(`daemon did not become ready (exit ${daemon.exitCode})`);
   }
   async function stopDaemon() { if (daemon) await stopped(daemon); }
+  /** The managed browser outlives its daemon; it leads its own process group. */
+  async function stopOwnBrowser() {
+    const pid = Number(readFileSync(browserFile("browser-pid"), "utf8"));
+    const signal = (name) => { try { process.kill(-pid, name); return true; } catch { return false; } };
+    signal("SIGTERM");
+    for (let i = 0; i < 50 && signal(0); i++) await sleep(100);
+    signal("SIGKILL");
+  }
+
+  /** What a client needs to reach this daemon, and never another one. */
+  const clientEnv = () => ({ BB_BROWSER_HOME: home, ...(ownBrowser ? { MA_BROWSER_NO_LAUNCH: "1" } : { BB_BROWSER_CDP_URL: `http://127.0.0.1:${cdpPort}` }) });
 
   /** Run the CLI with exactly `env` as the caller's session environment. */
   function cli(env, args, { allowFailure = false } = {}) {
     return new Promise((resolveP, reject) => {
       execFile(process.execPath, [join(dist, "cli.js"), ...args, "--json"], {
-        env: { ...baseEnv, BB_BROWSER_HOME: home, BB_BROWSER_CDP_URL: `http://127.0.0.1:${cdpPort}`, ...env },
+        env: { ...baseEnv, ...clientEnv(), ...env },
         timeout: 60000,
       }, (error, stdout) => {
         let json;
@@ -105,7 +141,7 @@ export async function startHarness({ daemonEnv = {}, headed = false, browserArgs
   }
   async function run(main) {
     try {
-      await startBrowser(cdpPort, join(home, "browser", "profile"));
+      if (!ownBrowser) await startBrowser(cdpPort, join(home, "browser", "profile"));
       await startDaemon();
       await main();
       console.log(results.join("\n"));
@@ -116,11 +152,12 @@ export async function startHarness({ daemonEnv = {}, headed = false, browserArgs
       process.exitCode = 1;
     } finally {
       for (const child of children) await stopped(child);
+      if (ownBrowser) await stopOwnBrowser().catch(() => {});
       site.close();
       await sleep(300);
       rmSync(home, { recursive: true, force: true });
     }
   }
 
-  return { dist, home, baseEnv, cdpPort, httpPort, origin, cli, status, startDaemon, stopDaemon, startBrowser, stopped, daemonLog, check, run };
+  return { dist, home, baseEnv, clientEnv, get cdpPort() { return cdpPort; }, httpPort, origin, cli, status, startDaemon, stopDaemon, startBrowser, stopped, daemonLog, check, run };
 }
