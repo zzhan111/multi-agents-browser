@@ -5,6 +5,28 @@
 > `bb-browser` wording and upstream links (github.com/epiral/bb-browser) for
 > historical accuracy. New entries use the new names.
 
+## [0.14.3](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.2...v0.14.3) (2026-12-28)
+
+
+### Features
+
+* **cli:** viewport command, and --group, --front and --viewport for new tabs ([db6c8ec](https://github.com/zzhan111/multi-agents-browser/commit/db6c8ecc4c61a73cd3ef299bcffb65bf82798c43))
+* **daemon:** phone viewports, background work and tab groups ([ad8037b](https://github.com/zzhan111/multi-agents-browser/commit/ad8037b278f52411c670c101de06382d88e5631e))
+* **mcp:** browser_viewport, and group, front and viewport for new tabs ([e50b9d8](https://github.com/zzhan111/multi-agents-browser/commit/e50b9d893a928285b945103660d8809d5228be2f))
+* **windows:** add a ma-browser launcher for Git Bash ([8a9b43f](https://github.com/zzhan111/multi-agents-browser/commit/8a9b43ff784f3b61969e70a948b4f60dd48a374d))
+
+
+### Bug Fixes
+
+* **cli:** exit non-zero when a command fails with --json ([f8f3284](https://github.com/zzhan111/multi-agents-browser/commit/f8f328493c293439cd093e5d10c95ce86c6b8e24))
+* **cli:** print short tab IDs in open, tab new and trace ([45021ed](https://github.com/zzhan111/multi-agents-browser/commit/45021ed4c62ec69dbbf204943b991edc4f1f2a81))
+* **daemon:** name the selector of a covered click target ([d818a48](https://github.com/zzhan111/multi-agents-browser/commit/d818a48f8afb94aafbd5398c29e34e8ba514bd50))
+* **daemon:** never load the tab-group extension into an attached browser ([09b97e1](https://github.com/zzhan111/multi-agents-browser/commit/09b97e1f55c838caf165d8f47b04f9e293de4ad9))
+* **daemon:** report the default browser as managed only when it is ma-browser's own ([4426d8d](https://github.com/zzhan111/multi-agents-browser/commit/4426d8dfe47110f0d6a4f824785c966ed0c0720d))
+* **daemon:** start the browser once the graphical session is up ([a11dccb](https://github.com/zzhan111/multi-agents-browser/commit/a11dccb07eb08de68d0e425b905e98bf15d7999e))
+* **shared:** strip a trailing backslash from profile paths ([08961a0](https://github.com/zzhan111/multi-agents-browser/commit/08961a0347a5fda0a04f538ba780f42ea39fa96e))
+* **windows:** show the managed window without activating it ([78a6b7b](https://github.com/zzhan111/multi-agents-browser/commit/78a6b7b1704fe44976c2893dcff96727d076d6e1))
+
 ## [0.14.2](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.1...v0.14.2) (2026-12-23)
 
 
