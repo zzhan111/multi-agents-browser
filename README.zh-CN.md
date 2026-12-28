@@ -251,7 +251,7 @@ BB_COMMAND_TIMEOUT_MS=90000 ma-browser eval "..."                # 所有 action
 
 超时错误会标明卡在哪里：`[cdp]`（浏览器没有响应某个 CDP 调用，附方法名）、`[dispatch]`（daemon 侧逻辑未完成，例如排在同一 tab 上一个卡住的命令后面）、`[queue]`（没有空闲命令槽）、`[cdp_connect]`（浏览器始终未连上）。如果 daemon 完全没有响应，客户端会探测 `/status`，区分“命令卡住”和“daemon 无响应/重启中”。
 
-超时的命令会被取消：还在排队的不再执行，正在执行的不再向浏览器发后续调用，所以报了超时的点击不会事后发生。后台标签、最小化的窗口、别的工作区里的窗口都能直接截图，不会切到前台；仍然拿不到画面时（例如熄屏、锁屏），截图 8 秒后报 `screenshot_timeout`。MCP 和 daemon 的连接在命令发出后断开时，只重发只读命令（snapshot、screenshot、get 等），其他命令返回 `outcome_unknown`，由 agent 先查看页面再决定是否重试。
+超时的命令会被取消：还在排队的不再执行，正在执行的不再向浏览器发后续调用，所以报了超时的点击不会事后发生。后台标签、最小化的窗口、别的工作区里的窗口都能直接截图，不会切到前台；仍然拿不到画面时（例如熄屏、锁屏），截图 8 秒后报 `screenshot_timeout`。Hyprland 等平铺桌面没有最小化，CDP 的 `minimized` 会被忽略。窗口被同一工作区的全屏窗口完全盖住时，合成器不给它出帧，截图约 8 秒后报 `screenshot_timeout`。这时改用 `snapshot`，或者把窗口移到别的工作区；在另一个工作区的窗口可以正常截图。MCP 和 daemon 的连接在命令发出后断开时，只重发只读命令（snapshot、screenshot、get 等），其他命令返回 `outcome_unknown`，由 agent 先查看页面再决定是否重试。
 
 `open` 等页面加载完（`readyState: "complete"`，最多 30 秒）才返回。`wait @ref` 和 `wait <CSS 选择器> [超时毫秒]` 会一直检查到元素出现且可见，超时报 `wait_timeout`（默认 10 秒）；`wait <毫秒>` 仍只是等待。
 

@@ -28,6 +28,7 @@ import {
   validRemoteName,
   quoteValue,
   ACTIVE_TAB_CLICK_NOTE,
+  COVERED_WINDOW_NOTE,
 } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, CommandDef, Request, Response, DaemonInfo } from "@ma-browser/shared";
 import { execFile, spawn } from "node:child_process";
@@ -540,7 +541,7 @@ Key capabilities:
 - browser_network: Capture network requests/responses (API reverse engineering). Supports incremental queries with since: "last_action"
 - browser_console: Read console messages. Supports since/filter/limit
 - browser_errors: Read JavaScript errors. Supports since/limit
-- browser_screenshot: Visual page capture; works on a background tab as it is. With the screen locked or off it may fail with screenshot_timeout after about 8 seconds: selecting the tab does not help, use browser_snapshot instead
+- browser_screenshot: Visual page capture; works on a background tab as it is. With the screen locked or off it may fail with screenshot_timeout after about 8 seconds: selecting the tab does not help, use browser_snapshot instead. ${COVERED_WINDOW_NOTE}
 - browser_viewport: Phone layouts — give one tab a phone size or a device preset (which also switches the user agent), read it back, or reset it. browser_open takes viewport/device too, so the page's first load is already phone-sized
 - browser_tab_list/tab_new: Multi-tab support — use tab parameter (short ID like "c416") for concurrent operations
 - browser_close_all: Close tabs opened by ma-browser during the current MCP session

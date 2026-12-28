@@ -27,6 +27,9 @@ export interface CommandDef {
 /** Where a click takes the foreground after all; e2e-b4-14 keeps the README and SKILL.md in step. */
 export const ACTIVE_TAB_CLICK_NOTE = "On Linux (X11 and Wayland), a real mouse click or touch, as click and download make, has Chromium bring its window to the front if the tab is still the browser's active tab. To avoid that, switch the browser to another tab before leaving it, or work only on background tabs. Windows is not affected. Chromium on Linux does this since version 150 and has no switch for it.";
 
+/** Where a desktop keeps a window from being captured; e2e-b4-14 keeps the README and SKILL.md in step. */
+export const COVERED_WINDOW_NOTE = "Hyprland and other tiling desktops have no minimised windows, and CDP's minimized is ignored there. While a fullscreen window on the same workspace covers the browser window completely, the compositor gives it no frames, and a screenshot fails with screenshot_timeout after about 8 seconds. Use snapshot then, or move the window to another workspace: a window on another workspace screenshots normally.";
+
 // ---------------------------------------------------------------------------
 // Command definitions
 // ---------------------------------------------------------------------------
@@ -111,7 +114,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "screenshot",
     action: "screenshot",
-    description: "Take a screenshot of the visible part of the page. Works on a background tab as it is: never select the tab first. The image is in physical pixels (viewport size times device pixel ratio). While the screen is locked or off the browser may draw nothing: the screenshot then fails with screenshot_timeout after about 8 seconds. Selecting the tab does not help; read the page with snapshot instead.",
+    description: "Take a screenshot of the visible part of the page. Works on a background tab as it is: never select the tab first. The image is in physical pixels (viewport size times device pixel ratio). While the screen is locked or off the browser may draw nothing: the screenshot then fails with screenshot_timeout after about 8 seconds. Selecting the tab does not help; read the page with snapshot instead. " + COVERED_WINDOW_NOTE,
     category: "observe",
     args: z.object({
       tab: z.string().optional().describe("Tab short ID"),

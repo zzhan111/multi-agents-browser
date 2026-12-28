@@ -25,6 +25,11 @@ const examples = (text) => [...text.matchAll(/```bash\n([\s\S]*?)```/g)].flatMap
 const SECTIONS = ["## 在后台干活，不打扰用户", "## 手机视口：测试手机版布局", "### 检查手机版布局"];
 /** Advice to bring a tab forward before using or capturing it. */
 const SELECT_FIRST = /先(用|执行)?\s*`?(ma-browser )?tab select|截图前.{0,20}(tab select|切到前)|(?<!never )select (the|your) tab (first|before)/i;
+/** Measured on a real Hyprland desktop, which the private X server cannot stand in for; so the words are fixed here. */
+const COVERED_WINDOW = {
+  zh: "Hyprland 等平铺桌面没有最小化，CDP 的 minimized 会被忽略。窗口被同一工作区的全屏窗口完全盖住时，合成器不给它出帧，截图约 8 秒后报 screenshot_timeout。这时改用 snapshot，或者把窗口移到别的工作区；在另一个工作区的窗口可以正常截图。",
+  en: "Hyprland and other tiling desktops have no minimised windows, and CDP's minimized is ignored there. While a fullscreen window on the same workspace covers the browser window completely, the compositor gives it no frames, and a screenshot fails with screenshot_timeout after about 8 seconds. Use snapshot then, or move the window to another workspace: a window on another workspace screenshots normally.",
+};
 
 await runBatch4(async (h) => {
   const run = (args) => new Promise((resolve) => {
@@ -61,6 +66,7 @@ await runBatch4(async (h) => {
     described("browser_viewport", ["size", "device", "dpr", "mobile", "touch", "command"]);
     assert.match(tool("browser_screenshot").description, /background/i);
     const instructions = mcp.client.getInstructions();
+    const readme = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
     // No frame while the screen is locked or off: all three say what happens and what to do instead.
     for (const [name, text] of Object.entries({ "SKILL.md": section("### 截图"), instructions, browser_screenshot: tool("browser_screenshot").description })) {
       assert.match(text, /screenshot_timeout/, name);
@@ -68,10 +74,13 @@ await runBatch4(async (h) => {
       assert.match(text, /切标签没有用|[Ss]electing the tab does not help/, name);
       assert.match(text, /snapshot/, name);
     }
+    // A desktop without minimised windows, and a window under a fullscreen one: word for word everywhere.
+    const unquoted = (text) => text.replaceAll("`", "");
+    for (const [name, text] of Object.entries({ "SKILL.md": section("### 截图"), "README.zh-CN.md": readme("README.zh-CN.md") })) assert.ok(unquoted(text).includes(COVERED_WINDOW.zh), `${name} says when the desktop gives a window no frames`);
+    for (const [name, text] of Object.entries({ "README.md": readme("README.md"), instructions, browser_screenshot: tool("browser_screenshot").description })) assert.ok(unquoted(text).includes(COVERED_WINDOW.en), `${name} says when the desktop gives a window no frames`);
     // What takes the foreground, and the one case on Linux where a click does: the same words everywhere.
     for (const word of ["browser_open and browser_tab_new with front: true", "browser_tab_select", "browser_mode with mode headed and focus: true"]) assert.ok(instructions.includes(word), `the MCP instructions name ${word}`);
     for (const word of ["`open --front`", "`tab new --front`", "`tab select`", "`mode headed --focus`", "`browser_open` 和 `browser_tab_new` 的 `front: true`", "`browser_tab_select`", "`browser_mode` 的 `focus: true`"]) assert.ok(section("## 在后台干活，不打扰用户").includes(word), `SKILL.md names ${word}`);
-    const readme = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
     for (const [name, text] of Object.entries({ instructions, browser_click: tool("browser_click").description, browser_download: tool("browser_download").description, "README.md": readme("README.md") })) {
       assert.ok(text.includes(ACTIVE_TAB_CLICK_NOTE), `${name} has the note on clicks on the active tab`);
     }

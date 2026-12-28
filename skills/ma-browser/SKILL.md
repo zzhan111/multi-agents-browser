@@ -298,6 +298,8 @@ ma-browser screenshot path.png --tab <id> # 后台标签、最小化的窗口、
 
 截的是当前可见区域，按物理像素（视口尺寸 × 像素比）。8 秒内拿不到画面会报 `screenshot_timeout`，常见原因是屏幕熄灭或锁屏、页面正忙；切标签没有用，等几秒重试，或改用 `snapshot` 读内容。
 
+Hyprland 等平铺桌面没有最小化，CDP 的 `minimized` 会被忽略。窗口被同一工作区的全屏窗口完全盖住时，合成器不给它出帧，截图约 8 秒后报 `screenshot_timeout`。这时改用 `snapshot`，或者把窗口移到别的工作区；在另一个工作区的窗口可以正常截图。
+
 ### 等待
 
 ```bash
