@@ -3,8 +3,9 @@
  *
  * `main` is the default browser, owned by the daemon's bring-up loop
  * (explicit endpoint > running managed browser > discovered browser > managed
- * launch). Further browsers join through `cdp_attach` (or `BB_BROWSER_CDP_URLS`
- * / `BB_CDP_DISCOVERY=all`) and reconnect on their own if they drop.
+ * launch; "discovered" only with `BB_CDP_DISCOVERY=1`). Further browsers join
+ * through `cdp_attach` (or `BB_BROWSER_CDP_URLS` / `BB_CDP_DISCOVERY=all`) and
+ * reconnect on their own if they drop.
  *
  * All connections share one TabStateManager, so short tab IDs stay globally
  * unique and every tab-scoped call routes to the browser that owns the tab.

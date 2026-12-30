@@ -88,12 +88,16 @@ export function parseCdpAddress(ref: string | number): CdpAddress | null {
   }
 }
 
-/** `BB_CDP_DISCOVERY`: "0" disables scanning, "all" also auto-attaches everything found. Default on. */
+/**
+ * `BB_CDP_DISCOVERY`: "1" scans loopback for a browser to use when ma's own is
+ * not running, "all" also attaches everything found. Off by default: a daemon
+ * drives only browsers it launched or was told about, never another tool's.
+ */
 export function cdpDiscoveryMode(): "off" | "on" | "all" {
   const v = (process.env.BB_CDP_DISCOVERY ?? "").trim().toLowerCase();
-  if (v === "0" || v === "off" || v === "false") return "off";
   if (v === "all") return "all";
-  return "on";
+  if (v === "1" || v === "on" || v === "true") return "on";
+  return "off";
 }
 
 /** Explicit endpoints from `BB_BROWSER_CDP_URL` and the comma-separated `BB_BROWSER_CDP_URLS`. */
@@ -359,8 +363,7 @@ export interface ResolveOptions {
  *
  * The running managed browser wins over other discovered browsers so a daemon
  * restart keeps the agent's profile; other browsers stay available through
- * `cdp attach` (or `BB_CDP_DISCOVERY=all`). Scanning is skipped when
- * `BB_CDP_DISCOVERY=0`.
+ * `cdp attach`. Scanning happens only with `BB_CDP_DISCOVERY=1` or `all`.
  */
 export async function resolveCdpEndpoint(options: ResolveOptions = {}): Promise<ResolvedCdp | null> {
   const exclude = options.exclude ?? new Set<string>();

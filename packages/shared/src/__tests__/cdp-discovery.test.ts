@@ -121,11 +121,18 @@ test("discovery lists browsers with tab counts and ignores non-browser endpoints
   assert.deepEqual(found.map((e) => [e.id, e.tabs, e.managed]), [[String(chrome), 3, false]]);
 });
 
+/** Scanning is opt-in (batch 6 item 8): these tests turn it on. */
+function discoveryOn(): () => void {
+  process.env.BB_CDP_DISCOVERY = "1";
+  return () => { delete process.env.BB_CDP_DISCOVERY; };
+}
+
 test("resolve priority: explicit > running managed > discovered > launch", async () => {
   const explicit = await fakeCdp();
   const managed = await fakeCdp();
   const user = await fakeCdp();
   setManagedPort(managed);
+  const off = discoveryOn();
   try {
     const discover = isolated([user, managed]);
     const a = await resolveCdpEndpoint({ explicit: [{ host: "127.0.0.1", port: explicit }], discover, launch: false });
@@ -140,6 +147,7 @@ test("resolve priority: explicit > running managed > discovered > launch", async
     assert.ok([user, managed].includes(c!.port));
   } finally {
     setManagedPort(null);
+    off();
   }
 });
 
@@ -167,6 +175,7 @@ test("resolve skips unreachable explicit endpoints and excluded browsers", async
   const other = await fakeCdp();
   const dead = await closedPort();
   const discover = isolated([user, other]);
+  const off = discoveryOn();
   const r = await resolveCdpEndpoint({
     explicit: [{ host: "127.0.0.1", port: dead }],
     exclude: new Set([String(Math.min(user, other))]),
@@ -175,6 +184,7 @@ test("resolve skips unreachable explicit endpoints and excluded browsers", async
   });
   assert.deepEqual([r?.port, r?.source], [Math.max(user, other), "discovered"]);
   assert.equal(await resolveCdpEndpoint({ exclude: new Set([String(user), String(other)]), discover, launch: false }), null);
+  off();
 });
 
 // A browser can end up on [::1] only, when 127.0.0.1:<port> was taken as it
@@ -192,6 +202,7 @@ test("MA_BROWSER_NO_LAUNCH=1 still finds a browser bound only to [::1]", async (
   }
   const previous = process.env.MA_BROWSER_NO_LAUNCH;
   process.env.MA_BROWSER_NO_LAUNCH = "1";
+  const off = discoveryOn();
   try {
     assert.deepEqual(
       await resolveCdpEndpoint({ discover: isolated([port]) }),
@@ -203,18 +214,24 @@ test("MA_BROWSER_NO_LAUNCH=1 still finds a browser bound only to [::1]", async (
       "an explicit 127.0.0.1 address reaches the [::1]-only browser",
     );
   } finally {
+    off();
     if (previous === undefined) delete process.env.MA_BROWSER_NO_LAUNCH;
     else process.env.MA_BROWSER_NO_LAUNCH = previous;
   }
 });
 
-test("BB_CDP_DISCOVERY=0 disables scanning", async () => {
+test("by default no other browser is picked up; BB_CDP_DISCOVERY=1 turns scanning on (batch 6 item 8)", async () => {
   const user = await fakeCdp();
-  process.env.BB_CDP_DISCOVERY = "0";
+  for (const value of [undefined, "", "0", "off", "yes"]) {
+    if (value === undefined) delete process.env.BB_CDP_DISCOVERY;
+    else process.env.BB_CDP_DISCOVERY = value;
+    assert.equal(await resolveCdpEndpoint({ discover: isolated([user]), launch: false }), null, `BB_CDP_DISCOVERY=${value}`);
+  }
+  const off = discoveryOn();
   try {
-    assert.equal(await resolveCdpEndpoint({ discover: isolated([user]), launch: false }), null);
+    assert.deepEqual(await resolveCdpEndpoint({ discover: isolated([user]), launch: false }), { host: "127.0.0.1", port: user, source: "discovered" });
   } finally {
-    delete process.env.BB_CDP_DISCOVERY;
+    off();
   }
 });
 

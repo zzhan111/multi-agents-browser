@@ -128,7 +128,7 @@ Options:
 
 Environment:
   BB_BROWSER_CDP_URL(S)      Explicit CDP endpoint(s); extra ones are attached in parallel
-  BB_CDP_DISCOVERY           1 (default) scan loopback for running browsers; 0 off;
+  BB_CDP_DISCOVERY           0 (default) only browsers ma launched or was given; 1 scan loopback for running browsers;
                              all = also attach every browser found
   BB_CDP_SCAN_PORTS          Extra ports to scan, e.g. 9300,9400-9410
   BB_CDP_ALLOW_REMOTE=1      Allow cdp_attach to non-loopback hosts

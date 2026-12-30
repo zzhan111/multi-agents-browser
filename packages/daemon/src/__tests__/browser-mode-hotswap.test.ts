@@ -170,7 +170,6 @@ const windowDriver: WindowModeDriver = {
 
 describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () => {
   const savedHome = process.env.BB_BROWSER_HOME;
-  const savedDiscovery = process.env.BB_CDP_DISCOVERY;
   const savedNoLaunch = process.env.MA_BROWSER_NO_LAUNCH;
   let testHome = "";
 
@@ -179,15 +178,12 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
     mkdirSync(scratch, { recursive: true });
     testHome = mkdtempSync(join(scratch, "ma-daemon-mode-"));
     process.env.BB_BROWSER_HOME = testHome;
-    process.env.BB_CDP_DISCOVERY = "0";
     process.env.MA_BROWSER_NO_LAUNCH = "1";
   });
 
   after(() => {
     if (savedHome === undefined) delete process.env.BB_BROWSER_HOME;
     else process.env.BB_BROWSER_HOME = savedHome;
-    if (savedDiscovery === undefined) delete process.env.BB_CDP_DISCOVERY;
-    else process.env.BB_CDP_DISCOVERY = savedDiscovery;
     if (savedNoLaunch === undefined) delete process.env.MA_BROWSER_NO_LAUNCH;
     else process.env.MA_BROWSER_NO_LAUNCH = savedNoLaunch;
     rmSync(testHome, { recursive: true, force: true });

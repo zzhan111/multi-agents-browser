@@ -42,7 +42,7 @@
 
 23. Some Chromium launchers rewrite /proc/<pid>/cmdline into one space-joined string; split args on " --" too, not only on NUL.
 
-24. Keep tests off CDP auto-discovery: the dev machine's real managed browser listens on 19825. Pass explicit ports, set BB_CDP_DISCOVERY=0, or call discoverCdpEndpoints({ ports, processes: false }) against fake servers.
+24. Keep tests off CDP auto-discovery: the dev machine's real managed browser listens on 19825. Pass explicit ports (scanning is off unless BB_CDP_DISCOVERY=1), or call discoverCdpEndpoints({ ports, processes: false }) against fake servers.
 
 25. Write every hint in Chinese, said once; the error stays English and technical. Unit tests and scripts/e2e-b3-hints.mjs check hints with hintProblem.
 

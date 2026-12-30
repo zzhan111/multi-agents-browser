@@ -588,7 +588,6 @@ try {
             env: {
               ...h.baseEnv,
               BB_BROWSER_HOME: home2,
-              BB_CDP_DISCOVERY: "0",
               BB_CDP_ATTACH_TIMEOUT_MS: "2500",
               MA_BROWSER_SYSTEMCTL: "/bin/false",
             },

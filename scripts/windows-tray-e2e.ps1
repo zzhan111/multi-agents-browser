@@ -133,7 +133,6 @@ param([string]`$Command = '')
 `$env:BB_DAEMON_PORT = '$DaemonPort'
 `$env:MA_BROWSER_TRAY_INSTANCE = '$instance'
 `$env:MA_BROWSER_NO_LAUNCH = '1'
-`$env:BB_CDP_DISCOVERY = '0'
 `$env:MA_BROWSER_TRAY_LOG_MAX_BYTES = '2048'
 if (`$Command) { & '$repo\scripts\windows-tray.ps1' -Command `$Command } else { & '$repo\scripts\windows-tray.ps1' }
 "@

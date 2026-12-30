@@ -48,7 +48,7 @@ test("tray polling is observational and shutdown persists an admitted command", 
   await new Promise<void>((resolve) => reserved.close(() => resolve()));
   const daemon = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../index.ts", import.meta.url)),
     "--host", "127.0.0.1", "--port", String(httpPort), "--cdp-port", String(cdpPort), "--strict-cdp", "--token", "fixture"], {
-    env: { ...process.env, BB_BROWSER_HOME: home, BB_CDP_DISCOVERY: "0", MA_BROWSER_NO_LAUNCH: "1", BB_BROWSER_CDP_URL: "", BB_BROWSER_CDP_URLS: "" },
+    env: { ...process.env, BB_BROWSER_HOME: home, MA_BROWSER_NO_LAUNCH: "1", BB_BROWSER_CDP_URL: "", BB_BROWSER_CDP_URLS: "" },
     stdio: ["ignore", "ignore", "pipe"], windowsHide: true,
   });
   const exit = once(daemon, "exit");
@@ -147,7 +147,7 @@ test("tray-status reports a half-dead socket and /api/reconnect recovers it on a
   // The port comes from BB_DAEMON_PORT, as for an isolated test tray's `daemon start`.
   const daemon = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../index.ts", import.meta.url)),
     "--host", "127.0.0.1", "--cdp-port", String(cdpPort), "--strict-cdp", "--token", "fixture"], {
-    env: { ...process.env, BB_DAEMON_PORT: String(httpPort), BB_BROWSER_HOME: home, BB_CDP_DISCOVERY: "0", MA_BROWSER_NO_LAUNCH: "1", BB_BROWSER_CDP_URL: "", BB_BROWSER_CDP_URLS: "" },
+    env: { ...process.env, BB_DAEMON_PORT: String(httpPort), BB_BROWSER_HOME: home, MA_BROWSER_NO_LAUNCH: "1", BB_BROWSER_CDP_URL: "", BB_BROWSER_CDP_URLS: "" },
     stdio: ["ignore", "ignore", "pipe"], windowsHide: true,
   });
   const exit = once(daemon, "exit");

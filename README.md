@@ -219,12 +219,12 @@ ma-browser cdp detach 9222             # stop driving it (the browser keeps runn
 
 Tab IDs are unique across browsers, so `--tab <id>` always reaches the right one. Without `--tab`, `--browser` picks the browser; otherwise a command goes to your current tab's browser, then the default. MCP has the same as `browser_cdp_list` / `browser_cdp_attach` / `browser_cdp_detach` and a `browser` argument on `browser_open`, `browser_tab_new`, `browser_tab_list` and `site_run`.
 
-**Which browser a cold start uses** (CLI and daemon share one policy): `BB_BROWSER_CDP_URL[S]` / `--port` → the running managed browser → any other debuggable browser found on this machine → launch the managed browser. ma-browser launches its own browser only when nothing debuggable is running. Scanning only covers loopback: ports 9222, 9229 and 19825–19865 (odd), plus `--remote-debugging-port` in running browser command lines and `DevToolsActivePort` files. If an attached browser drops, its tabs fail with a readable error and it reconnects in the background.
+**Which browser a cold start uses** (CLI and daemon share one policy): `BB_BROWSER_CDP_URL[S]` / `--port` → the running managed browser → launch the managed browser. By default ma-browser never picks up a browser some other tool started; `cdp list` shows them and `cdp attach` takes one on explicitly. With `BB_CDP_DISCOVERY=1` a cold start also scans for a debuggable browser before it launches its own. Scanning only covers loopback: ports 9222, 9229 and 19825–19865 (odd), plus `--remote-debugging-port` in running browser command lines and `DevToolsActivePort` files. If an attached browser drops, its tabs fail with a readable error and it reconnects in the background.
 
 | Variable | Effect |
 |---|---|
 | `BB_BROWSER_CDP_URLS=http://127.0.0.1:9222,http://127.0.0.1:9333` | Explicit endpoints: the first reachable one is the default, the rest are attached at startup |
-| `BB_CDP_DISCOVERY=0` / `all` | Turn off scanning / also attach every browser found at startup (default `1`: scan, attach one) |
+| `BB_CDP_DISCOVERY=1` / `all` | Scan for a running browser to use / also attach every browser found at startup (default `0`: only browsers ma-browser launched or was given) |
 | `BB_CDP_SCAN_PORTS=9300,9400-9410` | Extra ports to scan |
 | `BB_CDP_ALLOW_REMOTE=1` | Allow `cdp attach` to a non-loopback host (or pass `--allow-remote`). Anyone who can reach that port controls that browser |
 

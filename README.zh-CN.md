@@ -219,12 +219,12 @@ ma-browser cdp detach 9222             # 停止接管（浏览器继续运行）
 
 tab ID 在所有浏览器间唯一，`--tab <id>` 总能落到正确的浏览器。不带 `--tab` 时由 `--browser` 选浏览器，否则落到当前 tab 所在浏览器，再否则落到默认浏览器。MCP 对应 `browser_cdp_list` / `browser_cdp_attach` / `browser_cdp_detach`，`browser_open`、`browser_tab_new`、`browser_tab_list`、`site_run` 支持 `browser` 参数。
 
-**冷启动用哪个浏览器**（CLI 与 daemon 同一策略）：`BB_BROWSER_CDP_URL[S]` / `--port` → 正在运行的受管浏览器 → 本机发现的其他可调试浏览器 → 启动受管浏览器。只有本机没有任何可调试浏览器时才会自己启动。扫描只限 loopback：端口 9222、9229、19825–19865（奇数），加上运行中浏览器命令行里的 `--remote-debugging-port` 和 `DevToolsActivePort` 文件。已接管的浏览器断开时，其 tab 返回可读错误，并在后台自动重连。
+**冷启动用哪个浏览器**（CLI 与 daemon 同一策略）：`BB_BROWSER_CDP_URL[S]` / `--port` → 正在运行的受管浏览器 → 启动受管浏览器。默认不会接上别的工具启动的浏览器；`cdp list` 能看到它们，要用时 `cdp attach` 明确接管。设了 `BB_CDP_DISCOVERY=1` 时，冷启动会先扫描本机可调试的浏览器，找不到再自己启动。扫描只限 loopback：端口 9222、9229、19825–19865（奇数），加上运行中浏览器命令行里的 `--remote-debugging-port` 和 `DevToolsActivePort` 文件。已接管的浏览器断开时，其 tab 返回可读错误，并在后台自动重连。
 
 | 变量 | 作用 |
 |---|---|
 | `BB_BROWSER_CDP_URLS=http://127.0.0.1:9222,http://127.0.0.1:9333` | 显式端点：第一个可达的作默认，其余在启动时接管 |
-| `BB_CDP_DISCOVERY=0` / `all` | 关闭扫描 / 启动时接管全部发现的浏览器（默认 `1`：扫描，接管一个） |
+| `BB_CDP_DISCOVERY=1` / `all` | 扫描本机正在运行的浏览器来用 / 启动时接管全部发现的浏览器（默认 `0`：只用 ma-browser 自己启动或明确给出的浏览器） |
 | `BB_CDP_SCAN_PORTS=9300,9400-9410` | 额外扫描的端口 |
 | `BB_CDP_ALLOW_REMOTE=1` | 允许 `cdp attach` 非本机主机（或传 `--allow-remote`）。能访问该端口的人都能控制那个浏览器 |
 

@@ -217,7 +217,6 @@ try {
   const daemonEnv = {
     ...process.env,
     BB_BROWSER_HOME: workHome,
-    BB_CDP_DISCOVERY: "0",
     MA_BROWSER_NATIVE_HEADLESS: "1",
   };
   const daemonPort = await freePort();
