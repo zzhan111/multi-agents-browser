@@ -52,7 +52,9 @@ const PAGES = {
     <p><a id="same" href="/next">Same tab link</a></p>
     <p><a id="file" target="_blank" href="/file.bin">File link</a></p>
     <p><button id="popup" onclick="window.open('/opened?by=popup', 'signin', 'width=400,height=300')">Popup button</button></p>
-    <p><button id="feature" onclick="window.open('/opened?by=feature', 'x', 'popup')">Feature button</button></p>`),
+    <p><button id="feature" onclick="window.open('/opened?by=feature', 'x', 'popup')">Feature button</button></p>
+    <p><a id="rel-opener" target="_blank" rel="opener" href="/opened?by=rel-opener">Rel opener link</a></p>
+    <form target="_blank" action="/opened"><input type="hidden" name="by" value="form"><button id="form-blank" type="submit">Form blank</button></form>`),
   "/opened": page("opened", `<p>opened by the page</p>`),
 };
 
@@ -185,13 +187,13 @@ function cliSurface(h, env, cwd) {
     viewport: (a) => ["viewport", ...[a.command, a.size].filter(Boolean), ...flags(a, ["tab", "device", "dpr", "mobile", "touch"])],
     screenshot: (a) => ["screenshot", a.path, ...flags(a, ["tab"])],
     eval: (a) => ["eval", a.script, ...flags(a, ["tab"])],
-    click: async (a) => ["click", await refOf(a), ...flags(a, ["tab"])],
+    click: async (a) => ["click", await refOf(a), ...flags(a, ["tab"]), ...(a.allowOpener ? ["--allow-opener"] : [])],
     hover: async (a) => ["hover", await refOf(a), ...flags(a, ["tab"])],
     fill: async (a) => ["fill", await refOf(a), a.text, ...flags(a, ["tab"])],
-    press: (a) => ["press", a.key, ...flags(a, ["tab"])],
+    press: (a) => ["press", a.key, ...flags(a, ["tab"]), ...(a.allowOpener ? ["--allow-opener"] : [])],
     scroll: (a) => ["scroll", a.direction, String(a.pixels), ...flags(a, ["tab"])],
     wait: (a) => ["wait", String(a.ms), ...flags(a, ["tab"])],
-    snapshot: (a) => ["snapshot", "-i", ...flags(a, ["tab"])],
+    snapshot: (a) => ["snapshot", ...(a.interactive === false ? [] : ["-i"]), ...flags(a, ["tab"])],
     download: async (a) => ["download", await refOf(a), "--out", a.dir, ...flags(a, ["tab"])],
     refresh: (a) => ["refresh", ...flags(a, ["tab"])],
     close: (a) => ["tab", "close", "--id", a.tab],

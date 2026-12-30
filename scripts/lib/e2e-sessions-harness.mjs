@@ -66,7 +66,7 @@ export async function startHarness({ daemonEnv = {}, headed = false, browserArgs
 
   async function startBrowser(port, profile, { window = headed } = {}) {
     seedNewProfileLocalState(profile);
-    const proc = spawn(CHROMIUM, [...(window ? [] : ["--headless=new"]), ...browserArgs, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--disable-crash-reporter", "--disable-features=SpareRendererForSitePerProcess", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
+    const proc = spawn(CHROMIUM, [...(window ? [] : ["--headless=new"]), ...browserArgs, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--disable-crash-reporter", "--disable-background-networking", "--disable-component-update", "--disable-features=SpareRendererForSitePerProcess", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
     children.add(proc);
     for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); return proc; } catch { await sleep(100); } }
     throw new Error("Chromium did not expose CDP");
@@ -82,7 +82,7 @@ export async function startHarness({ daemonEnv = {}, headed = false, browserArgs
   if (ownBrowser) {
     mkdirSync(join(home, "browser"), { recursive: true });
     writeFileSync(browserFile("orange"), "");
-    writeFileSync(browserFile("chromium"), `#!/bin/sh\nexec '${CHROMIUM}' "$@" ${browserArgs.map((a) => `'${a}'`).join(" ")}\n`, { mode: 0o755 });
+    writeFileSync(browserFile("chromium"), `#!/bin/sh\nexec '${CHROMIUM}' "$@" --disable-background-networking --disable-component-update ${browserArgs.map((a) => `'${a}'`).join(" ")}\n`, { mode: 0o755 });
   }
   async function startDaemon(env = daemonEnv) {
     rmSync(join(home, "daemon.json"), { force: true });

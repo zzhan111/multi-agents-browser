@@ -68,3 +68,28 @@ jobs:
           name: tab-groups-window
           path: ${{ runner.temp }}/tab-groups.png
           if-no-files-found: ignore
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Type check (Windows)
+        run: pnpm typecheck
+      - name: Unit tests (Windows)
+        run: pnpm test
+      - uses: browser-actions/setup-chrome@v1
+        id: chrome
+        with:
+          chrome-version: stable
+      - name: Windows headless smoke (startup, viewport, screenshot, --body-file/quoting, launchers)
+        env:
+          CHROMIUM: ${{ steps.chrome.outputs.chrome-path }}
+        run: node scripts/windows-ci-smoke.mjs

@@ -92,19 +92,72 @@ await runBatch4(async (h) => {
     });
   }
 
-  await h.check("item 10 (documented limit): a pop-up window, by its size or by the popup feature alone, is still the browser's own, and comes to the front", async () => {
+  await h.check("item 10 (documented limits, #70): uninterceptable pop-ups and links change focus/active tab as documented", async () => {
     const [s] = surfaces;
     const { tab } = await s.call("open", { url: `${h.origin}/links` });
+    const frontTab = (await h.spy.pages()).find((t) => t.url.endsWith(front));
+    assert.ok(frontTab, "front tab exists");
+    const restoreFront = async () => {
+      await h.spy.send("Target.activateTarget", { targetId: frontTab.targetId });
+      for (let i = 0; i < 20 && (await h.spy.active()) !== front; i++) await sleep(50);
+      await h.lookAway();
+    };
+
+    // 1) Window-featured pop-ups open a real browser pop-up window with window.opener and steal window focus.
     for (const [id, name, features] of [["popup", "Popup button", "width=400,height=300"], ["feature", "Feature button", "popup"]]) {
+      await restoreFront();
+      const focusBefore = h.focused();
       const r = await s.call("click", { tab, selector: `#${id}`, name });
       let pop;
       for (let i = 0; i < 50 && !(pop = (await h.spy.pages()).find((t) => t.url.endsWith(`by=${id}`) && t.title === "opened")); i++) await sleep(100);
-      assert.ok(pop, "the pop-up opened");
-      assert.equal(r.openedTabs, undefined);
-      assert.equal(await h.spy.evalIn(pop.targetId, "!!window.opener"), true, "with its opener, which sign-in dialogs need");
-      console.log(`  window.open(url, name, "${features}"): a real pop-up window with window.opener; active tabs now ${await h.spy.active()}`);
+      assert.ok(pop, `${id}: the pop-up opened`);
+      assert.equal(r.openedTabs, undefined, `${id}: unintercepted`);
+      assert.equal(await h.spy.evalIn(pop.targetId, "!!window.opener"), true, `${id}: preserves window.opener`);
+      const activeTabs = (await h.spy.active()).split(" | ");
+      assert.ok(activeTabs.includes(`/opened?by=${id}`), `${id}: pop-up window active tab is /opened?by=${id}, got ${activeTabs.join(" | ")}`);
+      assert.ok(activeTabs.includes(front), `${id}: main window kept ${front} active, got ${activeTabs.join(" | ")}`);
+      let focusAfter = h.focused();
+      if (focusBefore !== null) {
+        for (let i = 0; i < 20 && focusAfter === focusBefore; i++) {
+          await sleep(100);
+          focusAfter = h.focused();
+        }
+        assert.notEqual(focusAfter, focusBefore, `${id}: pop-up window should take WM focus from ${focusBefore}`);
+      }
+      console.log(`  window.open(url, name, "${features}"): pop-up with opener; active=[${activeTabs.join(" | ")}]; focus=${focusBefore} -> ${focusAfter}`);
       await h.spy.send("Target.closeTarget", { targetId: pop.targetId });
+      for (let i = 0; i < 30 && (await h.spy.pages()).some((t) => t.targetId === pop.targetId); i++) await sleep(50);
     }
+
+    // 2) rel=opener link and form target=_blank open a foreground tab in the browser window, switching active tab away from /front.
+    for (const [id, name, expectOpener, expectedPath] of [
+      ["rel-opener", "Rel opener link", true, "/opened?by=rel-opener"],
+      ["form-blank", "Form blank", false, "/opened?by=form"],
+    ]) {
+      await restoreFront();
+      const focusBefore = h.focused();
+      const r = await s.call("click", { tab, selector: `#${id}`, name });
+      let opened;
+      for (let i = 0; i < 50 && !(opened = (await h.spy.pages()).find((t) => t.url.endsWith(expectedPath) && t.title === "opened")); i++) await sleep(100);
+      assert.ok(opened, `${id}: new tab opened`);
+      assert.equal(r.openedTabs, undefined, `${id}: unintercepted`);
+      if (expectOpener) {
+        assert.equal(await h.spy.evalIn(opened.targetId, "!!window.opener"), true, `${id}: preserves window.opener`);
+      }
+      let activeAfter = await h.spy.active();
+      for (let i = 0; i < 20 && activeAfter === front; i++) {
+        await sleep(50);
+        activeAfter = await h.spy.active();
+      }
+      assert.notEqual(activeAfter, front, `${id}: uninterceptable new tab should take browser foreground away from ${front}`);
+      assert.ok(activeAfter.includes(expectedPath), `${id}: expected active tab ${expectedPath}, got ${activeAfter}`);
+      const focusAfter = h.focused();
+      console.log(`  ${id}: uninterceptable foreground tab; active=${front} -> ${activeAfter}; focus=${focusBefore} -> ${focusAfter}`);
+      await h.spy.send("Target.closeTarget", { targetId: opened.targetId });
+      for (let i = 0; i < 30 && (await h.spy.pages()).some((t) => t.targetId === opened.targetId); i++) await sleep(50);
+    }
+
+    await restoreFront();
     await s.call("close", { tab });
   });
 });
