@@ -15,7 +15,7 @@
 // Usage: CHROMIUM=<chrome> [E2E_NO_DISPLAY_SECS=30] node scripts/e2e-b4-17-graphical-session.mjs [dist]
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { freePort, sleep } from "./lib/e2e-sessions-harness.mjs";
@@ -167,10 +167,12 @@ async function runningExit() {
     // Last, since headless Chromium ends on it. A renderer crash: its report goes to the browser's own directory, not ~/.config/chromium.
     const port = Number(readFileSync(join(d.home, "browser", "cdp-port"), "utf8"));
     await fetch(`http://127.0.0.1:${port}/json/new?chrome://crash`, { method: "PUT" }).catch(() => {});
-    for (let i = 0; i < 40 && !existsSync(join(own, "chromium", "Crash Reports")); i++) await sleep(250);
-    assert.ok(existsSync(join(own, "chromium", "Crash Reports")), "crash reports in the browser's own directory");
+    // Chromium writes to <config>/chromium, Google Chrome to <config>/google-chrome.
+    const reports = () => (existsSync(own) ? readdirSync(own) : []).find((dir) => existsSync(join(own, dir, "Crash Reports")));
+    for (let i = 0; i < 40 && !reports(); i++) await sleep(250);
+    assert.ok(reports(), `crash reports in the browser's own directory: ${own}`);
 
-    return `crash report under ${own.replace(d.home, "$BB_BROWSER_HOME")}/chromium; "${killed}"; "${closed}"`;
+    return `crash report under ${own.replace(d.home, "$BB_BROWSER_HOME")}/${reports()}; "${killed}"; "${closed}"`;
   } finally {
     await d.stop();
   }
