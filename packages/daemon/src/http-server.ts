@@ -573,6 +573,8 @@ export class HttpServer {
       leaseMode: tab.leaseMode !== "shared" ? tab.leaseMode : undefined,
       group: tab.group,
       viewport: this.cdp.viewportOf(tab.targetId) ? viewportLabel(this.cdp.viewportOf(tab.targetId)!.settings) : undefined,
+      ...(tab.crashed ? { crashed: true } : {}),
+      ...(tab.unresponsive ? { unresponsive: true, ...(tab.unresponsiveReason ? { unresponsiveReason: tab.unresponsiveReason } : {}) } : {}),
     }));
 
     this.sendJson(res, 200, {

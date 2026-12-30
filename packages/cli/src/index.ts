@@ -37,7 +37,7 @@ import { siteCommand } from "./commands/site.js";
 import { historyCommand } from "./commands/history.js";
 import { reconnectCommand, shutdownCommand, startCommand, statusCommand } from "./commands/daemon.js";
 import { getDaemonPath } from "./daemon-manager.js";
-import { VALUE_OPTIONS } from "./tab-options.js";
+import { optionValue, VALUE_OPTIONS } from "./tab-options.js";
 import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
 import { BUILD_COMMIT, browserModeDetail, errorInfoOf, hintedError, quoteValue, selectedRemoteName, setRemote, validRemoteName, type BrowserModeAction } from "@ma-browser/shared";
 
@@ -78,7 +78,7 @@ ma-browser - AI Agent 浏览器自动化工具
                                --viewport 390x844 [--dpr 3] [--mobile] [--touch] 或
                                --device <name>：第一次加载就按手机尺寸
   snapshot [-i] [-c] [-d <n>]  获取页面快照（--highlight 画出编号框）
-  click <ref>                  点击元素
+  click <ref> [--allow-opener] 点击元素（--allow-opener 放行无特性 window.open，保留 window.opener）
   hover <ref>                  悬停元素
   fill <ref> <text>            填充输入框（清空后填入）
   type <ref> <text>            逐字符输入（不清空）
@@ -86,7 +86,7 @@ ma-browser - AI Agent 浏览器自动化工具
   select <ref> <val>           下拉框选择
   upload <ref|sel> <file...>   给文件 input 设置本地文件（--force 跳过 accept 校验）
   download <ref|sel> [--out <dir>] 点击下载链接，把文件存到本机（默认 ~/Downloads/ma-browser）
-  press <key>                  像真键盘一样按键：Enter、Backspace、Escape、Shift+Tab、Control+a 等
+  press <key> [--allow-opener] 像真键盘一样按键：Enter、Backspace、Escape、Shift+Tab、Control+a 等
   scroll <dir> [px]            滚动页面
 
   在 Linux（X11 和 Wayland）上，标签如果仍是浏览器的活动标签，click、download 这类
@@ -101,7 +101,7 @@ ma-browser - AI Agent 浏览器自动化工具
   viewport --device <name>     按设备预设设置，UA 也换成手机的；viewport devices 列出全部预设
   viewport [status|reset]      查看当前视口 / 恢复原样
   eval "<js>"                  执行 JavaScript
-  fetch <url>                  带登录态的 HTTP 请求
+  fetch <url>                  带登录态的 HTTP 请求（支持 --body-file <file|->、--headers-file <file|->）
 
 标签页：
   tab [list|new|close|<n>]     管理标签页（tab new 的选项同 open）
@@ -174,6 +174,8 @@ interface ParsedArgs {
     browser?: string;
     /** `--remote <name>`: send commands to a daemon on another machine over SSH. */
     remote?: string;
+    /** `--allow-opener`: skip background interception for featureless window.open on click/press. */
+    allowOpener?: boolean;
   };
 }
 
@@ -290,9 +292,11 @@ function parseArgs(argv: string[]): ParsedArgs {
     } else if (arg === "--since") {
       // --since 参数及其值，无论出现在命令前后都跳过
       skipNext = true;
-    } else if (arg === "--method") {
-      // --method 参数及其值，由子命令通过 process.argv 解析
-      skipNext = true;
+    } else if (arg === "--allow-opener") {
+      result.flags.allowOpener = true;
+    } else if (arg === "--method" || arg === "--body" || arg === "--body-file" || arg === "--headers" || arg === "--headers-file" || arg === "--output") {
+      // fetch 的值选项，由子命令通过 optionValue 解析；允许 `-` 作为 stdin 值
+      skipNext = args[i + 1] !== undefined && !args[i + 1].startsWith("--");
     } else if (arg === "--status") {
       // --status 参数及其值，由子命令通过 process.argv 解析
       skipNext = true;
@@ -476,9 +480,9 @@ async function main(): Promise<void> {
       case "click": {
         const ref = parsed.args[0];
         if (!ref) {
-          throw usageError("Missing argument: ref", ["用法：ma-browser click <ref>", "示例：ma-browser click @5"]);
+          throw usageError("Missing argument: ref", ["用法：ma-browser click <ref> [--allow-opener]", "示例：ma-browser click @5"]);
         }
-        await clickCommand(ref, { json: parsed.flags.json, tabId: globalTabId });
+        await clickCommand(ref, { json: parsed.flags.json, tabId: globalTabId, allowOpener: parsed.flags.allowOpener });
         break;
       }
 
@@ -688,7 +692,7 @@ async function main(): Promise<void> {
 
       case "press": {
         // A missing key is checked by pressCommand, with the same error as MCP.
-        await pressCommand(parsed.args[0] ?? "", { json: parsed.flags.json, tabId: globalTabId });
+        await pressCommand(parsed.args[0] ?? "", { json: parsed.flags.json, tabId: globalTabId, allowOpener: parsed.flags.allowOpener });
         break;
       }
 
@@ -799,23 +803,16 @@ async function main(): Promise<void> {
       case "fetch": {
         const fetchUrl = parsed.args[0];
         if (!fetchUrl) {
-          throw usageError("Missing argument: url", ["用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}']", "示例：ma-browser fetch https://www.reddit.com/api/me.json --json"]);
+          throw usageError("Missing argument: url", ["用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}'|--body-file <file|->]", "示例：ma-browser fetch https://www.reddit.com/api/me.json --json"]);
         }
-        // 解析 fetch 特有选项
-        const methodIdx = process.argv.findIndex(a => a === "--method");
-        const fetchMethod = methodIdx >= 0 ? process.argv[methodIdx + 1] : undefined;
-        const fetchBodyIdx = process.argv.findIndex(a => a === "--body");
-        const fetchBody = fetchBodyIdx >= 0 ? process.argv[fetchBodyIdx + 1] : undefined;
-        const headersIdx = process.argv.findIndex(a => a === "--headers");
-        const fetchHeaders = headersIdx >= 0 ? process.argv[headersIdx + 1] : undefined;
-        const outputIdx = process.argv.findIndex(a => a === "--output");
-        const fetchOutput = outputIdx >= 0 ? process.argv[outputIdx + 1] : undefined;
         await fetchCommand(fetchUrl, {
           json: parsed.flags.json,
-          method: fetchMethod,
-          body: fetchBody,
-          headers: fetchHeaders,
-          output: fetchOutput,
+          method: optionValue("--method"),
+          body: optionValue("--body"),
+          bodyFile: optionValue("--body-file"),
+          headers: optionValue("--headers"),
+          headersFile: optionValue("--headers-file"),
+          output: optionValue("--output"),
           tabId: globalTabId,
         });
         break;

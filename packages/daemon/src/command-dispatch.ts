@@ -34,7 +34,7 @@ import {
   updateAdapters,
 } from "./site-runner.js";
 import { invalidateCatalog } from "./site-catalog.js";
-import { CdpCallTimeoutError, CommandCancelledError, cdpCallContext, onOwnerCancel } from "./cdp-connection.js";
+import { CdpCallTimeoutError, CommandCancelledError, TabAttachTimeoutError, cdpCallContext, onOwnerCancel } from "./cdp-connection.js";
 import { createAutoHealer } from "./site-autoheal.js";
 import { validateUploadFiles, type FileInputInfo } from "./file-upload.js";
 import type { OpenedTab } from "./new-tab-guard.js";
@@ -83,6 +83,8 @@ interface RawDomElementNode {
   isInViewport?: boolean;
   highlightIndex?: number;
   shadowRoot?: boolean;
+  crossOrigin?: boolean;
+  frameOrigin?: string;
 }
 
 type RawDomTreeNode = RawDomTextNode | RawDomElementNode;
@@ -150,10 +152,11 @@ function redactHeaders(headers: Record<string, string> | undefined): Record<stri
  */
 function unresponsiveResponse(id: string, tab: TabState, session?: AgentSession): Response {
   const own = isOwnTab(tab, session?.id);
+  const detail = tab.unresponsiveReason ? `: ${tab.unresponsiveReason}` : "";
   return errorResponse(
     id,
     "tab_unresponsive",
-    `Tab ${tab.shortId} is not responding (tab_unresponsive)`,
+    `Tab ${tab.shortId} is not responding (tab_unresponsive)${detail}`,
     own
       ? "这个标签页的渲染进程没有响应（页面卡死，或在 chrome://crash 之类的操作后挂住），本次命令没有发给页面。open 一个网址或 refresh 会先停掉卡住的脚本再加载，通常几秒内恢复；仍不行就 open 一个不同源的地址（如 about:blank），或关掉这个标签再重新 open"
       : "这个标签页的渲染进程没有响应，本次命令没有发给页面。这个标签不是当前会话打开的，可能是用户的页面在忙（例如导出报表），不要关闭它；稍后再试，或告诉用户",
@@ -286,13 +289,20 @@ function convertBuildDomTreeResult(
     return tag + "]";
   };
 
+  // Annotate cross-origin / sandboxed iframes so snapshot never silently looks empty.
+  const crossOriginTag = (node: RawDomElementNode): string => {
+    if (!node.crossOrigin) return "";
+    const origin = node.frameOrigin ? ` ${node.frameOrigin}` : "";
+    return ` [cross-origin${origin}: 内容未展开 / content not expanded]`;
+  };
+
   const truncateText = (text: string, length = 50): string =>
     text.length <= length ? text : `${text.slice(0, length - 3)}...`;
 
   const selectorText = selector?.trim().toLowerCase();
   const matchesSelector = (node: RawDomElementNode, role: string, name?: string): boolean => {
     if (!selectorText) return true;
-    const haystack = [node.tagName, role, name, node.xpath || "", ...Object.values(node.attributes || {})].join(" ").toLowerCase();
+    const haystack = [node.tagName, role, name, node.xpath || "", node.frameOrigin || "", ...Object.values(node.attributes || {})].join(" ").toLowerCase();
     return haystack.includes(selectorText);
   };
 
@@ -315,6 +325,17 @@ function convertBuildDomTreeResult(
       let line = compact ? `@${refId} ${role}` : `${role} [ref=${refId}]`;
       if (name) line += ` ${JSON.stringify(truncateText(name, compact ? 40 : 50))}`;
       line += fileInputTag(node);
+      lines.push(line);
+    }
+    const crossOriginFrames = Object.values(map)
+      .filter((node): node is RawDomElementNode => !("type" in node) && node.crossOrigin === true);
+    for (const node of crossOriginFrames) {
+      const role = getRole(node);
+      const name = getName(node);
+      if (!matchesSelector(node, role, name)) continue;
+      let line = `${role}`;
+      if (name) line += ` ${JSON.stringify(truncateText(name, compact ? 40 : 50))}`;
+      line += crossOriginTag(node);
       lines.push(line);
     }
     return { snapshot: lines.join("\n"), refs };
@@ -346,6 +367,7 @@ function convertBuildDomTreeResult(
     if (refId && !compact) line += ` [ref=${refId}]`;
     if (name) line += ` ${JSON.stringify(truncateText(name, compact ? 50 : 80))}`;
     line += fileInputTag(el);
+    line += crossOriginTag(el);
     if (!compact) line += ` <${el.tagName.toLowerCase()}>`;
     lines.push(line);
 
@@ -943,13 +965,35 @@ async function getInteractablePoint(
       if (!rect || rect.width <= 0 || rect.height <= 0) {
         throw new Error('Element is not visible');
       }
-      const x = rect.left + rect.width / 2;
-      const y = rect.top + rect.height / 2;
-      const hit = document.elementFromPoint(x, y);
-      if (hit && (hit === this || this.contains(hit))) return { x, y };
+      const localX = rect.left + rect.width / 2;
+      const localY = rect.top + rect.height / 2;
+      const doc = this.ownerDocument || document;
+      const hit = doc.elementFromPoint(localX, localY);
       const name = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') +
         (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).join('.') : '');
-      return { x, y, coveredBy: hit ? name(hit) : 'nothing (outside the viewport)' };
+      if (!hit || (hit !== this && !this.contains(hit))) {
+        return { x: localX, y: localY, coveredBy: hit ? name(hit) : 'nothing (outside the viewport)' };
+      }
+      let x = localX;
+      let y = localY;
+      let win = doc.defaultView;
+      while (win && win !== win.top) {
+        let frameEl = null;
+        try { frameEl = win.frameElement; } catch { break; }
+        if (!frameEl) break;
+        const fr = frameEl.getBoundingClientRect();
+        const cs = win.parent.getComputedStyle(frameEl);
+        const padLeft = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0);
+        const padTop = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.paddingTop) || 0);
+        x += fr.left + padLeft;
+        y += fr.top + padTop;
+        const parentHit = win.parent.document.elementFromPoint(x, y);
+        if (parentHit && parentHit !== frameEl && !frameEl.contains(parentHit)) {
+          return { x, y, coveredBy: name(parentHit) };
+        }
+        win = win.parent;
+      }
+      return { x, y };
     }`,
     returnByValue: true,
   });
@@ -1481,6 +1525,8 @@ async function dispatchUnchecked(
         browser: t.browserId,
         owner: tState?.leaseOwner,
         lease: tState?.leaseMode === "exclusive" ? "exclusive" : undefined,
+        ...(tState?.crashed ? { crashed: true } : {}),
+        ...(tState?.unresponsive ? { unresponsive: true, ...(tState.unresponsiveReason ? { unresponsiveReason: tState.unresponsiveReason } : {}) } : {}),
         ...(recentActivity ? { recentActivity } : {}),
       };
     });
@@ -1583,13 +1629,33 @@ async function dispatchUnchecked(
   // needs no current tab; it does not move the session's current tab either.
   const byIndex = tabRef === undefined && request.index !== undefined &&
     (request.action === "tab_select" || request.action === "tab_close");
-  const target = byIndex
-    ? await cdp.ensurePageTarget(request.index, undefined, request.browser)
-    : await cdp.ensurePageTarget(
-      tabRef !== undefined ? String(tabRef) : undefined,
-      session,
-      tabRef === undefined ? request.browser : undefined,
-    );
+  let target: PoolTarget;
+  try {
+    target = byIndex
+      ? await cdp.ensurePageTarget(request.index, undefined, request.browser)
+      : await cdp.ensurePageTarget(
+        tabRef !== undefined ? String(tabRef) : undefined,
+        session,
+        tabRef === undefined ? request.browser : undefined,
+      );
+  } catch (err) {
+    if (err instanceof TabAttachTimeoutError) {
+      const hungTab = cdp.tabManager.getTab(err.targetId);
+      if (hungTab && !CRASH_SAFE_ACTIONS.has(request.action)) {
+        return unresponsiveResponse(request.id, hungTab, session);
+      }
+      if (hungTab) {
+        const targets = await cdp.getTargets(request.browser).catch(() => []);
+        const found = targets.find((t) => t.id === err.targetId);
+        if (found) target = found;
+        else throw err;
+      } else {
+        throw err;
+      }
+    } else {
+      throw err;
+    }
+  }
 
   const response = await cdp.runOnTab(target.id, async () => {
   const tab = cdp.tabManager.getTab(target.id);
@@ -1654,6 +1720,7 @@ async function dispatchUnchecked(
   if (tab.unresponsive && !CRASH_SAFE_ACTIONS.has(request.action)) {
     if (!(await cdp.isResponsive(target.id))) return unresponsiveResponse(request.id, tab, session);
     tab.unresponsive = false;
+    tab.unresponsiveReason = undefined;
   }
 
   const shortId = tab.shortId;
@@ -1778,7 +1845,7 @@ async function dispatchUnchecked(
           request.id,
           "screenshot_timeout",
           `screenshot_timeout: the browser produced no frame for tab ${shortId} within ${SCREENSHOT_CAPTURE_TIMEOUT_MS / 1000}s`,
-          "浏览器没有在限时内画出这个标签。后台标签本来就能直接截图，把标签切到前台没有用；常见原因是屏幕熄灭或锁屏、页面正忙。过几秒重试；一直不行就告诉用户点亮屏幕。要读页面内容可以用 `snapshot`。",
+          "浏览器没有在限时内画出这个标签。后台标签本来就能直接截图，把标签切到前台没有用；常见原因是屏幕熄灭或锁屏、窗口被同工作区的全屏窗口盖住，或页面正忙。过几秒重试；一直不行就告诉用户点亮屏幕或把窗口移到别的工作区。要读页面内容可以用 `snapshot`。",
           `ma-browser screenshot --tab ${shortId}`,
         );
       }
@@ -1821,6 +1888,9 @@ async function dispatchUnchecked(
           "目标被遮罩、弹窗或验证码挡住了，ma-browser 不会穿透点击。请先关掉遮挡物（或请用户处理验证码），然后重新 snapshot 再点击",
           `ma-browser snapshot -i --tab ${shortId}`,
         );
+      } else if (request.allowOpener) {
+        await cdp.newTabGuard.stop(target.id);
+        await cdp.withFrames(target.id, () => mouseClick(cdp, target.id, point.x, point.y));
       } else {
         openedTabs = await cdp.newTabGuard.run(target.id, tab, session,
           () => cdp.withFrames(target.id, () => mouseClick(cdp, target.id, point.x, point.y)), { backendNodeId });
@@ -1964,6 +2034,11 @@ async function dispatchUnchecked(
         await type();
         return ok(request.id, { tab: shortId, seq });
       }
+      if (request.allowOpener) {
+        await cdp.newTabGuard.stop(target.id);
+        await type();
+        return ok(request.id, { tab: shortId, seq });
+      }
       return ok(request.id, { tab: shortId, seq, ...reportOpened(await cdp.newTabGuard.run(target.id, tab, session, type)) });
     }
 
@@ -2102,7 +2177,9 @@ async function dispatchUnchecked(
 
       if (!selected) return fail(request.id, `Tab not found: ${request.tabId ?? `#${request.index ?? 0}`}`);
       if (session) session.currentTargetId = selected.id;
-      await cdp.attachAndEnable(selected.id);
+      await cdp.attachAndEnable(selected.id).catch((err) => {
+        if (!(err instanceof TabAttachTimeoutError)) throw err;
+      });
       // Bring the tab (and its window) to the front, as a user switching tabs would see it.
       await cdp.activateTarget(selected.id);
       const selTab = cdp.tabManager.getTab(selected.id);

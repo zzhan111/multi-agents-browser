@@ -15,6 +15,7 @@ import { openedTabLines } from "../tab-options.js";
 export interface ClickOptions {
   json?: boolean;
   tabId?: string | number;
+  allowOpener?: boolean;
 }
 
 /**
@@ -46,6 +47,7 @@ export async function clickCommand(
     action: "click",
     ref: parsedRef,
     tabId: options.tabId,
+    ...(options.allowOpener ? { allowOpener: true } : {}),
   };
 
   // 发送请求

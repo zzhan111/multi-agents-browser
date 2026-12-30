@@ -322,6 +322,82 @@ describe("background tabs and phone viewports (batch 4)", () => {
     assert.deepEqual(sent(tab, /Screencast/).map((c) => c.method.slice("Page.".length)), ["startScreencast", "stopScreencast", "startScreencast", "stopScreencast"]);
   });
 
+  it("tabs opened from an emulated parent inherit its phone viewport before navigating (#60)", async () => {
+    const parentId = await newTab({ url: "https://shop.example/", viewport: { size: "390x844", dpr: 3, mobile: true, touch: true } });
+    const parent = daemon.pool.tabManager.getTab(parentId)!;
+    fake.calls.length = 0;
+
+    // Blank link / unnamed window.open inherits mobile emulation before Page.navigate.
+    const childId = await daemon.pool.openFromPage(parent, { url: "https://shop.example/item/1", referrer: "https://shop.example/" });
+    await daemon.pool.sessionCommand(childId, "Runtime.enable"); // flush pending async navigate
+    const methods = sent(childId, /^(Emulation\.(set|clear)(DeviceMetrics|Touch|UserAgent)|Page\.navigate)/).map((c) => c.method);
+    const navIdx = methods.indexOf("Page.navigate");
+    assert.ok(navIdx >= 3, `expected emulation before Page.navigate: ${methods.join(", ")}`);
+    assert.deepEqual(methods.slice(0, 3), [
+      "Emulation.setDeviceMetricsOverride",
+      "Emulation.setTouchEmulationEnabled",
+      "Emulation.setUserAgentOverride",
+    ]);
+    const metrics = sent(childId, /^Emulation\.setDeviceMetricsOverride$/)[0].params;
+    assert.deepEqual(
+      { width: metrics.width, height: metrics.height, dpr: metrics.deviceScaleFactor, mobile: metrics.mobile },
+      { width: 390, height: 844, dpr: 3, mobile: true },
+    );
+    const status = await must({ action: "viewport", viewportCommand: "status", tabId: childId });
+    assert.equal(shown(status).emulated, true);
+    assert.equal(shown(status).width, 390);
+    assert.equal(shown(status).dpr, 3);
+    assert.equal(shown(status).mobile, true);
+    assert.equal(shown(status).touch, true);
+
+    // Named window reuse navigates the same emulated child instead of opening a second tab.
+    fake.calls.length = 0;
+    const named1 = await daemon.pool.openFromPage(parent, { url: "https://shop.example/step1", name: "checkout" });
+    const named2 = await daemon.pool.openFromPage(parent, { url: "https://shop.example/step2", name: "checkout" });
+    assert.equal(named2, named1);
+    const namedStatus = await must({ action: "viewport", viewportCommand: "status", tabId: named1 });
+    assert.equal(shown(namedStatus).emulated, true);
+
+    // Non-emulated parent leaves opened child un-emulated.
+    const plainParentId = await newTab({ url: "https://desktop.example/" });
+    const plainParent = daemon.pool.tabManager.getTab(plainParentId)!;
+    fake.calls.length = 0;
+    const plainChildId = await daemon.pool.openFromPage(plainParent, { url: "https://desktop.example/next" });
+    assert.deepEqual(emulation(plainChildId), []);
+    const plainStatus = await must({ action: "viewport", viewportCommand: "status", tabId: plainChildId });
+    assert.equal(shown(plainStatus).emulated, false);
+  });
+
+  it("allowOpener skips NewTabGuard and disarms any lingering watch on click and press (#61)", async () => {
+    const tab = await newTab({ url: "https://app.example/" });
+    // Default press installs NewTabGuard via Runtime.evaluate (`function () { ... window.open ...`).
+    fake.calls.length = 0;
+    await must({ action: "press", key: "Enter", tabId: tab });
+    const guardInstalls = () =>
+      sent(tab, /^Runtime\.evaluate$/).filter((c) => String(c.params.expression ?? "").includes("window.open"));
+    assert.ok(guardInstalls().length >= 1, "default press should install NewTabGuard");
+
+    // allowOpener press must NOT install NewTabGuard.
+    fake.calls.length = 0;
+    await must({ action: "press", key: "Enter", allowOpener: true, tabId: tab });
+    assert.equal(guardInstalls().length, 0, "allowOpener press must skip NewTabGuard");
+    assert.ok(sent(tab, /^Input\.dispatchKeyEvent$/).length >= 2, "key event still dispatched");
+
+    // Also verify screenshot_timeout hint mentions both lock/sleep and fullscreen occlusion (#68).
+    fake.mute.add("Page.captureScreenshot");
+    const prevTimeout = process.env.BB_CMD_TIMEOUT_SCREENSHOT_MS;
+    process.env.BB_CMD_TIMEOUT_SCREENSHOT_MS = "150";
+    try {
+      const err = await refused({ action: "screenshot", tabId: tab }, "screenshot_timeout");
+      assert.match(String(err.hint), /点亮屏幕/);
+      assert.match(String(err.hint), /全屏窗口盖住/);
+      assert.doesNotMatch(String(err.hint), /tab select/);
+    } finally {
+      if (prevTimeout === undefined) delete process.env.BB_CMD_TIMEOUT_SCREENSHOT_MS;
+      else process.env.BB_CMD_TIMEOUT_SCREENSHOT_MS = prevTimeout;
+    }
+  });
+
   it("the tab-group extension never goes into a browser that is not ma-browser's own", async () => {
     const named = await must({ action: "tab_new", group: "my-app" });
     assert.match(String(named.groupWarning), /不往里面装标签组扩展/);

@@ -109,6 +109,9 @@ export class TabState {
   /** The renderer stopped answering CDP (alive but hung); re-checked before each command. */
   unresponsive = false;
 
+  /** Why this tab was marked unresponsive (e.g. which CDP call timed out). */
+  unresponsiveReason?: string;
+
   /** Session ID that opened this tab through ma-browser (undefined = opened elsewhere). */
   openedBy?: string;
 

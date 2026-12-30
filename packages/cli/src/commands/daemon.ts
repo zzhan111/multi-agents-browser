@@ -62,14 +62,22 @@ export async function statusCommand(
     consoleMessages: number;
     jsErrors: number;
     lastActionSeq: number;
+    crashed?: boolean;
+    unresponsive?: boolean;
+    unresponsiveReason?: string;
   }> | undefined;
 
   if (tabs && tabs.length > 0) {
     console.log(`\nTabs (${tabs.length}):`);
     for (const tab of tabs) {
       const active = tab.targetId === status.currentTargetId ? " *" : "";
+      const state = tab.crashed
+        ? "  [crashed]"
+        : tab.unresponsive
+          ? `  [unresponsive${tab.unresponsiveReason ? `: ${tab.unresponsiveReason}` : ""}]`
+          : "";
       console.log(
-        `  ${tab.shortId}${active}${tab.browser ? `  browser:${tab.browser}` : ""}  net:${tab.networkRequests} console:${tab.consoleMessages} err:${tab.jsErrors} seq:${tab.lastActionSeq}`
+        `  ${tab.shortId}${active}${tab.browser ? `  browser:${tab.browser}` : ""}  net:${tab.networkRequests} console:${tab.consoleMessages} err:${tab.jsErrors} seq:${tab.lastActionSeq}${state}`
       );
     }
   } else {

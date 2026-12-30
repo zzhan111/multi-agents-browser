@@ -271,6 +271,14 @@ export class NewTabGuard {
 
   constructor(private readonly pool: BrowserPool) {}
 
+  /** Disarm any lingering watch on `targetId` (e.g. before an `--allow-opener` click/press). */
+  async stop(targetId: string): Promise<void> {
+    const watch = this.watches.get(targetId);
+    if (!watch) return;
+    this.watches.delete(targetId);
+    await watch.stop();
+  }
+
   /**
    * Run `act` (a click or key press on `targetId`) so that a tab the page
    * opens because of it opens in the background. Returns the tabs opened by

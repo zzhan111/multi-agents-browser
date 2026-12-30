@@ -73,6 +73,25 @@ const FRAME_KEEPALIVE_TIMEOUT_MS = 10_000;
 /** How long the liveness probe (Runtime.evaluate "0") may take before the renderer counts as hung. */
 const LIVENESS_PROBE_MS = 2_000;
 
+/**
+ * Maximum time allowed to enable CDP domains on one tab during attachAndEnable().
+ * Long enough that slow-loading pages (e.g. 1-2s JS work) are never misclassified
+ * as hung, short enough that one wedged renderer cannot drag CdpConnection.connect()
+ * past connectTimeoutMs.
+ */
+function defaultTabAttachTimeoutMs(): number {
+  const n = Number(process.env.BB_CDP_ATTACH_TIMEOUT_MS);
+  return Number.isFinite(n) && n >= 200 ? n : 4_000;
+}
+
+/** A single tab's renderer failed to answer CDP domain enable calls during attach. */
+export class TabAttachTimeoutError extends Error {
+  constructor(readonly targetId: string, readonly method: string, readonly timeoutMs: number) {
+    super(`Tab ${targetId}: ${method} timed out during attach (${timeoutMs}ms)`);
+    this.name = "TabAttachTimeoutError";
+  }
+}
+
 const cancelledOwners = new Set<number>();
 const cancelHooks = new Map<number, Set<() => void>>();
 
@@ -247,10 +266,24 @@ export class CdpConnection {
   /** True once `disconnect()` was called, to suppress reconnect on shutdown. */
   private intentionallyClosed = false;
 
-  constructor(host: string, port: number, tabManager: TabStateManager, private readonly connectTimeoutMs = 15_000) {
+  constructor(
+    host: string,
+    port: number,
+    tabManager: TabStateManager,
+    private readonly connectTimeoutMs = 15_000,
+    private readonly tabAttachTimeoutMs?: number,
+  ) {
     this.host = host;
     this.port = port;
     this.tabManager = tabManager;
+  }
+
+  /** Effective per-tab domain-enable timeout during attachAndEnable(). */
+  private resolveTabAttachTimeoutMs(overrideMs?: number): number {
+    if (overrideMs !== undefined) return overrideMs;
+    if (this.tabAttachTimeoutMs !== undefined) return this.tabAttachTimeoutMs;
+    // Stay well inside connectTimeoutMs so one hung tab is isolated before connect() aborts.
+    return Math.min(defaultTabAttachTimeoutMs(), Math.max(200, Math.floor(this.connectTimeoutMs * 0.6)));
   }
 
   /** Browser ID for --browser routing: the port for loopback, else host:port. */
@@ -357,10 +390,13 @@ export class CdpConnection {
       }
       this.onTargetsListed?.(liveTargets);
     }
-    for (const page of pages) {
-      await this.attachAndEnable(page.targetId).catch(() => {});
-      signal.throwIfAborted();
-    }
+    // Attach pages concurrently with a per-tab enable budget so one hung renderer
+    // is isolated as unresponsive instead of dragging the whole connection past
+    // connectTimeoutMs.
+    await Promise.all(
+      pages.map((page) => this.attachAndEnable(page.targetId).catch(() => {})),
+    );
+    signal.throwIfAborted();
     if (this.socket !== ws || ws.readyState !== WebSocket.OPEN) throw new Error("CDP connection closed during initialization");
     this._connected = true;
     this.onConnected?.();
@@ -550,6 +586,7 @@ export class CdpConnection {
         p.reject(new Error(`Tab ${tab.shortId} crashed (tab_crashed)`));
       }
       tab.unresponsive = false;
+      tab.unresponsiveReason = undefined;
       console.warn(`[Daemon] Tab ${tab.shortId} crashed`);
       return;
     }
@@ -596,7 +633,7 @@ export class CdpConnection {
 
     // Trace: re-inject event listeners after navigation + record main-frame nav
     if (method === "Page.frameNavigated") {
-      if (!(params.frame as JsonObject | undefined)?.parentId) { tab.crashed = false; tab.unresponsive = false; }
+      if (!(params.frame as JsonObject | undefined)?.parentId) { tab.crashed = false; tab.unresponsive = false; tab.unresponsiveReason = undefined; }
       if (tab.traceRecording) {
         const frame = params.frame as JsonObject | undefined;
         const isMainFrame = !!frame && !frame.parentId;
@@ -776,7 +813,7 @@ export class CdpConnection {
   private attaching = new Map<string, Promise<string>>();
 
   /** Attach to a target and enable required CDP domains. Resolves once the session is fully set up. */
-  async attachAndEnable(targetId: string): Promise<string> {
+  async attachAndEnable(targetId: string, timeoutMs?: number): Promise<string> {
     const running = this.attaching.get(targetId);
     if (running) {
       try {
@@ -784,10 +821,10 @@ export class CdpConnection {
       } catch (err) {
         // The command that started it was cancelled; this one was not.
         if (!(err instanceof CommandCancelledError) || isOwnerCancelled(cdpCallContext.getStore())) throw err;
-        return this.attachAndEnable(targetId);
+        return this.attachAndEnable(targetId, timeoutMs);
       }
     }
-    const attach = this.attachNow(targetId);
+    const attach = this.attachNow(targetId, timeoutMs);
     this.attaching.set(targetId, attach);
     try {
       return await attach;
@@ -796,7 +833,25 @@ export class CdpConnection {
     }
   }
 
-  private async attachNow(targetId: string): Promise<string> {
+  /** Tear down a session whose domain-enable setup timed out or was aborted so retries never pile up sessions. */
+  private detachSessionAfterAttachFailure(targetId: string, sessionId: string, socket: WebSocket): void {
+    if (this.sessions.get(targetId) === sessionId) this.sessions.delete(targetId);
+    if (this.attachedTargets.get(sessionId) === targetId) this.attachedTargets.delete(sessionId);
+    this.lastAnswerAt.delete(sessionId);
+    for (const [id, p] of this.pending) {
+      if (p.sessionId !== sessionId) continue;
+      this.pending.delete(id);
+      clearTimeout(p.timer);
+      p.reject(new CdpCallTimeoutError(p.method, 0));
+    }
+    if (this.socket === socket && socket.readyState === WebSocket.OPEN) {
+      cdpCallContext.exit(() =>
+        this.browserCommand("Target.detachFromTarget", { sessionId }, LIVENESS_PROBE_MS),
+      ).catch(() => {});
+    }
+  }
+
+  private async attachNow(targetId: string, timeoutMs?: number): Promise<string> {
     if (this.sessions.has(targetId)) {
       // Already attached — register tab state if not present
       this.ownedTargets.add(targetId);
@@ -810,33 +865,64 @@ export class CdpConnection {
       { targetId, flatten: true },
     );
     if (!socket || this.socket !== socket) throw new Error("CDP connection closed");
+    const sessionId = result.sessionId;
     this.ownedTargets.add(targetId);
-    this.sessions.set(targetId, result.sessionId);
-    this.attachedTargets.set(result.sessionId, targetId);
+    this.sessions.set(targetId, sessionId);
+    this.attachedTargets.set(sessionId, targetId);
 
     // Register in tab state manager
-    this.tabManager.addTab(targetId).browserId = this.browserId;
+    const tab = this.tabManager.addTab(targetId);
+    tab.browserId = this.browserId;
 
+    const budgetMs = this.resolveTabAttachTimeoutMs(timeoutMs);
+    const deadline = Date.now() + budgetMs;
     // Sent on this very session: sessionCommand() would attach again if it went
     // away meanwhile, i.e. wait for the attachment it is part of.
     const send = (method: string, params: JsonObject = {}): Promise<unknown> => {
       if (this.socket !== socket) return Promise.reject(new Error("CDP connection closed"));
-      return this.send(method, params, result.sessionId);
+      const remaining = Math.max(1, deadline - Date.now());
+      return this.send(method, params, sessionId, remaining);
     };
-    // Enable domains
+    // Enable domains concurrently under one shared per-tab deadline so one hung
+    // renderer is isolated quickly instead of multiplying timeouts across domains.
     const domains: Array<[string, JsonObject?]> = [
       ["Page.enable"], ["Runtime.enable"], ["Inspector.enable"],
       ["Network.enable", { maxTotalBufferSize: 10_000_000, maxResourceBufferSize: 5_000_000 }],
       ["DOM.enable"], ["Emulation.setFocusEmulationEnabled", { enabled: true }],
     ];
-    for (const [method, params] of domains) {
+    let timedOutMethod: string | null = null;
+    try {
+      await Promise.all(
+        domains.map(([method, params]) =>
+          send(method, params).catch((err) => {
+            if (err instanceof CdpCallTimeoutError) {
+              if (!timedOutMethod) timedOutMethod = err.method;
+              throw err;
+            }
+            if (err instanceof CommandCancelledError) throw err;
+            if (this.socket !== socket) throw new Error("CDP connection closed");
+          }),
+        ),
+      );
       if (this.socket !== socket) throw new Error("CDP connection closed");
-      await send(method, params).catch(() => {});
+      await this.onSessionOpened?.(targetId, send);
+      if (this.socket !== socket) throw new Error("CDP connection closed");
+      if (tab.unresponsive) {
+        tab.unresponsive = false;
+        tab.unresponsiveReason = undefined;
+      }
+      return sessionId;
+    } catch (err) {
+      this.detachSessionAfterAttachFailure(targetId, sessionId, socket);
+      if (err instanceof CdpCallTimeoutError || timedOutMethod) {
+        const method = timedOutMethod ?? (err instanceof CdpCallTimeoutError ? err.method : "Page.enable");
+        tab.unresponsive = true;
+        tab.unresponsiveReason = `CDP ${method} timed out during attach (${budgetMs}ms)`;
+        console.warn(`[Daemon] Tab ${tab.shortId} did not answer ${method} during attach (${budgetMs}ms); isolating tab as unresponsive`);
+        throw new TabAttachTimeoutError(targetId, method, budgetMs);
+      }
+      throw err;
     }
-    await this.onSessionOpened?.(targetId, send);
-    if (this.socket !== socket) throw new Error("CDP connection closed");
-
-    return result.sessionId;
   }
 
   /** Get all targets via CDP Target.getTargets. */
@@ -942,7 +1028,13 @@ export class CdpConnection {
    */
   async isResponsive(targetId: string): Promise<boolean> {
     const sessionId = this.sessions.get(targetId);
-    if (!sessionId) return true; // not attached: the next call re-attaches
+    if (!sessionId) {
+      // Tab has no active session (e.g. detached after timing out during attach):
+      // probe by attempting a bounded re-attach; timeout detaches again and returns false.
+      return cdpCallContext.exit(() =>
+        this.attachAndEnable(targetId, LIVENESS_PROBE_MS),
+      ).then(() => true, (err) => !(err instanceof TabAttachTimeoutError || err instanceof CdpCallTimeoutError));
+    }
     // Outside any dispatch: a cancelled command must not cancel its own probe.
     return cdpCallContext.exit(() =>
       this.send("Runtime.evaluate", { expression: "0", returnByValue: true }, sessionId, LIVENESS_PROBE_MS),
@@ -976,8 +1068,10 @@ export class CdpConnection {
       const tab = targetId ? this.tabManager.getTab(targetId) : undefined;
       // A JS dialog pauses the renderer; that is not a hang.
       if (!tab || tab.crashed || tab.pendingDialog || tab.unresponsive) continue;
+      const elapsedSec = Math.round((Date.now() - p.startedAt) / 1000);
       tab.unresponsive = true;
-      console.warn(`[Daemon] Tab ${tab.shortId} answered nothing for ${Math.round((Date.now() - p.startedAt) / 1000)}s (renderer hung)`);
+      tab.unresponsiveReason = `CDP ${p.method} timed out after ${elapsedSec}s`;
+      console.warn(`[Daemon] Tab ${tab.shortId} answered nothing for ${elapsedSec}s (renderer hung)`);
     }
   }
 

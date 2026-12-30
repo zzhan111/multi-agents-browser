@@ -553,7 +553,7 @@ Tab management:
 - Everything works on a background tab, screenshots included, and nothing interrupts the user. Only these take the foreground: browser_open and browser_tab_new with front: true (once, to show the user where you work), browser_tab_select, browser_mode with mode headed and focus: true, and the Linux case below. Never select a tab just to use or capture it
 - ${ACTIVE_TAB_CLICK_NOTE}
 - New tabs go into a tab group named after the project this server runs in; pass group for another name
-- A tab the page opens by itself on browser_click or browser_press (target=_blank, window.open) opens in the background, listed as openedTabs; one opened after the call has returned (from a timer) is in the background too, but only browser_tab_list shows it
+- A tab the page opens by itself on browser_click or browser_press (target=_blank, window.open) opens in the background, listed as openedTabs; one opened after the call has returned (from a timer) is in the background too, but only browser_tab_list shows it. In this default background mode, a featureless window.open gets a stub handle and the new tab has window.opener === null (postMessage to the opener does not work); pass allowOpener: true on browser_click or browser_press when OAuth or payment pages need a real window.opener and postMessage (lets the browser open normally, which may take the foreground)
 - Still coming to the front, because they cannot be held back: pop-up windows (window.open with a size, "popup" or any other window feature; mostly sign-in dialogs), rel=opener links, a blank window the page fills in afterwards, blob: and data: addresses, forms submitted to a new tab, links inside a cross-site iframe. When only the address matters, browser_open it
 
 Multiple browsers:

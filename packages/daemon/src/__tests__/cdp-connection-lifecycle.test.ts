@@ -11,6 +11,10 @@ async function fake() {
   let mode: "http-hang" | "init-hang" | "ok" = "ok";
   let pages = ["one"];
   let hung = false;
+  const hungTabs = new Set<string>();
+  const slowTabs = new Map<string, number>();
+  let attachCount = 0;
+  let detachCount = 0;
   const server = createServer((_req, res) => {
     if (mode === "http-hang") return;
     const port = (server.address() as AddressInfo).port;
@@ -18,20 +22,45 @@ async function fake() {
   });
   const wss = new WebSocketServer({ server });
   wss.on("connection", ws => {
+    const sessionToTarget = new Map<string, string>();
     ws.on("message", raw => {
-      const msg = JSON.parse(raw.toString()) as { id: number; method: string; params: { targetId?: string } };
+      const msg = JSON.parse(raw.toString()) as { id: number; method: string; params?: { targetId?: string; sessionId?: string }; sessionId?: string };
+      const params = msg.params ?? {};
       if (mode === "init-hang" && msg.method === "Target.getTargets") return;
       if (msg.method === "Test.hang") return; // a page call the renderer never answers
-      if (hung && (msg as { sessionId?: string }).sessionId) return; // a hung renderer answers nothing
+      if (hung && msg.sessionId) return; // a hung renderer answers nothing
+      const targetForSession = msg.sessionId ? sessionToTarget.get(msg.sessionId) : undefined;
+      if (targetForSession && hungTabs.has(targetForSession)) return;
       if (msg.method === "Test.slow") return void setTimeout(() => ws.send(JSON.stringify({ id: msg.id, result: { slow: true } })), 3000);
       // Like Chrome: ack the close at once, but keep listing the tab for a while.
       if (msg.method === "Target.closeTarget") {
-        setTimeout(() => { pages = pages.filter((p) => p !== msg.params.targetId); }, 300);
+        setTimeout(() => { pages = pages.filter((p) => p !== params.targetId); }, 300);
       }
-      const result = msg.method === "Target.getTargets"
-        ? { targetInfos: pages.map(targetId => ({ targetId, type: "page", title: "", url: "" })) }
-        : msg.method === "Target.attachToTarget" ? { sessionId: `session-${msg.params.targetId}` } : {};
-      ws.send(JSON.stringify({ id: msg.id, result }));
+      if (msg.method === "Target.detachFromTarget") {
+        detachCount++;
+        if (params.sessionId) sessionToTarget.delete(params.sessionId);
+        ws.send(JSON.stringify({ id: msg.id, result: {} }));
+        return;
+      }
+      if (msg.method === "Target.attachToTarget") {
+        attachCount++;
+        const sessionId = `session-${params.targetId}`;
+        if (params.targetId) sessionToTarget.set(sessionId, params.targetId);
+        ws.send(JSON.stringify({ id: msg.id, result: { sessionId } }));
+        return;
+      }
+      const sendReply = () => {
+        const result = msg.method === "Target.getTargets"
+          ? { targetInfos: pages.map(targetId => ({ targetId, type: "page", title: "", url: "" })) }
+          : {};
+        ws.send(JSON.stringify({ id: msg.id, ...(msg.sessionId ? { sessionId: msg.sessionId } : {}), result }));
+      };
+      const delay = targetForSession ? slowTabs.get(targetForSession) : undefined;
+      if (delay && /^(Page|Runtime|Network|DOM)\.enable$/.test(msg.method)) {
+        setTimeout(sendReply, delay);
+        return;
+      }
+      sendReply();
     });
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -41,6 +70,9 @@ async function fake() {
     setMode(value: typeof mode) { mode = value; },
     setPages(value: string[]) { pages = value; },
     setHung(value: boolean) { hung = value; },
+    setHungTabs(ids: string[]) { hungTabs.clear(); for (const id of ids) hungTabs.add(id); },
+    setSlowTab(id: string, ms: number | null) { if (ms === null) slowTabs.delete(id); else slowTabs.set(id, ms); },
+    sessionCounts() { return { attaches: attachCount, detaches: detachCount }; },
     async close() {
       for (const ws of wss.clients) ws.terminate();
       await new Promise<void>(resolve => wss.close(() => resolve()));
@@ -230,4 +262,63 @@ test("only a tab that answered nothing for a whole command budget is marked unre
     server.setHung(false);
     assert.equal(await cdp.isResponsive("one"), true, "a renderer that answers again counts as alive");
   } finally { cdp.disconnect(); await server.close(); }
+});
+
+test("one hung tab during connect is isolated, detached without leaking sessions, while slow and normal tabs stay usable (WIN 9dc0)", async () => {
+  const server = await fake();
+  server.setPages(["hung-a", "normal-b", "slow-c"]);
+  server.setHungTabs(["hung-a"]);
+  // 1s delay on domain enable must NOT be misclassified as hung under default 4000ms (or 2500ms) attach budget.
+  server.setSlowTab("slow-c", 1000);
+  const prevAttachTimeout = process.env.BB_CDP_ATTACH_TIMEOUT_MS;
+  process.env.BB_CDP_ATTACH_TIMEOUT_MS = "2000";
+  const tabs = new TabStateManager();
+  const cdp = new CdpConnection("127.0.0.1", server.port, tabs, 10_000);
+  try {
+    const started = Date.now();
+    await cdp.connect();
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 6000, `connect should isolate hung tab quickly, took ${elapsed}ms`);
+    assert.equal(cdp.connected, true);
+
+    // Normal tab B and slow (1s) tab C are attached and usable.
+    assert.equal(cdp.hasSession("normal-b"), true);
+    assert.equal(tabs.getTab("normal-b")?.unresponsive, false);
+    assert.equal(cdp.hasSession("slow-c"), true);
+    assert.equal(tabs.getTab("slow-c")?.unresponsive, false);
+    await cdp.sessionCommand("normal-b", "Runtime.evaluate", { expression: "1+1" });
+    await cdp.sessionCommand("slow-c", "Runtime.evaluate", { expression: "1+1" });
+
+    // Hung tab A is marked unresponsive with a reason and has its session detached.
+    const tabA = tabs.getTab("hung-a");
+    assert.ok(tabA, "hung tab stays registered so status/tab_list can report it");
+    assert.equal(tabA.unresponsive, true);
+    assert.match(String(tabA.unresponsiveReason), /timed out|attach/i);
+    assert.equal(cdp.hasSession("hung-a"), false);
+    await new Promise((r) => setTimeout(r, 50));
+    const afterConnect = server.sessionCounts();
+    assert.equal(afterConnect.attaches, 3);
+    assert.equal(afterConnect.detaches, 1, "timed-out tab A session must be detached");
+    assert.equal(cdp.pendingStats().count, 0, "no leaked pending CDP calls");
+
+    // Repeated responsiveness probes / retries on hung tab A must also detach and never leak sessions.
+    process.env.BB_CDP_ATTACH_TIMEOUT_MS = "200";
+    assert.equal(await cdp.isResponsive("hung-a"), false);
+    assert.equal(await cdp.isResponsive("hung-a"), false);
+    await new Promise((r) => setTimeout(r, 50));
+    const afterRetries = server.sessionCounts();
+    assert.equal(afterRetries.attaches - afterRetries.detaches, 2, "only normal-b and slow-c sessions remain open");
+    assert.equal(cdp.pendingStats().count, 0);
+
+    // Once tab A recovers, it becomes responsive again.
+    server.setHungTabs([]);
+    assert.equal(await cdp.isResponsive("hung-a"), true);
+    assert.equal(tabs.getTab("hung-a")?.unresponsive, false);
+    assert.equal(tabs.getTab("hung-a")?.unresponsiveReason, undefined);
+  } finally {
+    if (prevAttachTimeout === undefined) delete process.env.BB_CDP_ATTACH_TIMEOUT_MS;
+    else process.env.BB_CDP_ATTACH_TIMEOUT_MS = prevAttachTimeout;
+    cdp.disconnect();
+    await server.close();
+  }
 });

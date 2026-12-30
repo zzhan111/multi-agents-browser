@@ -171,6 +171,8 @@ export interface Request {
   all?: boolean;
   /** cdp_attach：允许非 loopback 主机 */
   allowRemote?: boolean;
+  /** click/press：放行页面自己开的 window.open（跳过后台拦截，保留真实的 window.opener 和 postMessage；可能抢前台） */
+  allowOpener?: boolean;
   /** isolated_start：开有头窗口（默认无头） */
   headed?: boolean;
   /** browser_mode：查询或切换受管浏览器模式 */
@@ -298,6 +300,12 @@ export interface TabInfo {
   tab?: string;
   /** 所属浏览器 ID */
   browser?: string;
+  /** 渲染进程已崩溃 */
+  crashed?: boolean;
+  /** 渲染进程无响应（例如附着或执行命令超时） */
+  unresponsive?: boolean;
+  /** 无响应原因 */
+  unresponsiveReason?: string;
 }
 
 /** Snapshot 命令返回的数据 */
@@ -564,6 +572,9 @@ export interface DaemonStatus {
     consoleMessages: number;
     jsErrors: number;
     lastActionSeq: number;
+    crashed?: boolean;
+    unresponsive?: boolean;
+    unresponsiveReason?: string;
   }>;
 }
 

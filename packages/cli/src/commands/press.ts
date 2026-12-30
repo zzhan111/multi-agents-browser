@@ -16,6 +16,7 @@ import { openedTabLines } from "../tab-options.js";
 export interface PressOptions {
   json?: boolean;
   tabId?: string | number;
+  allowOpener?: boolean;
 }
 
 export async function pressCommand(
@@ -37,6 +38,7 @@ export async function pressCommand(
     key,
     modifiers,
     tabId: options.tabId,
+    ...(options.allowOpener ? { allowOpener: true } : {}),
   };
 
   // 发送请求

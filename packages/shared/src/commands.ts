@@ -153,11 +153,12 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "click",
     action: "click",
-    description: "Click an element by ref from snapshot, or by CSS selector (first match). A tab the page opens because of it (target=_blank, window.open) opens in the background and is listed as openedTabs. One the page opens only after the click has returned (from a timer, say) stays in the background too but is not listed: find it with tab_list. These cannot be held back and still come to the front: pop-up windows (window.open with a size, \"popup\" or any other window feature; mostly sign-in dialogs), rel=opener links, a blank window the page fills in afterwards, blob: and data: addresses, forms submitted to a new tab, and links inside a cross-site iframe. When only the address matters, open it instead of clicking. " + ACTIVE_TAB_CLICK_NOTE,
+    description: "Click an element by ref from snapshot, or by CSS selector (first match). A tab the page opens because of it (target=_blank, window.open) opens in the background and is listed as openedTabs. One the page opens only after the click has returned (from a timer, say) stays in the background too but is not listed: find it with tab_list. In this default background mode, a featureless window.open gets a stub handle and the new tab has window.opener === null (postMessage to the opener does not work); pass allowOpener: true when OAuth or payment flows need a real window.opener and postMessage (lets the browser open normally, which may take the foreground). These cannot be held back and still come to the front: pop-up windows (window.open with a size, \"popup\" or any other window feature; mostly sign-in dialogs), rel=opener links, a blank window the page fills in afterwards, blob: and data: addresses, forms submitted to a new tab, and links inside a cross-site iframe. When only the address matters, open it instead of clicking. " + ACTIVE_TAB_CLICK_NOTE,
     category: "interact",
     args: z.object({
       ref: z.string().optional().describe("Element ref from snapshot (give ref or selector)"),
       selector: z.string().optional().describe("CSS selector, used when ref is omitted"),
+      allowOpener: z.boolean().optional().describe("Skip background new-tab interception so featureless window.open keeps a real window.opener and postMessage (needed by OAuth/payment flows; may bring the new tab to the foreground)"),
       tab: z.string().optional().describe("Tab short ID"),
     }),
   },
@@ -257,10 +258,11 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "press",
     action: "press",
-    description: "Press a key or key combination like a real keyboard, in the focused element: Backspace and Delete delete a character (or the selection), Enter submits a native form, activates a button or link and adds a newline in a textarea, Escape closes a modal dialog, arrow keys, Home and End move the caret or change a select, Tab and Shift+Tab move focus, Control+a selects all text. The page gets keydown events with the real key, code, keyCode and modifier state. A tab the page opens because of it (Enter on a link, Enter or Space on a button) opens in the background and is listed as openedTabs, as with click. Use fill or type for whole strings",
+    description: "Press a key or key combination like a real keyboard, in the focused element: Backspace and Delete delete a character (or the selection), Enter submits a native form, activates a button or link and adds a newline in a textarea, Escape closes a modal dialog, arrow keys, Home and End move the caret or change a select, Tab and Shift+Tab move focus, Control+a selects all text. The page gets keydown events with the real key, code, keyCode and modifier state. A tab the page opens because of it (Enter on a link, Enter or Space on a button) opens in the background and is listed as openedTabs, as with click (which drops window.opener/postMessage for featureless window.open unless allowOpener: true is set). Use fill or type for whole strings",
     category: "interact",
     args: z.object({
       key: z.string().describe("Case-sensitive key name such as Enter, Tab, Backspace, Delete, Escape, ArrowDown, Home, End, Space, F5 or a single character; join modifiers (Control, Alt, Shift, Meta) with +, e.g. Shift+Tab or Control+a. A wrong name is rejected with the correct spelling"),
+      allowOpener: z.boolean().optional().describe("Skip background new-tab interception so featureless window.open keeps a real window.opener and postMessage (needed by OAuth/payment flows; may bring the new tab to the foreground)"),
       tab: z.string().optional().describe("Tab short ID"),
     }),
   },

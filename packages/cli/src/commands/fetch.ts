@@ -11,6 +11,7 @@
  * 本质：curl，但带浏览器登录态。
  */
 
+import { readFileSync, writeFileSync } from "node:fs";
 import { hintedError, responseError } from "@ma-browser/shared";
 import { generateId, type Request, type Response, type TabInfo } from "@ma-browser/shared";
 import { sendCommand } from "../client.js";
@@ -20,9 +21,83 @@ export interface FetchOptions {
   json?: boolean;
   method?: string;
   body?: string;
+  bodyFile?: string;
   headers?: string;
+  headersFile?: string;
   output?: string;
   tabId?: string | number;
+}
+
+function stripUtf8Bom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+async function readStdinText(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readOptionFile(
+  filePath: string,
+  optionName: "--body-file" | "--headers-file",
+  readStdin: () => Promise<string>,
+): Promise<string> {
+  if (filePath === "-") {
+    return stripUtf8Bom(await readStdin());
+  }
+  try {
+    return stripUtf8Bom(readFileSync(filePath, "utf8"));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw hintedError(
+      "bad_request",
+      `Cannot read ${optionName} "${filePath}": ${msg}`,
+      `无法读取 ${optionName} 指定的文件，请检查路径和权限。`,
+      "",
+    );
+  }
+}
+
+/** Resolve inline `--body`/`--headers` or file/stdin `--body-file`/`--headers-file` inputs. */
+export async function resolveFetchOptions(
+  options: FetchOptions,
+  readStdin: () => Promise<string> = readStdinText,
+): Promise<FetchOptions> {
+  if (options.body !== undefined && options.bodyFile !== undefined) {
+    throw hintedError(
+      "bad_request",
+      "Cannot pass both --body and --body-file",
+      "不要同时传 `--body` 和 `--body-file`，只保留一个。",
+      "ma-browser --help",
+    );
+  }
+  if (options.headers !== undefined && options.headersFile !== undefined) {
+    throw hintedError(
+      "bad_request",
+      "Cannot pass both --headers and --headers-file",
+      "不要同时传 `--headers` 和 `--headers-file`，只保留一个。",
+      "ma-browser --help",
+    );
+  }
+  if (options.bodyFile === "-" && options.headersFile === "-") {
+    throw hintedError(
+      "bad_request",
+      "Cannot read both --body-file and --headers-file from stdin (-)",
+      "`--body-file` 和 `--headers-file` 不能同时用 `-` 读标准输入，请至少把其中一个写成文件。",
+      "ma-browser --help",
+    );
+  }
+  const resolved: FetchOptions = { ...options };
+  if (options.bodyFile !== undefined) {
+    resolved.body = await readOptionFile(options.bodyFile, "--body-file", readStdin);
+  }
+  if (options.headersFile !== undefined) {
+    resolved.headers = await readOptionFile(options.headersFile, "--headers-file", readStdin);
+  }
+  return resolved;
 }
 
 /**
@@ -66,19 +141,26 @@ async function ensureTabForOrigin(origin: string, hostname: string): Promise<str
  * 构造浏览器内执行的 fetch JS 代码
  * 修复 Codex review: headers 通过 JSON.stringify 传入，不做字符串拼接
  */
-function buildFetchScript(url: string, options: FetchOptions): string {
+export function buildFetchScript(url: string, options: FetchOptions): string {
   const method = (options.method || "GET").toUpperCase();
-  const hasBody = options.body && method !== "GET" && method !== "HEAD";
+  const hasBody = options.body !== undefined && options.body !== "" && method !== "GET" && method !== "HEAD";
 
-  // headers 通过 JSON.parse 安全传入，避免代码注入
+  // headers 通过 JSON.parse + JSON.stringify 安全传入，避免代码注入
   let headersExpr = "{}";
   if (options.headers) {
     try {
-      // 验证是合法 JSON
-      JSON.parse(options.headers);
-      headersExpr = options.headers;
+      const parsed = JSON.parse(options.headers);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("not an object");
+      }
+      headersExpr = JSON.stringify(parsed);
     } catch {
-      throw new Error(`--headers must be valid JSON. Got: ${options.headers}`);
+      throw hintedError(
+        "bad_request",
+        "--headers must be a valid JSON object",
+        "请求头必须是合法的 JSON 对象，例如 `{\"Authorization\":\"Bearer xxx\"}`。",
+        "",
+      );
     }
   }
 
@@ -112,13 +194,16 @@ export async function fetchCommand(
   options: FetchOptions = {}
 ): Promise<void> {
   if (!url) {
-    throw hintedError("bad_request", "Missing argument: url", "用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}']", "ma-browser --help");
+    throw hintedError("bad_request", "Missing argument: url", "用法：ma-browser fetch <url> [--json] [--method POST] [--body '{...}'|--body-file <file|->]", "ma-browser --help");
   }
+
+  const resolvedOptions = await resolveFetchOptions(options);
+  const script = buildFetchScript(url, resolvedOptions);
 
   await ensureDaemonRunning();
 
   const isAbsolute = url.startsWith("http://") || url.startsWith("https://");
-  let targetTabId = options.tabId;
+  let targetTabId = resolvedOptions.tabId;
 
   if (isAbsolute) {
     let origin: string;
@@ -136,7 +221,6 @@ export async function fetchCommand(
     }
   }
 
-  const script = buildFetchScript(url, options);
   const evalReq: Request = { id: generateId(), action: "eval", script, tabId: targetTabId };
   const evalResp: Response = await sendCommand(evalReq);
 
@@ -162,13 +246,12 @@ export async function fetchCommand(
   }
 
   // 写文件
-  if (options.output) {
-    const { writeFileSync } = await import("node:fs");
+  if (resolvedOptions.output) {
     const content = typeof result.body === "object"
       ? JSON.stringify(result.body, null, 2)
       : String(result.body);
-    writeFileSync(options.output, content, "utf-8");
-    console.log(`已写入 ${options.output} (${result.status}, ${content.length} bytes)`);
+    writeFileSync(resolvedOptions.output, content, "utf-8");
+    console.log(`已写入 ${resolvedOptions.output} (${result.status}, ${content.length} bytes)`);
     return;
   }
 

@@ -1423,24 +1423,46 @@ window.buildDomTree = (
         if (shouldSkipIframe) {
           // Skip processing invisible/tracking iframes entirely
           nodeData.attributes['skipped'] = 'invisible-tracking-iframe';
-        } else if (isRestrictiveSandbox) {
-          // Set error directly for sandboxed iframes we know will fail
-          nodeData.attributes['error'] = 'Cross-origin iframe access blocked by sandbox';
         } else {
-          // Only attempt access for iframes that might succeed
-          try {
-            const iframeDoc = node.contentDocument || node.contentWindow?.document;
-            if (iframeDoc && iframeDoc.childNodes) {
-              for (const child of Array.from(iframeDoc.childNodes)) {
-                const domElement = buildDomTree(child, node, false, depth + 1);
-                if (domElement) nodeData.children.push(domElement);
+          let frameOrigin = '';
+          const rawSrc = node.getAttribute('src');
+          if (rawSrc) {
+            try {
+              const parsed = new URL(rawSrc, node.ownerDocument?.baseURI || window.location.href);
+              if (parsed.origin && parsed.origin !== 'null') frameOrigin = parsed.origin;
+            } catch {}
+          }
+          const pageOrigin = node.ownerDocument?.defaultView?.location?.origin || window.location.origin;
+
+          if (isRestrictiveSandbox) {
+            // Set error directly for sandboxed iframes we know will fail
+            nodeData.attributes['error'] = 'Cross-origin iframe access blocked by sandbox';
+            nodeData.crossOrigin = true;
+            nodeData.frameOrigin = frameOrigin && frameOrigin !== pageOrigin ? frameOrigin : 'opaque (sandbox)';
+          } else {
+            // Only attempt access for iframes that might succeed
+            let accessed = false;
+            try {
+              const iframeDoc = node.contentDocument || node.contentWindow?.document;
+              if (iframeDoc && iframeDoc.childNodes) {
+                accessed = true;
+                for (const child of Array.from(iframeDoc.childNodes)) {
+                  const domElement = buildDomTree(child, node, false, depth + 1);
+                  if (domElement) nodeData.children.push(domElement);
+                }
+              }
+            } catch (e) {
+              nodeData.attributes['error'] = e.message;
+              nodeData.crossOrigin = true;
+              nodeData.frameOrigin = frameOrigin || 'unknown';
+              // Only log unexpected errors, not predictable ones
+              if (!e.message.includes('cross-origin') && !e.message.includes('origin "null"')) {
+                console.warn('Unable to access iframe:', e);
               }
             }
-          } catch (e) {
-            nodeData.attributes['error'] = e.message;
-            // Only log unexpected errors, not predictable ones
-            if (!e.message.includes('cross-origin') && !e.message.includes('origin "null"')) {
-              console.warn('Unable to access iframe:', e);
+            if (!accessed && !nodeData.crossOrigin && frameOrigin && frameOrigin !== pageOrigin) {
+              nodeData.crossOrigin = true;
+              nodeData.frameOrigin = frameOrigin;
             }
           }
         }

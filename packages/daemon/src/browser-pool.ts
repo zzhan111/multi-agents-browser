@@ -493,7 +493,10 @@ export class BrowserPool {
       );
     }
     if (session) session.currentTargetId = target.id;
-    await this.attachAndEnable(target.id);
+    const tab = this.tabManager.getTab(target.id);
+    if (!tab?.unresponsive) {
+      await this.attachAndEnable(target.id);
+    }
     return target;
   }
 
@@ -550,7 +553,13 @@ export class BrowserPool {
       void load(reused).catch(() => {});
       return reused;
     }
-    const targetId = await this.createTarget("about:blank", opener.browserId, session, { onCreated: page.onCreated });
+    // Inherit the opener's phone viewport before the first navigation so the new
+    // tab loads at the same mobile dimensions, DPR and touch capability.
+    const inherited = this.viewportOf(opener.targetId);
+    const targetId = await this.createTarget("about:blank", opener.browserId, session, {
+      onCreated: page.onCreated,
+      ...(inherited ? { viewport: { ...inherited.settings } } : {}),
+    });
     // A tab that only started a download stays blank: close it, as the browser would.
     void load(targetId).then((r) => (r.isDownload ? this.closeTarget(targetId) : undefined)).catch(() => {});
     if (page.name) opener.openedWindows.set(page.name, targetId);
