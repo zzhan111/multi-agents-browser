@@ -89,12 +89,22 @@ function findGitBash() {
 
 const psLiteral = (s) => `'${s.replace(/'/g, "''")}'`;
 
+function cleanPs5Env(base = process.env) {
+  const out = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (k.toLowerCase() !== "psmodulepath") out[k] = v;
+  }
+  const sysRoot = base.SystemRoot ?? base.SYSTEMROOT ?? "C:\\Windows";
+  out.PSModulePath = `${sysRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`;
+  return out;
+}
+
 async function runPsAsync(script, { env, cwd } = {}) {
   const encoded = Buffer.from(`$ErrorActionPreference = 'Stop'\n${script}`, "utf16le").toString("base64");
   const { stdout } = await execFileAsync(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-    { env, cwd, encoding: "utf8", timeout: 60_000 },
+    { env: cleanPs5Env(env ?? process.env), cwd, encoding: "utf8", timeout: 60_000 },
   );
   return stdout;
 }

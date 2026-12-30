@@ -26,14 +26,27 @@ const shell = windows ? "powershell.exe" : ["pwsh", "/usr/bin/pwsh", "/usr/local
 });
 const psLiteral = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
+function cleanPs5Env(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(base)) {
+    if (k.toLowerCase() !== "psmodulepath") env[k] = v;
+  }
+  if (windows) {
+    const sysRoot = base.SystemRoot ?? base.SYSTEMROOT ?? "C:\\Windows";
+    env.PSModulePath = `${sysRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules`;
+  }
+  return env;
+}
+
 function powershell(source: string): void {
   const encoded = Buffer.from(`$ErrorActionPreference = 'Stop'\n${source}`, "utf16le").toString("base64");
   execFileSync(shell ?? "powershell.exe", [
     "-NoProfile", "-NonInteractive",
     // A fresh Windows user has the Restricted policy, which refuses to dot-source the tray script.
-    ...(windows ? ["-ExecutionPolicy", "Bypass"] : []),
+    ...(windows ? ["-InputFormat", "None", "-ExecutionPolicy", "Bypass"] : []),
     "-EncodedCommand", encoded,
   ], {
+    env: cleanPs5Env(),
     timeout: 20000,
     windowsHide: true,
     stdio: "pipe",

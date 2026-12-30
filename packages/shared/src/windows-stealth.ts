@@ -133,8 +133,8 @@ export function resolveInitialBrowserMode(homeDir?: string): {
 
 const PS_WORKER_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
-[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 Add-Type -TypeDefinition @'
 using System;
@@ -561,12 +561,21 @@ export class WindowsWindowController implements WindowModeDriver {
 
     this.readyPromise = new Promise<void>((resolveReady, rejectReady) => {
       // Bootstrap the worker script over stdin (one base64 line) so the command
-      // line stays ~120 chars and never approaches Windows' 32 KB limit.
-      const bootstrap = "$b=[Console]::In.ReadLine(); if($b){Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))}";
+      // line stays ~130 chars and never approaches Windows' 32 KB limit.
+      const bootstrap = "$b=[Console]::In.ReadLine(); if($b){& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))))}";
+      // Strip inherited PowerShell 7 (pwsh) module paths: Windows PowerShell 5.1
+      // spends 10+s scanning PS7 module dirs before its first cmdlet (Add-Type).
+      const workerEnv: NodeJS.ProcessEnv = {};
+      for (const [k, v] of Object.entries(process.env)) {
+        if (k.toLowerCase() !== "psmodulepath") workerEnv[k] = v;
+      }
+      const sysRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? "C:\\Windows";
+      workerEnv.PSModulePath = path.win32.join(sysRoot, "System32", "WindowsPowerShell", "v1.0", "Modules");
       const child = spawn(
         "powershell.exe",
-        ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", bootstrap],
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", bootstrap],
         {
+          env: workerEnv,
           stdio: ["pipe", "pipe", "pipe"],
           windowsHide: true,
         },
