@@ -499,17 +499,24 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
     } elseif ($op -eq 'findPid') {
       $port = [int]$cmd.port
       $prof = ([string]$cmd.profileDir).Replace('\', '/').ToLowerInvariant()
-      $proc = Get-CimInstance Win32_Process -Filter "CommandLine like '%--remote-debugging-port=$port%'" | Where-Object {
-        $_.CommandLine -and $_.CommandLine -notmatch '(?:^|\s)--type=' -and
-        $_.CommandLine.Replace('\', '/').ToLowerInvariant().Contains($prof)
-      } | Select-Object -First 1
-      $foundPid = if ($proc) { [int]$proc.ProcessId } else { $null }
+      $foundPid = $null
+      foreach ($p in ([wmisearcher]"SELECT ProcessId, CommandLine FROM Win32_Process WHERE CommandLine LIKE '%--remote-debugging-port=$port%'").Get()) {
+        $cl = [string]$p['CommandLine']
+        if ($cl -and $cl -notmatch '(?:^|\s)--type=' -and $cl.Replace('\', '/').ToLowerInvariant().Contains($prof)) {
+          $foundPid = [int]$p['ProcessId']
+          break
+        }
+      }
       $resp = @{ id = $reqId; ok = $true; pid = $foundPid }
     } elseif ($op -eq 'findBrowserProcess') {
       $port = [int]$cmd.port
-      $procs = @(Get-CimInstance Win32_Process -Filter "CommandLine like '%--remote-debugging-port=$port%'" | Where-Object {
-        $_.CommandLine -and $_.CommandLine -notmatch '(?:^|\s)--type='
-      } | ForEach-Object { @{ pid = [int]$_.ProcessId; commandLine = [string]$_.CommandLine } })
+      $procs = @()
+      foreach ($p in ([wmisearcher]"SELECT ProcessId, CommandLine FROM Win32_Process WHERE CommandLine LIKE '%--remote-debugging-port=$port%'").Get()) {
+        $cl = [string]$p['CommandLine']
+        if ($cl -and $cl -notmatch '(?:^|\s)--type=') {
+          $procs += @{ pid = [int]$p['ProcessId']; commandLine = $cl }
+        }
+      }
       $resp = @{ id = $reqId; ok = $true; procs = $procs }
     } else {
       throw "Unknown op: $op"

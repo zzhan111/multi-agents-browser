@@ -249,9 +249,15 @@ async function psProcessHints(): Promise<ProcessHint[]> {
 }
 
 async function windowsProcessHints(): Promise<ProcessHint[]> {
+  // Query WMI via .NET [wmisearcher] with zero PowerShell cmdlets: under an
+  // inherited pwsh PSModulePath (e.g. GitHub Actions windows-latest), calling
+  // Get-CimInstance in powershell.exe 5.1 stalls 10+s scanning PS7 module dirs.
   const script =
-    "Get-CimInstance Win32_Process -Filter \"CommandLine like '%--remote-debugging-port=%'\" | " +
-    "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; " +
+    "foreach ($p in ([wmisearcher]\"SELECT ProcessId, CommandLine FROM Win32_Process WHERE CommandLine LIKE '%--remote-debugging-port=%'\").Get()) { " +
+    "$cl = [string]$p['CommandLine']; " +
+    "if ($cl) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + $cl.Replace(\"`r\", ' ').Replace(\"`n\", ' ')) } " +
+    "}";
   const encoded = Buffer.from(script, "utf16le").toString("base64");
   const raw = await execText(
     "powershell.exe",
@@ -259,14 +265,15 @@ async function windowsProcessHints(): Promise<ProcessHint[]> {
     8000,
   );
   const out: ProcessHint[] = [];
-  try {
-    const parsed = JSON.parse(raw) as { ProcessId: number; CommandLine: string } | Array<{ ProcessId: number; CommandLine: string }>;
-    for (const p of Array.isArray(parsed) ? parsed : [parsed]) {
-      if (!p?.CommandLine) continue;
-      const hint = hintFromArgs(splitCommandLine(p.CommandLine), p.ProcessId);
-      if (hint) out.push(hint);
-    }
-  } catch {}
+  for (const line of raw.split(/\r?\n/)) {
+    const tab = line.indexOf("\t");
+    if (tab <= 0) continue;
+    const pid = Number(line.slice(0, tab));
+    const commandLine = line.slice(tab + 1);
+    if (!Number.isInteger(pid) || pid <= 0 || !commandLine) continue;
+    const hint = hintFromArgs(splitCommandLine(commandLine), pid);
+    if (hint) out.push(hint);
+  }
   return out;
 }
 
