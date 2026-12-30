@@ -38,7 +38,7 @@ function cleanPs5Env(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return env;
 }
 
-function powershell(source: string): void {
+function powershell(source: string, timeout = 45000): void {
   const encoded = Buffer.from(`$ErrorActionPreference = 'Stop'\n${source}`, "utf16le").toString("base64");
   execFileSync(shell ?? "powershell.exe", [
     "-NoProfile", "-NonInteractive",
@@ -47,7 +47,7 @@ function powershell(source: string): void {
     "-EncodedCommand", encoded,
   ], {
     env: cleanPs5Env(),
-    timeout: 45000,
+    timeout,
     windowsHide: true,
     stdio: "pipe",
   });
@@ -151,7 +151,7 @@ if ($LASTEXITCODE -ne 4) { throw "expected stdin exit 4, got $LASTEXITCODE" }
 $p2 = $r2 | ConvertFrom-Json
 if ($p2.stdin.Trim() -ne $payload) { throw "stdin mismatch: $r2" }
 Set-Content -Path ${psLiteral(outFile)} -Value 'ok' -Encoding UTF8
-`);
+`, 120_000); // Three cold PowerShell and node starts: on a GitHub Windows runner this once took over 45 s (usually ~14 s).
     assert.equal(readFileSync(outFile, "utf8").replace(/^\uFEFF/, "").trim(), "ok");
   } finally {
     rmSync(dir, { recursive: true, force: true });

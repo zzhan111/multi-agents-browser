@@ -133,7 +133,8 @@ async function earlyExit() {
 }
 
 async function runningExit() {
-  const d = await startDaemon("ends", (home) => `echo "CHROME_CONFIG_HOME=$CHROME_CONFIG_HOME" > ${home}/browser-env\nexec ${CHROMIUM} --headless=new "$@"`);
+  // The browser runs with a HOME of its own, so a report that ignored CHROME_CONFIG_HOME would land in <fake home>/.config.
+  const d = await startDaemon("ends", (home) => `echo "CHROME_CONFIG_HOME=$CHROME_CONFIG_HOME" > ${home}/browser-env\nexport HOME=${home}/user XDG_CONFIG_HOME=${home}/user/.config\nexec ${CHROMIUM} --headless=new "$@"`);
   writeFileSync(join(d.home, "manager-env"), "WAYLAND_DISPLAY=wayland-e2e\n");
   const connected = async (what, notPid = 0) => {
     for (let i = 0; i < 160 && (pid() === notPid || !(await d.status().catch(() => ({}))).cdpConnected); i++) await sleep(250);
@@ -167,10 +168,16 @@ async function runningExit() {
     // Last, since headless Chromium ends on it. A renderer crash: its report goes to the browser's own directory, not ~/.config/chromium.
     const port = Number(readFileSync(join(d.home, "browser", "cdp-port"), "utf8"));
     await fetch(`http://127.0.0.1:${port}/json/new?chrome://crash`, { method: "PUT" }).catch(() => {});
-    // Chromium writes to <config>/chromium, Google Chrome to <config>/google-chrome.
+    // Each build picks its own subdirectory (Chromium: chromium), so look in all of them.
     const reports = () => (existsSync(own) ? readdirSync(own) : []).find((dir) => existsSync(join(own, dir, "Crash Reports")));
     for (let i = 0; i < 40 && !reports(); i++) await sleep(250);
+    const userConfig = join(d.home, "user", ".config");
+    const tree = (dir, depth = 3, pre = "") => !existsSync(dir) ? [`${pre}(missing)`] : readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) => [pre + e.name + (e.isDirectory() ? "/" : ""), ...(e.isDirectory() && depth > 1 ? tree(join(dir, e.name), depth - 1, pre + "  ") : [])]);
+    console.log(`  chrome-config/:\n${tree(own).map((l) => "    " + l).join("\n")}\n  fake ~/.config:\n${tree(userConfig).map((l) => "    " + l).join("\n")}`);
     assert.ok(reports(), `crash reports in the browser's own directory: ${own}`);
+    const leaked = (existsSync(userConfig) ? readdirSync(userConfig) : []).filter((dir) => existsSync(join(userConfig, dir, "Crash Reports")));
+    assert.deepEqual(leaked, [], "no crash reports under ~/.config");
 
     return `crash report under ${own.replace(d.home, "$BB_BROWSER_HOME")}/${reports()}; "${killed}"; "${closed}"`;
   } finally {
