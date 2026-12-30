@@ -226,9 +226,11 @@ function linuxProcessHints(): ProcessHint[] {
 
 function execText(file: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve) => {
-    execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
+    const child = execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
       resolve(err ? "" : String(stdout));
     });
+    // Windows PowerShell 5.1 hangs until timeout when stdin is an unclosed pipe.
+    child.stdin?.end();
   });
 }
 
@@ -250,7 +252,12 @@ async function windowsProcessHints(): Promise<ProcessHint[]> {
   const script =
     "Get-CimInstance Win32_Process -Filter \"CommandLine like '%--remote-debugging-port=%'\" | " +
     "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
-  const raw = await execText("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], 8000);
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const raw = await execText(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-EncodedCommand", encoded],
+    8000,
+  );
   const out: ProcessHint[] = [];
   try {
     const parsed = JSON.parse(raw) as { ProcessId: number; CommandLine: string } | Array<{ ProcessId: number; CommandLine: string }>;

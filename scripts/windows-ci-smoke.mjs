@@ -10,9 +10,49 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 
-const execFileAsync = promisify(execFile);
+function execFileAsync(file, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(file, args, { windowsHide: true, ...options }, (err, stdout, stderr) => {
+      if (err) {
+        err.stdout = stdout;
+        err.stderr = stderr;
+        reject(err);
+      } else {
+        resolve({ stdout, stderr });
+      }
+    });
+    child.stdin?.end();
+  });
+}
+
+function runCmdPipelineAsync(commandLine, { env, cwd } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn("cmd.exe", ["/d", "/s", "/c", `"${commandLine}"`], {
+      env,
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d) => { stdout += d; });
+    child.stderr.on("data", (d) => { stderr += d; });
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error(`cmd.exe pipeline timed out: ${commandLine}`));
+    }, 60_000);
+    child.once("error", (err) => { clearTimeout(timer); reject(err); });
+    child.once("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve(stdout);
+      else reject(new Error(`cmd.exe exited ${code}: ${stderr || stdout}`));
+    });
+  });
+}
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = resolve(process.argv[2] ?? join(REPO_ROOT, "dist"));
@@ -53,7 +93,7 @@ async function runPsAsync(script, { env, cwd } = {}) {
   const encoded = Buffer.from(`$ErrorActionPreference = 'Stop'\n${script}`, "utf16le").toString("base64");
   const { stdout } = await execFileAsync(
     "powershell.exe",
-    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+    ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
     { env, cwd, encoding: "utf8", timeout: 60_000 },
   );
   return stdout;
@@ -285,11 +325,10 @@ try {
     assert.equal(echoBodies.at(-1)?.rawBody.trim(), SPECIAL_JSON);
 
     // 6d. cmd.exe stdin pipe into --body-file -
-    const rCmdPipe = JSON.parse((await execFileAsync(
-      "cmd.exe",
-      ["/d", "/c", `type "${bodyFile}" | "${cmdBin}" fetch /echo --method POST --body-file - --headers-file "${headersFile}" --tab ${tab} --json`],
-      { env: cliEnv, cwd: scratchCwd, encoding: "utf8", timeout: 60_000 },
-    )).stdout);
+    const rCmdPipe = JSON.parse(await runCmdPipelineAsync(
+      `type "${bodyFile}" | "${cmdBin}" fetch /echo --method POST --body-file - --headers-file "${headersFile}" --tab ${tab} --json`,
+      { env: cliEnv, cwd: scratchCwd },
+    ));
     assert.equal(rCmdPipe.rawBody, SPECIAL_JSON, JSON.stringify(rCmdPipe));
     assert.equal(echoBodies.at(-1)?.rawBody, SPECIAL_JSON);
 
