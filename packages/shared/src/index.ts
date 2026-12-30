@@ -118,6 +118,7 @@ export {
   isManagedDebugger,
   launchManagedBrowser,
   managedLaunchProblem,
+  noteManagedBrowserCloseRequested,
   probeCdp,
   readManagedPid,
   readManagedPort,

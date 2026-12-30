@@ -24,6 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { seedNewProfileLocalState } from "./chrome-local-state.mjs";
 import { DAEMON_DIR, isProcessAlive } from "./daemon-client.js";
+import { shellArg } from "./errors.js";
 import { ensureGraphicalSession } from "./graphical-session.js";
 import {
   readPersistedBrowserMode,
@@ -251,6 +252,15 @@ export type ManagedLaunchProblem =
 
 let launchProblem: ManagedLaunchProblem | null = null;
 
+/** When the daemon last asked its managed browser to close, so the exit log can say who ended it. */
+let closeRequestedAt = 0;
+const CLOSE_WINDOW_MS = 15_000;
+
+/** Call right before the daemon sends Browser.close to the managed browser. */
+export function noteManagedBrowserCloseRequested(): void {
+  closeRequestedAt = Date.now();
+}
+
 export function managedLaunchProblem(): ManagedLaunchProblem | null {
   return launchProblem;
 }
@@ -390,13 +400,18 @@ export async function launchManagedBrowser(
     ...(restoreSession ? [] : ["about:blank"]),
   ];
 
+  // Chromium on Linux puts "Crash Reports" under its default config directory
+  // (~/.config/chromium, shared with the user's own browser), not the profile.
+  const env = process.platform === "linux" ? { ...process.env, CHROME_CONFIG_HOME: path.join(browserDir, "chrome-config") } : process.env;
   let spawned: SpawnedBrowser;
   try {
-    spawned = spawnAnnouncingBrowser(executable, args, { windowsHide: !useWinStealth });
+    spawned = spawnAnnouncingBrowser(executable, args, { windowsHide: !useWinStealth, env });
   } catch (err) {
     return launchFailed({ kind: "exited", exit: err instanceof Error ? err.message : String(err), stderr: [] });
   }
   spawned.child.unref();
+  const pid = spawned.child.pid;
+  console.error(`[browser-launcher] started managed browser pid ${pid}: ${[executable, ...args].map(shellArg).join(" ")}`);
 
   // Record launch time/port before polling so the grace check works on re-entry.
   _managedLaunchMs = Date.now();
@@ -440,6 +455,16 @@ export async function launchManagedBrowser(
   }
   launchProblem = null;
   await publish(verified);
+  const launchedAt = _managedLaunchMs;
+  void spawned.ending().then(({ status, stderr }) => {
+    // A browser that ran and ended is not "starting up": the next bring-up launches at once.
+    if (_managedLaunchMs === launchedAt) _managedLaunchMs = 0;
+    const byDaemon = closeRequestedAt > 0 && Date.now() - closeRequestedAt < CLOSE_WINDOW_MS;
+    console.error(
+      `[browser-launcher] managed browser pid ${pid} ended (${status}); ${byDaemon ? "closed by the daemon (Browser.close)" : "not closed by the daemon"}` +
+        (byDaemon || !stderr.length ? "" : `; last stderr lines:\n  ${stderr.join("\n  ")}`),
+    );
+  });
   return { host: verified.host, port: verified.port };
 }
 
@@ -447,7 +472,7 @@ interface SpawnedBrowser {
   child: ChildProcess;
   /** True once the process has exited (or failed to start). */
   exited(): boolean;
-  /** How an exited process ended ("exit code 1", "signal SIGSEGV", a start error) and its last stderr lines. */
+  /** Once the process has ended: how ("exit code 1", "signal SIGSEGV", a start error) and its last stderr lines. */
   ending(): Promise<{ status: string; stderr: string[] }>;
   /**
    * Wait until the child announces its DevTools socket on `port` (0: any port)
@@ -465,24 +490,24 @@ const STDERR_LINE_MAX = 400;
  * Only the new child's own stderr can establish provenance: a listener racing
  * our bind, or a profile handoff to an existing Chromium, cannot.
  */
-function spawnAnnouncingBrowser(executable: string, args: string[], options: { windowsHide: boolean }): SpawnedBrowser {
+function spawnAnnouncingBrowser(executable: string, args: string[], options: { windowsHide: boolean; env?: NodeJS.ProcessEnv }): SpawnedBrowser {
   let announcedUrl = "";
   let childExited = false;
   const child = spawn(executable, args, {
     detached: true,
     stdio: ["ignore", "ignore", "pipe"],
     windowsHide: options.windowsHide,
+    env: options.env,
   });
   let partial = "";
   let status = "";
   const tail: string[] = [];
   child.stderr!.setEncoding("utf8");
   child.stderr!.on("data", (chunk: string) => {
-    if (announcedUrl) return;
     const lines = (partial + chunk).split("\n");
     partial = (lines.pop() ?? "").slice(-2048);
     for (const line of lines) {
-      const match = /^DevTools listening on (ws:\/\/\S+)\s*$/.exec(line);
+      const match = !announcedUrl && /^DevTools listening on (ws:\/\/\S+)\s*$/.exec(line);
       if (match) announcedUrl = match[1];
       if (line.trim()) tail.push(line.trim().slice(0, STDERR_LINE_MAX));
     }
@@ -491,6 +516,7 @@ function spawnAnnouncingBrowser(executable: string, args: string[], options: { w
   (child.stderr as typeof child.stderr & { unref?(): void }).unref?.();
   child.once("error", (err) => { status ||= err.message; childExited = true; });
   child.once("exit", (code, signal) => { status ||= signal ? `signal ${signal}` : `exit code ${code}`; childExited = true; });
+  const ended = new Promise<void>((resolve) => { child.once("exit", () => resolve()); child.once("error", () => resolve()); });
   // "exit" can fire while the last stderr lines are still in the pipe.
   const drained = new Promise<void>((resolve) => { child.once("close", () => resolve()); child.once("error", () => resolve()); });
 
@@ -498,6 +524,7 @@ function spawnAnnouncingBrowser(executable: string, args: string[], options: { w
     child,
     exited: () => childExited,
     async ending() {
+      await ended;
       // A helper process that outlives the browser can hold the pipe open: wait briefly.
       await Promise.race([drained, new Promise((resolve) => setTimeout(resolve, 500))]);
       return { status, stderr: [...tail, ...(partial.trim() ? [partial.trim().slice(0, STDERR_LINE_MAX)] : [])].slice(-STDERR_TAIL_LINES) };

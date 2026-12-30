@@ -26,6 +26,7 @@ import {
   launchIsolatedBrowser,
   launchManagedBrowser,
   managedLaunchProblem,
+  noteManagedBrowserCloseRequested,
   shellArg,
   parseCdpAddress,
   processHints,
@@ -1762,6 +1763,7 @@ export class BrowserPool {
       writePersistedBrowserMode(targetMode);
       this.armStealthPopupGuard(false);
       this.main.preservingTabsForSwap = true;
+      noteManagedBrowserCloseRequested();
       await this.main.browserCommand("Browser.close").catch(() => {});
       this.main.disconnect();
       this.cachedManagedPid = null;
