@@ -87,3 +87,25 @@ test("httpJson sends the caller's session identity from the environment", async 
     server.close();
   }
 });
+
+test("a response cut off in the middle fails at once as a dropped response, not at the timeout (batch 6 item 11)", async () => {
+  const { createServer } = await import("node:http");
+  const { httpJson, DaemonResponseDroppedError } = await import("../daemon-client.js");
+  const half = JSON.stringify({ id: "1", success: true, data: { text: "x".repeat(200) } }).slice(0, 60);
+  // With a length the body never reaches, and chunked with no last chunk.
+  for (const headers of [{ "content-type": "application/json", "content-length": "400" }, { "content-type": "application/json" }]) {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, headers);
+      res.write(half, () => setTimeout(() => res.socket?.destroy(), 50));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const started = Date.now();
+    try {
+      await assert.rejects(httpJson("POST", "/command", { host: "127.0.0.1", port, token: "t" }, { id: "1" }, 10_000), DaemonResponseDroppedError);
+      assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms with ${JSON.stringify(headers)}`);
+    } finally {
+      server.close();
+    }
+  }
+});

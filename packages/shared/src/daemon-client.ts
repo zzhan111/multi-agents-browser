@@ -248,6 +248,18 @@ function remoteAgent(remote: RemoteConfig): Agent {
   return agent;
 }
 
+/**
+ * The daemon had started to answer when the connection dropped (the SSH channel
+ * or the socket closed in the middle of the body): the command reached it, so
+ * whether it ran is unknown. Raised at once, not at the timeout.
+ */
+export class DaemonResponseDroppedError extends Error {
+  constructor(cause: unknown) {
+    super(`the connection dropped in the middle of the daemon's response (${cause instanceof Error ? cause.message : String(cause)})`, { cause });
+    this.name = "DaemonResponseDroppedError";
+  }
+}
+
 class DaemonHttpError extends Error {
   constructor(readonly status: number, raw: string) {
     super(`Daemon HTTP ${status}: ${raw}`);
@@ -289,8 +301,19 @@ function httpJsonOnce<T>(
       },
       (res) => {
         const chunks: Buffer[] = [];
+        let settled = false;
+        const dropped = (cause: unknown) => {
+          if (settled) return;
+          settled = true;
+          req.destroy();
+          reject(new DaemonResponseDroppedError(cause));
+        };
         res.on("data", (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
+        res.on("aborted", () => dropped(new Error("aborted")));
+        res.on("error", dropped);
+        res.on("close", () => { if (!res.complete) dropped(new Error("closed before the end of the response")); });
         res.on("end", () => {
+          settled = true;
           const raw = Buffer.concat(chunks).toString("utf8");
           const status = res.statusCode ?? 500;
           // Callers may opt in to receiving structured failure bodies (e.g. a

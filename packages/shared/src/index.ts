@@ -77,6 +77,7 @@ export {
   readDaemonJson,
   isProcessAlive,
   httpJson,
+  DaemonResponseDroppedError,
   DaemonTimeoutError,
   describeDaemonTimeout,
   sessionHeaders,

@@ -18,6 +18,7 @@ import {
   inlineUploadFiles,
   readDaemonJson,
   httpJson,
+  DaemonResponseDroppedError,
   withErrorInfo,
 } from "@ma-browser/shared";
 import { preferredCdpEndpoint } from "./cdp-discovery.js";
@@ -159,6 +160,14 @@ export async function daemonCommand(request: Request): Promise<Response> {
     if (error instanceof DaemonTimeoutError) {
       const info = await describeDaemonTimeout(cachedInfo, request.action, clientTimeout);
       throw hintedError(info.code ?? "timeout", info.error, info.hint, info.action);
+    }
+    if (error instanceof DaemonResponseDroppedError) {
+      throw hintedError(
+        "outcome_unknown",
+        `outcome_unknown: the connection to the daemon dropped after "${request.action}" was sent; it may or may not have run`,
+        "这条命令可能已经执行，也可能没有。为避免重复点击或重复填写，没有自动重发。请先 snapshot 查看页面现状，确认没生效再手动重试。",
+        "ma-browser snapshot -i",
+      );
     }
     throw error;
   }
