@@ -8,6 +8,11 @@
 #   - removes `npm link` installs of this checkout from mise's node versions (their
 #     shims fail under any other active version); an absolute .../bin/ma-browser-mcp
 #     path an MCP config may still name is kept as a link to the new command
+#   - writes a read-only copy of skills/ma-browser to <prefix>/share/ma-browser/skills/ma-browser:
+#     agents read their skill there (through magpie), so editing it cannot dirty this checkout
+#   - in magpie's library (when there is one): the ma-browser skill comes from that copy, and
+#     an MCP entry that runs `node <...mcp.js or ...ma-browser-mcp>` runs the wrapper instead
+#     (node would read the shell wrapper as JavaScript); then `magpie library sync`
 #   - writes the systemd user unit ma-browser-daemon.service, enables it (started
 #     with the graphical session, once the desktop is up) and restarts it
 #
@@ -23,7 +28,8 @@
 #   --no-systemd       do not write or touch the systemd unit
 #   --no-start         write and enable the unit, but do not (re)start it now
 #
-# Environment: MA_BROWSER_SYSTEMCTL overrides the systemctl command (tests).
+# Environment: MA_BROWSER_SYSTEMCTL and MA_BROWSER_MAGPIE override the systemctl and
+# magpie commands (tests).
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -114,6 +120,38 @@ if [ -d "$mise_installs" ]; then
 fi
 if [ "$removed" = 1 ] && command -v mise >/dev/null 2>&1; then
   mise reshim && echo "mise reshim: the ma-browser shim is gone"
+fi
+
+# --- read-only copy of the skill (batch 6, D1) ---------------------------------
+skill_copy="$prefix/share/ma-browser/skills/ma-browser"
+mkdirs "$(dirname "$skill_copy")"
+rm -rf "$skill_copy.tmp.$$"
+cp -R "$repo/skills/ma-browser" "$skill_copy.tmp.$$"
+if [ -e "$skill_copy" ]; then
+  # Read-only directories can be neither renamed nor emptied: make the old copy writable first.
+  chmod -R u+w "$skill_copy"
+  mv "$skill_copy" "$skill_copy.old.$$"
+fi
+mv "$skill_copy.tmp.$$" "$skill_copy"
+rm -rf "$skill_copy.old.$$"
+chmod -R a-w "$skill_copy"
+echo "skill: read-only copy at $skill_copy"
+
+# --- magpie's library ----------------------------------------------------------
+magpie_lib="${XDG_CONFIG_HOME:-$HOME/.config}/magpie/library.json"
+if [ -f "$magpie_lib" ]; then
+  magpie_changes="$("$node_dst" "$repo/scripts/install/magpie-library.mjs" "$magpie_lib" "$bindir/ma-browser-mcp" "$skill_copy")"
+  if [ -z "$magpie_changes" ]; then
+    echo "magpie: up to date"
+  else
+    printf '%s\n' "$magpie_changes" | sed 's/^/magpie: /'
+    read -r -a magpie_cmd <<< "${MA_BROWSER_MAGPIE:-magpie}"
+    if command -v "${magpie_cmd[0]}" >/dev/null 2>&1; then
+      "${magpie_cmd[@]}" library sync >/dev/null && echo "magpie library sync: the agents have the new entries"
+    else
+      echo "note: run 'magpie library sync' so the agents get the new entries"
+    fi
+  fi
 fi
 
 # --- systemd user unit -------------------------------------------------------

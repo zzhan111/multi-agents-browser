@@ -74,6 +74,8 @@ export function shellQuote(value: string, platform: NodeJS.Platform = process.pl
 }
 
 export function updateCommand(repo: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
+  // An install-linux.sh install (it wrote the unit) deploys with its script, which refuses local changes.
+  if (restartCommand(platform, env).startsWith("systemctl")) return shellQuote(join(repo, "scripts", "deploy-linux.sh"), platform);
   const r = shellQuote(repo, platform);
   const steps = [`git -C ${r} pull --ff-only`, `pnpm -C ${r} install --frozen-lockfile`, `pnpm -C ${r} build`];
   // Windows PowerShell 5 has no &&; the tray restarts the daemon there.

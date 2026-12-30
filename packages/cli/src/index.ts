@@ -50,7 +50,9 @@ ma-browser - AI Agent 浏览器自动化工具
 
 安装（从源码，npm 上的同名包只是保留名）：
   git clone https://github.com/zzhan111/multi-agents-browser && cd multi-agents-browser
-  pnpm install && pnpm build && npm link
+  pnpm install && pnpm build
+  Linux：scripts/install-linux.sh    Windows：把 bin 目录加进 PATH，再启动托盘
+  其他平台见 README 的 Install 一节
 
 提示：大多数数据获取任务请直接使用 site 命令，无需手动操作浏览器：
   ma-browser site list                    查看所有可用命令

@@ -1,51 +1,45 @@
 #!/bin/bash
-# Point every agent's ma-browser skill on this Linux machine at this checkout's
-# skills/ma-browser, so there is one copy and it matches the installed commands.
+# Check where every agent's ma-browser skill on this Linux machine finally leads.
+# magpie manages the links (batch 6, D1): each agent's skill links to magpie's
+# library, which links to the read-only copy scripts/install-linux.sh writes. This
+# script only reports; it never changes a link.
 #
-# Usage: scripts/install/skill-links.sh [--dry-run] [TARGET...]
-#   TARGET       skill paths to link (default: the omega agents below)
-#   --dry-run    print what would change (lines starting with "would:"), change nothing
-#   -h, --help   print this help
-#
-# Default targets:
-#   ~/.pi/agent/skills/ma-browser
-#   ~/.claude/skills/ma-browser
-#   ~/Projects/pi-config-workbench/agent/skills/ma-browser   (only if that workbench exists)
-# A target that is a real directory or file is moved to <target>.bak-<timestamp> first.
+# Usage: scripts/install/skill-links.sh [--expect DIR] [TARGET...]
+#   TARGET        skill paths to check (default: every ~/.*/skills/ma-browser,
+#                 ~/.*/agent/skills/ma-browser, ~/.*/config/skills/ma-browser and
+#                 ~/.config/*/skills/ma-browser that exists, magpie's library included)
+#   --expect DIR  where they must lead (default: ~/.local/share/ma-browser/skills/ma-browser)
+#   -h, --help    print this help
+# Exit status: 0 when all lead to DIR, 1 when one does not (each is listed).
 set -euo pipefail
 
-die() { echo "skill-links: $*" >&2; exit 1; }
+die() { echo "skill-links: $*" >&2; exit 2; }
 
-DRY=0
+expect="$HOME/.local/share/ma-browser/skills/ma-browser"
 targets=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dry-run) DRY=1; shift ;;
+    --expect) expect="${2:?--expect needs a directory}"; shift 2 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option: $1 (see --help)" ;;
     *) targets+=("$1"); shift ;;
   esac
 done
 
-skill="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/ma-browser"
-[[ -f $skill/SKILL.md ]] || die "$skill/SKILL.md is missing"
 if [ ${#targets[@]} -eq 0 ]; then
-  targets=("$HOME/.pi/agent/skills/ma-browser" "$HOME/.claude/skills/ma-browser")
-  [[ -d $HOME/Projects/pi-config-workbench/agent ]] && targets+=("$HOME/Projects/pi-config-workbench/agent/skills/ma-browser")
+  shopt -s nullglob
+  for t in "$HOME"/.*/skills/ma-browser "$HOME"/.*/agent/skills/ma-browser "$HOME"/.*/config/skills/ma-browser "$HOME"/.config/*/skills/ma-browser "$HOME"/.config/magpie/library/skills/ma-browser; do
+    [[ " ${targets[*]} " == *" $t "* ]] || targets+=("$t")
+  done
 fi
-stamp=$(date +%Y%m%d-%H%M%S)
+[ ${#targets[@]} -gt 0 ] || die "no ma-browser skill found under $HOME"
+want="$(readlink -m "$expect")"  # -m: the copy may not exist yet
 
+bad=0
 for t in "${targets[@]}"; do
-  if [[ -L $t && $(readlink "$t") == "$skill" ]]; then echo "  up to date: $t"; continue; fi
-  if ((DRY)); then
-    if [[ -L $t ]]; then echo "  would: relink $t -> $skill (was -> $(readlink "$t"))"
-    elif [[ -e $t ]]; then echo "  would: move $t to $t.bak-$stamp, then link it -> $skill"
-    else echo "  would: link $t -> $skill"; fi
-    continue
-  fi
-  mkdir -p "$(dirname "$t")"
-  if [[ -L $t ]]; then rm "$t"
-  elif [[ -e $t ]]; then mv "$t" "$t.bak-$stamp"; echo "  moved: $t -> $t.bak-$stamp"; fi
-  ln -s "$skill" "$t"
-  echo "  linked: $t -> $skill"
+  final="$(readlink -f "$t" 2>/dev/null || true)"
+  if [[ -n $final && $final == "$want" ]]; then echo "  ok: $t -> $final"
+  else echo "  WRONG: $t -> ${final:-(missing)}"; bad=1; fi
 done
+if ((bad)); then echo "skill-links: not every skill leads to $want; run scripts/install-linux.sh (it points magpie there)" >&2; exit 1; fi
+echo "skill-links: ${#targets[@]} skills lead to $want"

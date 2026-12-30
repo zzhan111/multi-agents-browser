@@ -163,6 +163,143 @@ await h.run(async () => {
       assert.ok(readFileSync(join(home, ".config/systemd/user/ma-browser-daemon.service"), "utf8").includes('Environment="MA_BROWSER_NO_LAUNCH=1"'));
     });
 
+    await check("batch 6 items 6+7: magpie entries run the wrapper, the skill is a read-only copy, skill-links only checks, deploy refuses local changes", async () => {
+      const home = join(scratch, "magpie-home6");
+      const bin = join(home, ".local/bin");
+      const wrapper = join(bin, "ma-browser-mcp");
+      const copy = join(home, ".local/share/ma-browser/skills/ma-browser");
+      const cfg = join(home, ".config/magpie");
+      const libFile = join(cfg, "library.json");
+      const libSkill = join(cfg, "library/skills/ma-browser");
+      mkdirSync(dirname(libSkill), { recursive: true });
+      // What omega's library looked like after the batch 3 deploy: `node <npm-link path>` entries
+      // (SyntaxError once the path is a shell wrapper) and a skill linked to the checkout.
+      const oldMcp = join(home, ".local/share/mise/installs/node/26.7.0/bin/ma-browser-mcp");
+      writeFileSync(libFile, JSON.stringify({
+        mcp: [
+          { name: "ma-browser", transport: "stdio", command: "/usr/bin/node", args: [oldMcp], env: { MA_BROWSER_NO_LAUNCH: "1" }, agents: ["claude", "pi"] },
+          { name: "ma-browser-win", transport: "stdio", command: "node", args: [oldMcp, "--remote", "win"], agents: ["claude"] },
+          { name: "other", transport: "stdio", command: "node", args: ["/srv/other/index.js"], agents: ["claude"] },
+        ],
+        skills: [{ name: "ma-browser", source: { kind: "folder", dir: join(repo, "skills/ma-browser") }, agents: ["claude", "pi"],
+          home: { entries: [{ agent: "claude", path: join(home, ".claude/skills/ma-browser"), link: join(repo, "skills/ma-browser") }] } }],
+      }, null, 2));
+      symlinkSync(join(repo, "skills/ma-browser"), libSkill);
+      // A fake magpie: the `library mcp` and `library sync` calls the scripts make, on that file.
+      const fakebin = join(scratch, "fakebin6");
+      const calls = join(scratch, "calls6.txt");
+      mkdirSync(fakebin);
+      writeFileSync(join(fakebin, "magpie"), `#!/usr/bin/env python3
+import json, sys
+open(${JSON.stringify(calls)}, "a").write("magpie " + " ".join(sys.argv[1:]) + "\\n")
+path = ${JSON.stringify(libFile)}
+lib = json.load(open(path))
+a = sys.argv[1:]
+find = lambda n: next((e for e in lib["mcp"] if e["name"] == n), None)
+if a[:3] == ["library", "mcp", "show"]:
+    e = find(a[3])
+    if not e: sys.exit(1)
+    print(json.dumps(e)); sys.exit(0)
+if a[:3] == ["library", "mcp", "set"]:
+    e = find(a[3])
+    for kv in a[4:]:
+        if kv.startswith("env-="): (e.get("env") or {}).pop(kv[5:], None)
+elif a[:3] == ["library", "mcp", "rm"]:
+    lib["mcp"] = [e for e in lib["mcp"] if e["name"] != a[3]]
+elif a[:3] == ["library", "mcp", "add"]:
+    rest = a[4:]; tail = rest[rest.index("--") + 1:] if "--" in rest else []
+    rest = rest[:rest.index("--")] if "--" in rest else rest
+    agents = [x[7:].split(",") for x in rest if x.startswith("agents=")][0]
+    lib["mcp"].append({"name": a[3], "transport": "stdio", "command": rest[0], "args": tail, "agents": agents, "local": "--local" in rest})
+elif a[:2] != ["library", "sync"]:
+    sys.exit("fake magpie: unexpected " + " ".join(a))
+json.dump(lib, open(path, "w"), indent=2)
+`);
+      writeFileSync(join(fakebin, "systemctl"), `#!/bin/sh\necho "systemctl $*" >> '${calls}'\n`);
+      for (const f of ["magpie", "systemctl"]) chmodSync(join(fakebin, f), 0o755);
+      const env = { HOME: home, PATH: `${fakebin}:/usr/bin:/bin`, MA_BROWSER_SYSTEMCTL: join(fakebin, "systemctl"), MA_BROWSER_MAGPIE: join(fakebin, "magpie") };
+      const lib = () => JSON.parse(readFileSync(libFile, "utf8"));
+      const entry = (name) => lib().mcp.find((e) => e.name === name);
+
+      // Before the first install there is no copy yet: the check still lists what is wrong.
+      const early = await run("bash", [join(repo, "scripts/install/skill-links.sh")], { env });
+      assert.equal(early.code, 1, early.stdout + early.stderr);
+      assert.match(early.stdout, new RegExp(`WRONG: ${libSkill} -> ${repo}/skills/ma-browser`));
+
+      const install = await run("bash", [join(repo, "scripts/install-linux.sh"), "--node", process.execPath, "--no-systemd"], { env });
+      assert.equal(install.code, 0, install.stdout + install.stderr);
+      console.log(install.stdout.split("\n").filter((l) => /^(skill|magpie)/.test(l)).map((l) => `  ${l}`).join("\n"));
+      assert.deepEqual([entry("ma-browser").command, entry("ma-browser").args], [wrapper, undefined], "node <path> becomes the wrapper");
+      assert.deepEqual([entry("ma-browser-win").command, entry("ma-browser-win").args], [wrapper, ["--remote", "win"]], "the arguments after the script stay");
+      assert.deepEqual(entry("other").args, ["/srv/other/index.js"], "other servers are left alone");
+      assert.equal(lib().skills[0].source.dir, copy);
+      assert.equal(lib().skills[0].home.entries[0].link, copy);
+      assert.equal(readlinkSync(libSkill), copy, "magpie's library links the read-only copy");
+      assert.ok(readFileSync(calls, "utf8").includes("magpie library sync\n"), "the agents get the new entries");
+      assert.equal(readFileSync(join(copy, "SKILL.md"), "utf8"), readFileSync(join(repo, "skills/ma-browser/SKILL.md"), "utf8"));
+      // An agent editing its skill through the links is refused, and cannot reach the checkout.
+      symlinkSync(libSkill, join(home, ".claude-skill"));
+      assert.throws(() => writeFileSync(join(home, ".claude-skill/SKILL.md"), "edited"), /EACCES/);
+      assert.throws(() => writeFileSync(join(home, ".claude-skill/new.md"), "x"), /EACCES/);
+      // A rerun replaces the read-only copy and finds the library up to date.
+      const again = await run("bash", [join(repo, "scripts/install-linux.sh"), "--node", process.execPath, "--no-systemd"], { env });
+      assert.equal(again.code, 0, again.stderr);
+      assert.match(again.stdout, /^magpie: up to date$/m);
+
+      // skill-links.sh only reports: one agent still links the checkout, nothing is relinked.
+      mkdirSync(join(home, ".claude/skills"), { recursive: true });
+      mkdirSync(join(home, ".pi/agent/skills"), { recursive: true });
+      symlinkSync(libSkill, join(home, ".claude/skills/ma-browser"));
+      symlinkSync(join(repo, "skills/ma-browser"), join(home, ".pi/agent/skills/ma-browser"));
+      const check1 = await run("bash", [join(repo, "scripts/install/skill-links.sh")], { env });
+      assert.equal(check1.code, 1, check1.stdout + check1.stderr);
+      assert.match(check1.stdout, new RegExp(`ok: ${home}/\\.claude/skills/ma-browser -> ${copy}`));
+      assert.match(check1.stdout, new RegExp(`WRONG: ${home}/\\.pi/agent/skills/ma-browser -> ${repo}/skills/ma-browser`));
+      assert.equal(readlinkSync(join(home, ".pi/agent/skills/ma-browser")), join(repo, "skills/ma-browser"), "not relinked");
+      rmSync(join(home, ".pi/agent/skills/ma-browser"));
+      symlinkSync(libSkill, join(home, ".pi/agent/skills/ma-browser"));
+      const check2 = await run("bash", [join(repo, "scripts/install/skill-links.sh")], { env });
+      assert.equal(check2.code, 0, check2.stdout + check2.stderr);
+      assert.match(check2.stdout, /3 skills lead to/);
+
+      // omega-tiers.sh: environment.d loses MA_BROWSER_NO_LAUNCH and the user manager reloads it;
+      // a ma-browser-win entry with another command is replaced by the wrapper with --remote win.
+      const envd = join(home, ".config/environment.d/ma-browser.conf");
+      mkdirSync(dirname(envd), { recursive: true });
+      writeFileSync(envd, "MA_BROWSER_NO_LAUNCH=1\n");
+      const libNow = lib();
+      Object.assign(libNow.mcp.find((e) => e.name === "ma-browser-win"), { command: "/opt/old/ma-browser-mcp" });
+      writeFileSync(libFile, JSON.stringify(libNow));
+      writeFileSync(calls, "");
+      const tiers = await run("bash", [join(repo, "scripts/install/omega-tiers.sh")], { env: { ...env, BB_BROWSER_HOME: join(home, ".bb-browser") } });
+      assert.equal(tiers.code, 0, tiers.stdout + tiers.stderr);
+      assert.ok(!existsSync(envd), "the emptied environment.d file is removed");
+      assert.ok(readFileSync(calls, "utf8").includes("systemctl --user daemon-reload\n"), readFileSync(calls, "utf8"));
+      assert.equal(entry("ma-browser").env?.MA_BROWSER_NO_LAUNCH, undefined);
+      assert.deepEqual([entry("ma-browser-win").command, entry("ma-browser-win").args, entry("ma-browser-win").agents], [wrapper, ["--remote", "win"], ["claude", "pi"]]);
+      assert.doesNotMatch(readFileSync(join(home, ".config/hypr/browser_tiers.lua"), "utf8") + readFileSync(join(bin, "chromium-ma"), "utf8"), /钉钉文档.*橙|Slack.*橙/);
+
+      // deploy-linux.sh stops on local changes and names them, before it pulls anything.
+      const deployRepo = join(scratch, "deploy repo");
+      mkdirSync(join(deployRepo, "scripts"), { recursive: true });
+      cpSync(join(repo, "scripts/deploy-linux.sh"), join(deployRepo, "scripts/deploy-linux.sh"));
+      cpSync(join(repo, "skills/ma-browser/SKILL.md"), join(deployRepo, "SKILL.md"));
+      const g = (...args) => execFileSync("git", ["-C", deployRepo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+      g("init", "-q"); g("add", "."); g("commit", "-qm", "base");
+      writeFileSync(join(deployRepo, "SKILL.md"), "edited in place\n");
+      writeFileSync(join(deployRepo, "notes.txt"), "new\n");
+      const dirty = await run("bash", [join(deployRepo, "scripts/deploy-linux.sh")], { env });
+      assert.equal(dirty.code, 1, dirty.stdout + dirty.stderr);
+      assert.match(dirty.stderr, /has local changes; nothing was deployed/);
+      assert.match(dirty.stderr, /^ {2} M SKILL\.md$/m);
+      assert.match(dirty.stderr, /^ {2}\?\? notes\.txt$/m);
+      g("checkout", "-q", "--", "SKILL.md"); rmSync(join(deployRepo, "notes.txt"));
+      const clean = await run("bash", [join(deployRepo, "scripts/deploy-linux.sh")], { env });
+      assert.notEqual(clean.code, 0, "no upstream to pull from here");
+      assert.doesNotMatch(clean.stderr, /local changes/, "a clean checkout goes on to git pull");
+      assert.match(clean.stderr, /no tracking information|There is no tracking/);
+    });
+
     await check("item 3: status shows the running commit, and '落后 3 个提交' with the update command when origin/main is ahead", async () => {
       const dist = resolve(process.argv[2] ?? "dist");
       const built = commitOf(dist);
@@ -210,12 +347,12 @@ await h.run(async () => {
         assert.match(current.text, /与 origin\/main 一致/);
         assert.doesNotMatch(current.text, /落后|⚠️ 部署/);
 
-        // With the systemd unit installed, the update ends by restarting the unit.
+        // With the systemd unit installed, the update is the deploy script (it restarts the unit).
         mkdirSync(join(scratch, "cfg/systemd/user"), { recursive: true });
         writeFileSync(join(scratch, "cfg/systemd/user/ma-browser-daemon.service"), "");
         git("update-ref", "refs/remotes/origin/main", ahead);
         const withUnit = (await run(process.execPath, [join(copy, "dist/cli.js"), "status", "--json"], { env: { ...env, XDG_CONFIG_HOME: join(scratch, "cfg") } })).stdout;
-        assert.match(JSON.parse(withUnit).deploy.action, /&& systemctl --user restart ma-browser-daemon$/);
+        assert.equal(JSON.parse(withUnit).deploy.action, `'${join(copy, "scripts/deploy-linux.sh")}'`);
       } finally {
         daemon.proc.kill();
         await daemon.exited;
@@ -262,6 +399,7 @@ await h.run(async () => {
       await h.cli({ BB_SESSION_ID: "b3-other" }, ["tab", "close", "--id", tab]);
     });
   } finally {
+    execFileSync("chmod", ["-R", "u+w", scratch]); // install-linux.sh leaves read-only skill copies
     rmSync(scratch, { recursive: true, force: true });
   }
 });

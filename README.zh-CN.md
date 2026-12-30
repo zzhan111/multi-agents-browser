@@ -51,10 +51,13 @@ ma-browser 翻转了这个逻辑：**不是让网站适配机器，而是让机�
 git clone https://github.com/zzhan111/multi-agents-browser
 cd multi-agents-browser
 pnpm install && pnpm build
-npm link            # 把本仓库的 ma-browser 和 ma-browser-mcp 放到 PATH
 ```
 
-Linux 上改用 `scripts/install-linux.sh` 代替 `npm link`：它给 ma-browser 复制一份自己的 node（用 mise 或 nvm 换 node 版本不会坏），写好 `~/.local/bin/ma-browser` 和 `ma-browser-mcp`，并启用 systemd 用户单元 `ma-browser-daemon`（随图形会话启动）。daemon 的环境变量用 `--env KEY=VALUE` 传，详见 `--help`。`ma-browser status` 会显示 daemon 运行的提交，以及是否落后 `origin/main`。
+然后按平台做一步：
+
+- **Linux：** 运行 `scripts/install-linux.sh`。它给 ma-browser 复制一份自己的 node（用 mise 或 nvm 换 node 版本不会坏），写好 `~/.local/bin/ma-browser` 和 `ma-browser-mcp`，并启用 systemd 用户单元 `ma-browser-daemon`（随图形会话启动）。daemon 的环境变量用 `--env KEY=VALUE` 传，详见 `--help`。`ma-browser status` 会显示 daemon 运行的提交，以及是否落后 `origin/main`；更新用 `scripts/deploy-linux.sh`，仓库有本地改动时它会停下。agent 读的是脚本写出的只读 skill 副本（装了 magpie 时经由 magpie），改不到仓库。
+- **Windows：** 把仓库的 `bin` 目录加进 `PATH`（里面有 `ma-browser.cmd`、`ma-browser.ps1`，Git Bash 用 `ma-browser`），托盘按下面「Windows 无头托盘」一节运行。
+- **macOS 等其他平台：** `npm link` 把本仓库的 `ma-browser` 和 `ma-browser-mcp` 放到 `PATH`。
 
 npm 上的 `ma-browser` 是本仓库的保留名，不含代码；请按上面的方式从源码安装。
 

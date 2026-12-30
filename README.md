@@ -51,10 +51,13 @@ ma-browser flips this: **instead of forcing websites to provide machine interfac
 git clone https://github.com/zzhan111/multi-agents-browser
 cd multi-agents-browser
 pnpm install && pnpm build
-npm link            # puts ma-browser and ma-browser-mcp on your PATH from this checkout
 ```
 
-On Linux, `scripts/install-linux.sh` installs instead of `npm link`: it gives ma-browser its own copy of node (so switching node versions with mise or nvm does not break it), writes `~/.local/bin/ma-browser` and `ma-browser-mcp`, and enables the systemd user unit `ma-browser-daemon`, which starts with the graphical session. Pass daemon environment with `--env KEY=VALUE`; see `--help`. `ma-browser status` shows the commit the daemon runs and whether it is behind `origin/main`.
+Then one step per platform:
+
+- **Linux:** `scripts/install-linux.sh`. It gives ma-browser its own copy of node (so switching node versions with mise or nvm does not break it), writes `~/.local/bin/ma-browser` and `ma-browser-mcp`, and enables the systemd user unit `ma-browser-daemon`, which starts with the graphical session. Pass daemon environment with `--env KEY=VALUE`; see `--help`. `ma-browser status` shows the commit the daemon runs and whether it is behind `origin/main`; update with `scripts/deploy-linux.sh`, which stops when the checkout has local changes. Agents read the skill from a read-only copy the script writes (through magpie, when it is installed), so they cannot edit the checkout.
+- **Windows:** put the checkout's `bin` folder on `PATH` (it has `ma-browser.cmd`, `ma-browser.ps1` and, for Git Bash, `ma-browser`), and run the tray as described in [Windows headless tray](#windows-headless-tray).
+- **macOS and others:** `npm link` puts `ma-browser` and `ma-browser-mcp` on your `PATH` from this checkout.
 
 The `ma-browser` name on npm is a reserved placeholder for this repository and contains no code; install from source as above.
 

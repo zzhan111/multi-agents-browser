@@ -18,10 +18,13 @@
 #   ~/.config/hypr/browser_tiers.lua         gray/green/yellow/orange borders, red removed
 #   ~/.config/environment.d/ma-browser.conf  the MA_BROWSER_NO_LAUNCH line is removed (it would
 #                                            stop the daemon from starting the orange browser);
-#                                            other lines stay, an emptied file is removed
+#                                            other lines stay, an emptied file is removed; then
+#                                            `systemctl --user daemon-reload`, since the user
+#                                            manager keeps the variable until it reads the files again
 #   magpie library (through `magpie library mcp`, which also writes into the agents):
 #     ma-browser       drops MA_BROWSER_NO_LAUNCH; agents and command stay as they are
-#     ma-browser-win   new local entry: the same command with `--remote win`, same agents
+#     ma-browser-win   local entry `~/.local/bin/ma-browser-mcp --remote win`, the agents of
+#                      ma-browser (an existing one with another command is replaced)
 #   magpie skill querying-jindian-erp        uses the orange browser instead of 19825, and
 #                                            plain `ma-browser` instead of `mise exec node@26.7.0`
 #
@@ -81,7 +84,9 @@ install_file "$src/browser_tiers.lua" "$HOME/.config/hypr/browser_tiers.lua" 644
 
 say "== environment.d"
 envd="$HOME/.config/environment.d/ma-browser.conf"
+envd_changed=0
 if [[ -f $envd ]] && grep -q '^[[:space:]]*MA_BROWSER_NO_LAUNCH=' "$envd"; then
+  envd_changed=1
   rest=$(grep -v '^[[:space:]]*MA_BROWSER_NO_LAUNCH=' "$envd" || true)
   backup "$envd"
   if grep -qv '^[[:space:]]*\(#.*\)\{0,1\}$' <<<"$rest"; then
@@ -92,7 +97,12 @@ if [[ -f $envd ]] && grep -q '^[[:space:]]*MA_BROWSER_NO_LAUNCH=' "$envd"; then
     run rm "$envd"; did "remove" "$envd"
   fi
 else say "  nothing to do"; fi
-# environment.d is read at login: also drop it from the running user manager.
+# The user manager took the variable from environment.d's generator; it reads the
+# files again only on daemon-reload (unset-environment alone is undone by that).
+if ((envd_changed)); then
+  run "${systemctl_cmd[@]}" --user daemon-reload
+  did "reload the systemd user manager" "(environment.d read again)"
+fi
 if "${systemctl_cmd[@]}" --user show-environment 2>/dev/null | grep -q '^MA_BROWSER_NO_LAUNCH='; then
   run "${systemctl_cmd[@]}" --user unset-environment MA_BROWSER_NO_LAUNCH
   did "unset in the systemd user manager" "MA_BROWSER_NO_LAUNCH"
@@ -114,14 +124,22 @@ elif k=="args": [print(a) for a in (v or [])]  # nothing for no args, not one em
 elif k=="noLaunch": print(1 if "MA_BROWSER_NO_LAUNCH" in (e.get("env") or {}) else 0)
 else: print(v or "")' "$1" <<<"$entry"; }
   agents=$(field agents)
-  command=$(field command)
-  mapfile -t args < <(field args)
+  wrapper="$HOME/.local/bin/ma-browser-mcp"
   if [[ $(field noLaunch) == 1 ]]; then
     backup_lib
     run "${magpie_cmd[@]}" library mcp set ma-browser env-=MA_BROWSER_NO_LAUNCH >/dev/null
     did "drop MA_BROWSER_NO_LAUNCH from" "ma-browser"
   else say "  ma-browser: up to date"; fi
-  if win=$("${magpie_cmd[@]}" library mcp show ma-browser-win 2>/dev/null); then
+  win=""
+  if win=$("${magpie_cmd[@]}" library mcp show ma-browser-win 2>/dev/null) &&
+     [[ $(entry=$win field command) != "$wrapper" || $(entry=$win field args | tr '\n' ' ') != "--remote win " ]]; then
+    # An older run copied ma-browser's command (`node <path>`), which breaks with it.
+    backup_lib
+    run "${magpie_cmd[@]}" library mcp rm ma-browser-win >/dev/null
+    did "remove" "ma-browser-win ($(entry=$win field command) $(entry=$win field args | tr '\n' ' '))"
+    win=""
+  fi
+  if [[ -n $win ]]; then
     if [[ $(entry=$win field agents) == "$agents" ]]; then say "  ma-browser-win: up to date"
     else
       backup_lib
@@ -130,8 +148,8 @@ else: print(v or "")' "$1" <<<"$entry"; }
     fi
   else
     backup_lib
-    run "${magpie_cmd[@]}" library mcp add ma-browser-win "$command" "${args[@]}" "agents=$agents" --local -- --remote win >/dev/null
-    did "add" "ma-browser-win ($command${args[*]:+ ${args[*]}} --remote win; agents: $agents)"
+    run "${magpie_cmd[@]}" library mcp add ma-browser-win "$wrapper" "agents=$agents" --local -- --remote win >/dev/null
+    did "add" "ma-browser-win ($wrapper --remote win; agents: $agents)"
   fi
 fi
 
