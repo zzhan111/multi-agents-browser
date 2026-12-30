@@ -83,7 +83,7 @@ ma-browser screenshot shot.png --tab <id>     # 后台标签直接截
 - **Linux 上的例外**：在 Linux（X11 和 Wayland）上，标签如果仍是浏览器的活动标签，`click`、`download` 这类真实的鼠标点击或触摸会让 Chromium 把窗口拉到前台。要避开，就在离开前把浏览器切到别的标签，或者只在后台标签上操作。Windows 不受影响。这是 Chromium 150 起 Linux 版的行为，没有开关。
 - **标签组**：`open` 和 `tab new` 新开的标签都会进组。不写 `--group` 时，组名是当前目录所在 git 仓库的目录名，不在仓库里就是当前文件夹名（看的是运行 `ma-browser` 命令或 MCP server 的目录）。`open <url> --tab <id>` 不改已有标签的组，除非写了 `--group`。组里最后一个标签关掉，组就消失。
 - 标签组只在 ma 自己起的浏览器里有（橙档、WIN 托管浏览器、隔离浏览器），靠一个临时加载的小扩展实现，浏览器退出就没了。用 `cdp attach` 接入的用户浏览器不装扩展，也不分组；写了 `--group` 时返回里会有 `groupWarning`，页面照常打开。
-- **页面自己开新标签**（`target=_blank` 链接、`window.open` 按钮）：`click`、`press`、`download` 会把新标签改在后台打开；`click` 和 `press` 返回的 `openedTabs` 里有它的短 ID，直接用 `--tab` 操作。点击返回之后页面才去开的（比如 `setTimeout` 里的 `window.open`）也留在后台，但不在这次的 `openedTabs` 里，用 `tab list` 找。
+- **页面自己开新标签**（`target=_blank` 链接、`window.open` 按钮）：`click`、`press`、`download` 会把新标签改在后台打开；`click` 和 `press` 返回的 `openedTabs` 里有它的短 ID，直接用 `--tab` 操作。点击返回之后页面才去开的（比如 `setTimeout` 里的 `window.open`）也留在后台，但不在这次的 `openedTabs` 里，用 `tab list` 找。默认后台拦截下，无特性 `window.open` 拿到的是占位句柄，新标签里的 `window.opener` 为 `null`，`postMessage` 回调不会送达父页；OAuth 登录、支付弹窗等需要真实 `window.opener` 和 `postMessage` 时，给 `click` 或 `press` 传 `--allow-opener`（MCP 为 `allowOpener: true`）显式放行（会走浏览器原生打开，可能抢前台）。
 - **拦不住、仍会抢前台的情况**：`window.open` 带窗口特性（宽高或 `popup` 等）的弹窗（多是第三方登录窗口）、`rel=opener` 链接、先开空白窗口再写内容、`blob:`/`data:` 地址、表单提交到新标签、跨站 iframe 里的链接。只是要看那个地址时，不要点，改用 `ma-browser open <链接地址>`（地址用 `get url @N` 读）。
 - 有头浏览器第一次启动、`mode headed`、`isolated start --headed` 会新开一个窗口，要不要给它焦点由桌面决定。
 
@@ -160,7 +160,8 @@ adapter 仍需要浏览器里的登录会话，不能绕过访问限制。
 ```bash
 ma-browser fetch <url>                                    # GET 请求
 ma-browser fetch <url> --method POST --body '{"k":"v"}'   # POST 请求
-ma-browser fetch <url> --headers '{"Authorization":"Bearer xxx"}'   # 自定义请求头
+ma-browser fetch <url> --method POST --body-file body.json # 从文件读请求体（--body-file - 从 stdin 读）
+ma-browser fetch <url> --headers '{"Authorization":"Bearer xxx"}'   # 自定义请求头（也支持 --headers-file）
 ma-browser fetch <url> --output data.json                 # 保存到文件
 ma-browser fetch /api/me.json                             # 相对路径（用当前 tab 的 origin）
 ```
@@ -318,7 +319,8 @@ ma-browser eval "window.scrollTo(0, 1000)"    # 滚动到指定位置
 ### Frame 切换
 
 ```bash
-# 不支持切换 iframe：snapshot 已包含同源 iframe 里的元素，直接用它们的 ref
+# 不支持切换 iframe：snapshot 已包含同源 iframe 里的元素，直接用它们的 ref；
+# 跨域 iframe 会在 snapshot 和 snapshot -i 里标出跨域来源和未展开提示
 ```
 
 ### 对话框处理
@@ -399,7 +401,7 @@ PowerShell 和 cmd 里这几处要改：
 |---|---|---|
 | `命令1 && 命令2` | 5.1 不支持 `&&`，写 `命令1; if ($?) { 命令2 }`；7 起可以用 `&&` | 一样 |
 | `export BB_SESSION_ID=agent-a` | `$env:BB_SESSION_ID="agent-a"` | `set BB_SESSION_ID=agent-a`（单独一行，值不加引号） |
-| `--body '{"k":"v"}'`、`--headers '{…}'`（值里有 `&`、`\|`、`>` 时改用 Git Bash，见下面） | 命令名后加 `--%`，外层换成双引号：`ma-browser --% fetch <url> --body "{\"k\":\"v\"}"` | 外层换成双引号：`--body "{\"k\":\"v\"}"` |
+| `--body '{"k":"v"}'`、`--headers '{…}'`（值里有 `&`、`\|`、`>`、`<`、`%VAR%` 时优先用 `--body-file`/`--headers-file` 或 `bin/ma-browser.ps1`，见下面） | 命令名后加 `--%`，外层换成双引号：`ma-browser --% fetch <url> --body "{\"k\":\"v\"}"`；或直接调 `bin/ma-browser.ps1` / `--body-file` | 外层换成双引号：`--body "{\"k\":\"v\"}"`；含特殊字符改用 `--body-file` / `--headers-file` |
 | `--jq '.uploadedFiles'` | 一样 | `--jq ".uploadedFiles"` |
 | `eval`、`fill` 的内容里有双引号 | 也会丢。`eval` 改成外双内单：`eval "document.querySelector('#name').value"`；`fill` 用 `--%`：`ma-browser --% fill @3 "a \"b\" c"` | `fill @3 "a \"b\" c"` |
 | `click @5` | `click '@5'`（不加引号时 `@5` 会被当成展开变量，参数就没了） | 一样 |
@@ -411,13 +413,19 @@ PowerShell 和 cmd 里这几处要改：
 
 - **PowerShell 会吃掉单引号里的双引号**。写成 `'{\"k\":\"v\"}'` 能保住引号，但只在 JSON 里没有空格时有效，一有空格就断开：`--headers '{\"X-Test\":\"Bearer xxx\"}'` 直接报错；`--body '{\"k\":\"hello world\"}'` 不报错，却只送出 `{"k":"hello`。所以 JSON 一律用 `--%`。PowerShell 7 对 `ma-browser.cmd` 沿用同样的规则。
 - **`--%` 后面的内容 PowerShell 原样传过去**，所以 `$变量` 和 `;` 在它后面不起作用，`@5` 也不用加引号。但 `|` 仍会结束这一段；`>` 也仍然有效：命令经 `ma-browser.cmd` 运行，cmd.exe 会执行它，`ma-browser --% get title > title.txt` 会写出文件。
-- **JSON 的值里有 `&`、`|`、`>` 时，PowerShell 和 cmd 里都会被截断或报错**：`ma-browser.cmd` 由 cmd.exe 运行，它不认 `\"` 这种转义，这几个字符就落到了引号外面，被当成命令分隔、管道和重定向。例如 `--body "{\"q\":\"a&b\"}"` 只送出 `{"q":"a`。这种请求到 Git Bash 里发：那里用的是 `bin/ma-browser`（sh 启动脚本），不经过 cmd.exe，照 bash 示例写就行。
+- **JSON 的值里有 `&`、`|`、`>`、`<` 或 `%VAR%` 时，经 `ma-browser.cmd` 在 PowerShell 和 cmd 里都会被截断、报错或静默改写**：`ma-browser.cmd` 由 cmd.exe 运行，它不认 `\"` 这种转义，这些字符就落到了引号外面——`&` 和 `|` 被当成命令分隔与管道，`>` 后跟空格或文件名（如 `{"q":"a>d e"}`）会**静默重定向并在当前目录写出文件**（例如建出空文件 `d`），`<` 会触发输入重定向报错，`%VAR%` 会被展开成环境变量。例如 `--body "{\"q\":\"a&b\"}"` 只送出 `{"q":"a`。绕开方式有三种：
+  1. **推荐（PowerShell 和 cmd 通用）**：用 `--body-file <文件>`（或 `--body-file -` 读 stdin）和 `--headers-file <文件>`，彻底绕开终端引号与 cmd.exe 解析。
+  2. **PowerShell**：直接调用 `bin/ma-browser.ps1`（不经 `cmd.exe`，直接把参数传给 `node`；若执行策略受限可用 `powershell -ExecutionPolicy Bypass -File <仓库>\bin\ma-browser.ps1 ...`）。
+  3. **Git Bash**：那里用的是 `bin/ma-browser`（sh 启动脚本），不经过 cmd.exe，照 bash 示例写就行。
 - **cmd 不会去掉单引号**，单引号会成为参数的一部分，所以外层一律用双引号。
 
-带 JSON 的请求，PowerShell：
+带 JSON（含 `&`、`|`、`>`、`<`、空格、`%VAR%`）的请求，PowerShell（优先用 `--body-file`/`--headers-file` 或 `bin/ma-browser.ps1`，不含特殊字符时也可用 `--%`）：
 
 ```powershell
 $env:BB_SESSION_ID="agent-a"
+ma-browser fetch https://api.example.com/data --method POST --body-file body.json --headers-file headers.json
+'{"q":"a&b|c>d e<f"}' | ma-browser.ps1 fetch https://api.example.com/data --method POST --body-file -
+ma-browser.ps1 fetch https://api.example.com/data --method POST --body '{"q":"a&b|c>d e<f"}'
 ma-browser --% fetch https://api.example.com/data --method POST --body "{\"k\":\"hello world\"}"
 ma-browser --% fetch https://api.example.com/data --headers "{\"X-Test\":\"Bearer xxx\"}"
 ```
@@ -426,6 +434,8 @@ cmd，存成 `.bat` 文件的写法。每条前面都有 `call`，否则第一�
 
 ```bat
 set BB_SESSION_ID=agent-a
+call ma-browser fetch https://api.example.com/data --method POST --body-file body.json --headers-file headers.json
+call ma-browser fetch https://api.example.com/data --method POST --body-file - < body.json
 call ma-browser fetch https://api.example.com/data --method POST --body "{\"k\":\"hello world\"}"
 call ma-browser fetch https://api.example.com/data --headers "{\"X-Test\":\"Bearer xxx\"}"
 ```

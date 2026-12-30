@@ -91,17 +91,24 @@ await runBatch4(async (h) => {
     // Which new tabs still come to the front: the same cases everywhere.
     const background = section("## 在后台干活，不打扰用户");
     for (const [name, text] of Object.entries({ "SKILL.md": background, instructions, browser_click: tool("browser_click").description })) {
-      for (const word of [/window\.open/, /`?"?popup"?`?/, /rel=opener/, /空白窗口|blank window/, /blob:/, /data:/, /表单|forms/, /跨站 iframe|cross-site iframe/, /openedTabs/, /tab list|tab_list/]) {
+      for (const word of [/window\.open/, /`?"?popup"?`?/, /rel=opener/, /空白窗口|blank window/, /blob:/, /data:/, /表单|forms/, /跨站 iframe|cross-site iframe/, /openedTabs/, /tab list|tab_list/, /window\.opener/, /postMessage/, /allowOpener|--allow-opener/]) {
         assert.match(text, word, `${name} on tabs that open by themselves`);
       }
       assert.doesNotMatch(text, /given size|带宽高的弹窗/, name);
     }
+    for (const [name, text] of Object.entries({ "README.md": readme("README.md"), "README.zh-CN.md": readme("README.zh-CN.md") })) {
+      assert.match(text, /window\.opener/, name);
+      assert.match(text, /--allow-opener/, name);
+      assert.match(text, /allowOpener/, name);
+    }
     assert.match(tool("browser_press").description, /Enter or Space.*background.*openedTabs/);
+    assert.ok(described("browser_click", ["allowOpener"]).allowOpener.description);
+    assert.ok(described("browser_press", ["allowOpener"]).allowOpener.description);
     assert.match(section("## 手机视口：测试手机版布局"), /ontouchstart/);
     const windows = section("## Windows 终端里的写法");
-    for (const text of ["&&", "$env:", "set BB_SESSION_ID=", "'@5'", String.raw`'{\"k\":\"v\"}'`, String.raw`ma-browser --% fetch <url> --body "{\"k\":\"v\"}"`, String.raw`--headers "{\"X-Test\":\"Bearer xxx\"}"`, "MSYS_NO_PATHCONV=1 ma-browser fetch /", '--jq ".uploadedFiles"', "`call`"]) assert.ok(windows.includes(text), `the Windows section has ${text}`);
+    for (const text of ["&&", "$env:", "set BB_SESSION_ID=", "'@5'", String.raw`'{\"k\":\"v\"}'`, String.raw`ma-browser --% fetch <url> --body "{\"k\":\"v\"}"`, String.raw`--headers "{\"X-Test\":\"Bearer xxx\"}"`, "MSYS_NO_PATHCONV=1 ma-browser fetch /", '--jq ".uploadedFiles"', "`call`", "--body-file", "--headers-file", "bin/ma-browser.ps1", "%VAR%"]) assert.ok(windows.includes(text), `the Windows section has ${text}`);
     assert.match(windows, /`>` 也仍然有效/, "cmd.exe carries out a redirection after --%");
-    assert.match(windows, /JSON 的值里有 `&`、`\|`、`>` 时.*截断或报错.*Git Bash.*`bin\/ma-browser`/, "JSON that ma-browser.cmd breaks, and the way around it");
+    assert.match(windows, /JSON 的值里有 `&`、`\|`、`>`、`<` 或 `%VAR%` 时[\s\S]*静默重定向[\s\S]*--body-file[\s\S]*bin\/ma-browser\.ps1[\s\S]*Git Bash[\s\S]*`bin\/ma-browser`/, "JSON that ma-browser.cmd breaks, and the ways around it");
     for (const [, block] of windows.matchAll(/```bat\n([\s\S]*?)```/g)) {
       for (const line of block.split("\n").filter((l) => /\bma-browser\b/.test(l))) assert.match(line, /^call /, `a batch file ends after: ${line}`);
     }
