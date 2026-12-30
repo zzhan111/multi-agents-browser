@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const trayPath = fileURLToPath(new URL("../../../../scripts/windows-tray.ps1", import.meta.url));
@@ -13,6 +13,7 @@ const checkPath = fileURLToPath(new URL("../../../../scripts/check-windows-tray.
 const autostartPath = fileURLToPath(new URL("../../../../scripts/windows-autostart.ps1", import.meta.url));
 const e2ePath = fileURLToPath(new URL("../../../../scripts/windows-tray-e2e.ps1", import.meta.url));
 const cleanupPath = fileURLToPath(new URL("../../../../scripts/windows-deploy-cleanup.ps1", import.meta.url));
+const psLauncherPath = fileURLToPath(new URL("../../../../bin/ma-browser.ps1", import.meta.url));
 const packagePath = fileURLToPath(new URL("../../../../package.json", import.meta.url));
 const tray = readFileSync(trayPath, "utf8").replace(/^\uFEFF/, "");
 const worker = readFileSync(workerPath, "utf8").replace(/^\uFEFF/, "");
@@ -49,7 +50,7 @@ foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.La
 `;
 
 test("tray scripts keep UTF-8 BOM and LF and ship their worker", () => {
-  for (const path of [trayPath, workerPath, modePath, checkPath, autostartPath, e2ePath, cleanupPath]) {
+  for (const path of [trayPath, workerPath, modePath, checkPath, autostartPath, e2ePath, cleanupPath, psLauncherPath]) {
     const raw = readFileSync(path);
     assert.deepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf], path);
     assert.equal(raw.includes(0x0d), false, path);
@@ -58,6 +59,7 @@ test("tray scripts keep UTF-8 BOM and LF and ship their worker", () => {
   assert.ok(files.includes("scripts/windows-tray-worker.ps1"));
   assert.ok(files.includes("scripts/windows-autostart.ps1"), "the tray menu runs it");
   assert.ok(files.includes("bin/ma-browser.cmd"), "the Windows PATH entry");
+  assert.ok(files.includes("bin/ma-browser.ps1"), "the PowerShell PATH entry");
   assert.ok(files.includes("bin/ma-browser"), "the same for Git Bash");
   // The tray shows "启动失败：<worker error>", so the worker must not say 启动失败 itself.
   assert.doesNotMatch(worker, /throw "启动失败/);
@@ -71,17 +73,17 @@ test("bin/ma-browser, the launcher for Git Bash, stays an executable sh script w
   if (!windows) assert.equal(statSync(join(repo, "bin/ma-browser")).mode & 0o111, 0o111, "executable");
 });
 
-test("bin/ma-browser runs the CLI next to it, by a Windows path where there is cygpath, and passes arguments on as they are", { skip: windows }, () => {
+test("bin/ma-browser runs the CLI next to it, follows symlinks (including spaces), and passes arguments as they are (#66)", { skip: windows }, () => {
   const dir = mkdtempSync(join(tmpdir(), "ma launcher "));
   try {
-    for (const d of ["bin", "dist", "elsewhere", "tools"]) mkdirSync(join(dir, d));
+    for (const d of ["bin", "dist", "elsewhere", "tools", "link dir 1", "link dir 2"]) mkdirSync(join(dir, d));
     cpSync(join(dirname(packagePath), "bin/ma-browser"), join(dir, "bin/ma-browser"));
     writeFileSync(join(dir, "dist/cli.js"), "console.log(JSON.stringify(process.argv.slice(1))); process.exitCode = 3;");
     writeFileSync(join(dir, "package.json"), "{}");
-    const args = ["fetch", "/api/me.json", "--body", '{"k":"hello world"}', "", "@5"];
-    const run = (path: string) => {
+    const args = ["fetch", "/api/me.json", "--body", '{"q":"a&b|c>d e<f"}', "", "@5"];
+    const run = (path: string, cmd = "ma-browser") => {
       try {
-        execFileSync("ma-browser", args, { cwd: join(dir, "elsewhere"), env: { ...process.env, PATH: path }, stdio: "pipe" });
+        execFileSync(cmd, args, { cwd: join(dir, "elsewhere"), env: { ...process.env, PATH: path }, stdio: "pipe" });
       } catch (e) {
         const { status, stdout } = e as { status: number; stdout: Buffer };
         return { status, argv: JSON.parse(String(stdout)) as string[] };
@@ -90,6 +92,15 @@ test("bin/ma-browser runs the CLI next to it, by a Windows path where there is c
     };
     const found = [join(dir, "bin"), dirname(process.execPath), process.env.PATH].join(delimiter);
     assert.deepEqual(run(found), { status: 3, argv: [join(dir, "dist/cli.js"), ...args] });
+    // Single-level absolute symlink in a directory with spaces.
+    const link1 = join(dir, "link dir 1", "ma-browser");
+    symlinkSync(join(dir, "bin/ma-browser"), link1);
+    assert.deepEqual(run(found, link1), { status: 3, argv: [join(dir, "dist/cli.js"), ...args] });
+    assert.deepEqual(run([join(dir, "link dir 1"), dirname(process.execPath), process.env.PATH].join(delimiter)), { status: 3, argv: [join(dir, "dist/cli.js"), ...args] });
+    // Multi-level relative symlink chain across directories with spaces.
+    const link2 = join(dir, "link dir 2", "ma-browser-chain");
+    symlinkSync(relative(join(dir, "link dir 2"), link1), link2);
+    assert.deepEqual(run(found, link2), { status: 3, argv: [join(dir, "dist/cli.js"), ...args] });
     // Git Bash has cygpath; this one maps to another copy, so that the answer shows that it was asked.
     cpSync(join(dir, "dist"), join(dir, "windows/dist"), { recursive: true });
     writeFileSync(join(dir, "tools/cygpath"), `#!/bin/sh\n[ "$1" = -m ] && echo "$2/windows"\n`, { mode: 0o755 });
@@ -99,12 +110,47 @@ test("bin/ma-browser runs the CLI next to it, by a Windows path where there is c
   }
 });
 
+test("bin/ma-browser.ps1 preserves special JSON characters and piped stdin (#63)", { skip: !shell }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "ma ps launcher "));
+  try {
+    mkdirSync(join(dir, "bin"));
+    mkdirSync(join(dir, "dist"));
+    cpSync(psLauncherPath, join(dir, "bin/ma-browser.ps1"));
+    writeFileSync(
+      join(dir, "dist/cli.js"),
+      `const chunks = [];
+process.stdin.on('data', (c) => chunks.push(c));
+process.stdin.on('end', () => {
+  console.log(JSON.stringify({ argv: process.argv.slice(2), stdin: Buffer.concat(chunks).toString('utf8') }));
+  process.exitCode = 4;
+});`,
+    );
+    const outFile = join(dir, "out.json");
+    const psBin = join(dir, "bin/ma-browser.ps1");
+    powershell(`
+$payload = '{"q":"a&b|c>d e<f"}'
+$r1 = & ${psLiteral(psBin)} fetch /echo --body $payload
+if ($LASTEXITCODE -ne 4) { throw "expected exit 4, got $LASTEXITCODE" }
+$p1 = $r1 | ConvertFrom-Json
+if ($p1.argv[0] -ne 'fetch' -or $p1.argv[3] -ne $payload) { throw "arg mismatch: $r1" }
+$r2 = $payload | & ${psLiteral(psBin)} fetch /echo --body-file -
+if ($LASTEXITCODE -ne 4) { throw "expected stdin exit 4, got $LASTEXITCODE" }
+$p2 = $r2 | ConvertFrom-Json
+if ($p2.stdin.Trim() -ne $payload) { throw "stdin mismatch: $r2" }
+Set-Content -Path ${psLiteral(outFile)} -Value 'ok' -Encoding UTF8
+`);
+    assert.equal(readFileSync(outFile, "utf8").replace(/^\uFEFF/, "").trim(), "ok");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("no PowerShell script uses typographic quotes, which PowerShell reads as string delimiters", () => {
   // Windows PowerShell 5.1 ends a "..." string at “ or ” (and a '...' string at ‘ or ’), so
   // Chinese text like 点“重启后台” silently breaks the script. Use 「」 instead.
   const dir = dirname(trayPath);
-  const scripts = readdirSync(dir).filter((n) => n.endsWith(".ps1")).map((n) => join(dir, n));
-  assert.ok(scripts.length >= 7);
+  const scripts = [...readdirSync(dir).filter((n) => n.endsWith(".ps1")).map((n) => join(dir, n)), psLauncherPath];
+  assert.ok(scripts.length >= 8);
   for (const path of scripts) {
     readFileSync(path, "utf8").split("\n").forEach((line, i) => {
       assert.doesNotMatch(line, /[\u2018\u2019\u201A\u201B\u201C\u201D\u201E]/, `${path}:${i + 1}`);
@@ -458,4 +504,80 @@ test("sign-in autostart is one scheduled task: at sign-in and every 5 minutes, o
   assert.match(autostart, /Remove-ItemProperty -Path \$runKey -Name \$RunValueName/);
   // ensure never un-hides a hidden tray; only a plain launch signals restore.
   assert.match(tray, /if \(\$Command -ne 'ensure'\)/);
+});
+
+test("windows-stealth uses MonitorFromWindow + GetMonitorInfoW rcWork instead of SPI_GETWORKAREA (#67)", () => {
+  const stealth = readFileSync(fileURLToPath(new URL("../windows-stealth.ts", import.meta.url)), "utf8");
+  assert.doesNotMatch(stealth, /SPI_GETWORKAREA|SystemParametersInfo/);
+  assert.match(stealth, /MonitorFromWindow\(/);
+  assert.match(stealth, /GetMonitorInfoW\(/);
+  assert.match(stealth, /work = mi\.rcWork/);
+  assert.match(stealth, /ResolveNoFocusRestoreRect\(/);
+});
+
+test("windows-stealth restores a maximized secondary-monitor window to its monitor rcWork without --focus (#67)", { skip: !windows }, () => {
+  const stealth = readFileSync(fileURLToPath(new URL("../windows-stealth.ts", import.meta.url)), "utf8");
+  const match = stealth.match(/Add-Type -TypeDefinition @'\n([\s\S]*?)\n'@/);
+  assert.ok(match, "expected MaBrowserStealthWin32 C# block");
+  const dir = mkdtempSync(join(tmpdir(), "ma-stealth-mon-"));
+  try {
+    const csPath = join(dir, "stealth.cs");
+    const probeCs = `
+public static class MaRectProbe {
+  [System.Runtime.InteropServices.DllImport("user32.dll")]
+  public static extern bool GetWindowRect(System.IntPtr hWnd, out MaBrowserStealthWin32.RECT rect);
+  public static void UseSecondaryMonitor(int left, int top, int right, int bottom) {
+    MaBrowserStealthWin32.GetWorkAreaOverride = delegate(System.IntPtr hWnd, out MaBrowserStealthWin32.RECT work) {
+      work = new MaBrowserStealthWin32.RECT { Left = left, Top = top, Right = right, Bottom = bottom };
+      return true;
+    };
+  }
+}
+`;
+    writeFileSync(csPath, `${match[1]}\n${probeCs}`, "utf8");
+    const outFile = join(dir, "rect.json");
+    powershell(`
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition (Get-Content -Raw -Path ${psLiteral(csPath)})
+$normal = New-Object MaBrowserStealthWin32+RECT
+$normal.Left = 1100; $normal.Top = 60; $normal.Right = 1600; $normal.Bottom = 460
+$secondary = New-Object MaBrowserStealthWin32+RECT
+$secondary.Left = 1024; $secondary.Top = 0; $secondary.Right = 1824; $secondary.Bottom = 600
+$resolvedMax = [MaBrowserStealthWin32]::ResolveNoFocusRestoreRect($normal, $true, $secondary)
+if ($resolvedMax.Left -ne 1024 -or $resolvedMax.Right -ne 1824 -or $resolvedMax.Bottom -ne 600) {
+  throw "ResolveNoFocusRestoreRect(max) mismatch: $($resolvedMax | ConvertTo-Json -Compress)"
+}
+$resolvedNormal = [MaBrowserStealthWin32]::ResolveNoFocusRestoreRect($normal, $false, $secondary)
+if ($resolvedNormal.Left -ne 1100 -or $resolvedNormal.Right -ne 1600) {
+  throw "ResolveNoFocusRestoreRect(normal) mismatch: $($resolvedNormal | ConvertTo-Json -Compress)"
+}
+[MaRectProbe]::UseSecondaryMonitor(1024, 0, 1824, 600)
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'ma-batch5-secondary-monitor-test'
+$form.StartPosition = 'Manual'
+$form.Bounds = New-Object System.Drawing.Rectangle(1100, 60, 500, 400)
+$form.WindowState = 'Maximized'
+$form.Show()
+[System.Windows.Forms.Application]::DoEvents()
+try {
+  $hidden = [MaBrowserStealthWin32]::HideWindows([uint32]$PID, '*')
+  if ($hidden -lt 1) { throw "expected HideWindows >= 1, got $hidden" }
+  $shown = [MaBrowserStealthWin32]::ShowWindows([uint32]$PID, $false, '*')
+  if ($shown[0] -lt 1) { throw "expected ShowWindows >= 1, got $($shown[0])" }
+  if ($shown[1] -ne 0) { throw "expected focus=0 without --focus" }
+  $rect = New-Object MaBrowserStealthWin32+RECT
+  [void][MaRectProbe]::GetWindowRect($form.Handle, [ref]$rect)
+  @{ Left = $rect.Left; Top = $rect.Top; Right = $rect.Right; Bottom = $rect.Bottom } | ConvertTo-Json -Compress | Set-Content -Path ${psLiteral(outFile)} -Encoding UTF8
+} finally {
+  [MaBrowserStealthWin32]::GetWorkAreaOverride = $null
+  $form.Close()
+  $form.Dispose()
+}
+`);
+    const rect = JSON.parse(readFileSync(outFile, "utf8").replace(/^\uFEFF/, "")) as { Left: number; Top: number; Right: number; Bottom: number };
+    assert.deepEqual(rect, { Left: 1024, Top: 0, Right: 1824, Bottom: 600 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

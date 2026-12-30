@@ -162,6 +162,14 @@ public static class MaBrowserStealthWin32 {
     public RECT rcNormalPosition;
   }
 
+  [StructLayout(LayoutKind.Sequential)]
+  public struct MONITORINFO {
+    public int cbSize;
+    public RECT rcMonitor;
+    public RECT rcWork;
+    public uint dwFlags;
+  }
+
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
@@ -179,7 +187,8 @@ public static class MaBrowserStealthWin32 {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
-  [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, out RECT pvParam, uint fWinIni);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint dwFlags);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetPropW(IntPtr hWnd, string lpString, IntPtr hData);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetPropW(IntPtr hWnd, string lpString);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr RemovePropW(IntPtr hWnd, string lpString);
@@ -207,7 +216,8 @@ public static class MaBrowserStealthWin32 {
   const uint SWP_NOZORDER = 0x0004;
   const uint SWP_NOACTIVATE = 0x0010;
   const uint SWP_FRAMECHANGED = 0x0020;
-  const uint SPI_GETWORKAREA = 0x0030;
+  const uint MONITOR_DEFAULTTOPRIMARY = 0x00000001;
+  const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
 
   const string PROP_STEALTH = "MaBrowserStealth";
   const string PROP_HAS_RECT = "MaBrowserHasRect";
@@ -337,9 +347,31 @@ public static class MaBrowserStealthWin32 {
     return count;
   }
 
+  public delegate bool WorkAreaLookup(IntPtr hWnd, out RECT work);
+  public static WorkAreaLookup GetWorkAreaOverride = null;
+
+  public static bool TryGetMonitorWorkArea(IntPtr hWnd, out RECT work) {
+    if (GetWorkAreaOverride != null) return GetWorkAreaOverride(hWnd, out work);
+    work = new RECT();
+    IntPtr hMon = MonitorFromWindow(hWnd, hWnd != IntPtr.Zero ? MONITOR_DEFAULTTONEAREST : MONITOR_DEFAULTTOPRIMARY);
+    if (hMon == IntPtr.Zero) return false;
+    MONITORINFO mi = new MONITORINFO();
+    mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+    if (!GetMonitorInfoW(hMon, ref mi)) return false;
+    work = mi.rcWork;
+    return true;
+  }
+
+  public static RECT ResolveNoFocusRestoreRect(RECT normalRect, bool wasMax, RECT monitorWork) {
+    if (wasMax && monitorWork.Right > monitorWork.Left && monitorWork.Bottom > monitorWork.Top) {
+      return monitorWork;
+    }
+    return normalRect;
+  }
+
   static RECT DefaultCenteredRect(int prefW, int prefH) {
     RECT work;
-    if (!SystemParametersInfoW(SPI_GETWORKAREA, 0, out work, 0)) {
+    if (!TryGetMonitorWorkArea(IntPtr.Zero, out work)) {
       work.Left = 0; work.Top = 0; work.Right = 1920; work.Bottom = 1040;
     }
     int workW = Math.Max(400, work.Right - work.Left);
@@ -419,10 +451,13 @@ public static class MaBrowserStealthWin32 {
           // SW_SHOW and SW_SHOWMAXIMIZED both activate the window; without
           // --focus the user keeps typing where they are. Windows cannot
           // maximize without activating, so a maximized window comes back
-          // filling the work area instead.
+          // filling the work area of the monitor it lives on instead.
           RECT work;
-          if (wasMax && SystemParametersInfoW(SPI_GETWORKAREA, 0, out work, 0)) {
-            SetWindowPos(h, IntPtr.Zero, work.Left, work.Top, work.Right - work.Left, work.Bottom - work.Top, SWP_NOZORDER | SWP_NOACTIVATE);
+          if (wasMax && TryGetMonitorWorkArea(h, out work)) {
+            RECT normalRect = new RECT();
+            normalRect.Left = rx; normalRect.Top = ry; normalRect.Right = rx + rw; normalRect.Bottom = ry + rh;
+            RECT target = ResolveNoFocusRestoreRect(normalRect, true, work);
+            SetWindowPos(h, IntPtr.Zero, target.Left, target.Top, target.Right - target.Left, target.Bottom - target.Top, SWP_NOZORDER | SWP_NOACTIVATE);
           }
           ShowWindow(h, SW_SHOWNOACTIVATE);
         }
