@@ -80,6 +80,89 @@ Kinds: **dead** (code nothing reaches), **stale** (comment or doc that no longer
 | A24 | dup | MCP instructions and tool descriptions (packages/mcp/src/index.ts:529-560) | the covered-window and active-tab-click notes appear in the instructions and again in browser_screenshot, browser_click, browser_download | keep: batch 4 item 14 requires each surface to carry them word for word (scripts/e2e-b4-14-docs.mjs checks it) |
 | A25 | dup | CLAUDE.md:3 and AGENTS.md:3 | both point to learnings.md; each is read by a different agent | keep |
 
+## Experiment E1: how the daemon gets a display at boot
+
+Written before the first run. Main at 13dc4c5 already has both changes (the unit ordered after `graphical-session.target`, and the daemon importing `WAYLAND_DISPLAY`/`DISPLAY` from `systemctl --user show-environment` before each launch). E1 decides which of them to keep.
+
+Variants, each simulated with a test daemon, its own `BB_BROWSER_HOME`, the orange tier and a test profile. The real user manager is never read: `MA_BROWSER_SYSTEMCTL` points at a fake that prints a file.
+
+| Variant | Daemon starts | Daemon's own environment | Fake `show-environment` |
+| --- | --- | --- | --- |
+| N (control: neither) | at boot | no display variables | never has them |
+| U (unit only) | when the desktop is up | the manager's, with the display | never has them (no import) |
+| C (code only) | at boot | no display variables | has them once the desktop is up |
+| B (both) | when the desktop is up | the manager's, with the display | has them once the desktop is up |
+
+Start paths, 5 runs each per variant:
+
+- S1, the boot from the contract: the desktop comes up 2, 3, 4, 5 and 6 s after "boot" (12-23: the daemon was 3 s early).
+- S2, a daemon started from a shell without display variables while the desktop is up, as the CLI's auto-start does for an agent run with `env -u DISPLAY -u WAYLAND_DISPLAY`. The unit does not apply here, so U and N start like C without the import.
+
+The browser is a wrapper that does what Chromium does without a display (prints `Missing X server or $DISPLAY` and exits 1) unless the desktop is up and it got a display variable; then it runs Chromium with `--headless=new`, so nothing opens on a screen. One browser at a time.
+
+Metrics per run: success (the daemon's `/status` reports `cdpConnected` within 60 s of "boot", or of the start in S2) and the time to that. Decision rule (from the contract): among the variants with 10/10 successes, take the one with the fewest changes; if U, C and B all have 10/10, take U. N is the control and must fail; if it does not, the simulation is wrong and E1 is rerun.
+
+Script: `docs/audits/e1-boot-order.mjs`, run on omega against a frozen copy of the branch build (Chromium 150, `--headless=new`, one browser at a time).
+
+### E1 results
+
+| Variant | S1 boot, successes | S1 ready after "boot" (ms) | S2 display-less start, successes | S2 ready (ms) | Total |
+| --- | --- | --- | --- | --- | --- |
+| N (neither) | 0/5 | none in 60 s | 0/5 | none in 60 s | 0/10 |
+| U (unit only) | 5/5 | 2513, 3512, 4515, 5518, 6519 | 0/5 | none in 60 s | 5/10 |
+| C (code only) | 5/5 | 3526, 3273, 7542, 7288, 7541 | 5/5 | 508–511 | 10/10 |
+| B (both) | 5/5 | 2510, 3509, 4512, 5516, 6519 | 5/5 | 509–511 | 10/10 |
+
+The control fails as on 12-23, so the simulation catches the bug. U fails every start that does not come from systemd: the daemon never learns the display. C succeeds, but at boot it first logs "图形会话还没起来" and waits for its next try, so it is ready up to 2.5 s after the desktop (B: 0.5 s after it, the poll interval).
+
+**Choice: B, both changes, which is main as it is.** C and B have 10/10. Counted from 13dc4c5, B needs no change and C would remove the unit ordering; C also fails item 3's own criterion (the unit must have `After=`, `PartOf=` and `WantedBy=graphical-session.target`). If the user counts changes from before batch 4 instead, the rule would pick C; that is the one reading that changes the result, and it is left to the user to overrule.
+
+Raw data (`success` = `cdpConnected` within 60 s; `logged_no_display` = daemon.log has "图形会话还没起来"; `browser_missing_x` = a browser was started into no display):
+
+```tsv
+variant	path	run	desktop_after_ms	success	ready_ms	logged_no_display	browser_missing_x
+N	S1	1	2000	false		true	false
+N	S1	2	3000	false		true	false
+N	S1	3	4000	false		true	false
+N	S1	4	5000	false		true	false
+N	S1	5	6000	false		true	false
+N	S2	1	0	false		true	false
+N	S2	2	0	false		true	false
+N	S2	3	0	false		true	false
+N	S2	4	0	false		true	false
+N	S2	5	0	false		true	false
+U	S1	1	2000	true	2513	false	false
+U	S1	2	3000	true	3512	false	false
+U	S1	3	4000	true	4515	false	false
+U	S1	4	5000	true	5518	false	false
+U	S1	5	6000	true	6519	false	false
+U	S2	1	0	false		true	false
+U	S2	2	0	false		true	false
+U	S2	3	0	false		true	false
+U	S2	4	0	false		true	false
+U	S2	5	0	false		true	false
+C	S1	1	2000	true	3526	true	false
+C	S1	2	3000	true	3273	true	false
+C	S1	3	4000	true	7542	true	false
+C	S1	4	5000	true	7288	true	false
+C	S1	5	6000	true	7541	true	false
+C	S2	1	0	true	511	false	false
+C	S2	2	0	true	508	false	false
+C	S2	3	0	true	509	false	false
+C	S2	4	0	true	510	false	false
+C	S2	5	0	true	510	false	false
+B	S1	1	2000	true	2510	false	false
+B	S1	2	3000	true	3509	false	false
+B	S1	3	4000	true	4512	false	false
+B	S1	4	5000	true	5516	false	false
+B	S1	5	6000	true	6519	false	false
+B	S2	1	0	true	511	false	false
+B	S2	2	0	true	509	false	false
+B	S2	3	0	true	509	false	false
+B	S2	4	0	true	510	false	false
+B	S2	5	0	true	511	false	false
+```
+
 ## Before / after
 
 (Filled in after the changes, with the same commands.)
