@@ -12,14 +12,12 @@ for ($hops = 0; $hops -lt 40; $hops++) {
 }
 $cli = Join-Path (Split-Path -Parent (Split-Path -Parent $scriptPath)) 'dist\cli.js'
 
-function Format-LegacyNativeArg([string]$value) {
+function Format-Win32Arg([string]$value) {
   if ($value.Length -eq 0) { return '""' }
+  if ($value -notmatch '[\s"]') { return $value }
   $escaped = [regex]::Replace($value, '(\\*)"', '$1$1\"')
-  if ($escaped -match '\s') {
-    $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
-    return '"' + $escaped + '"'
-  }
-  return $escaped
+  $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+  return '"' + $escaped + '"'
 }
 
 $nativeMode = if (Test-Path Variable:PSNativeCommandArgumentPassing) { [string]$PSNativeCommandArgumentPassing } else { '' }
@@ -29,25 +27,64 @@ $useLegacy = (
   ($nativeMode -eq 'Legacy')
 )
 
-$forwarded = @()
+$rawArgs = @()
+$needsDirectSpawn = $false
 foreach ($a in $args) {
   $s = if ($null -eq $a) { '' } else { [string]$a }
-  if ($useLegacy) {
-    $forwarded += (Format-LegacyNativeArg $s)
-  } else {
-    $forwarded += $s
+  $rawArgs += $s
+  if ($useLegacy -and ($s.Length -eq 0 -or $s.Contains('"'))) {
+    $needsDirectSpawn = $true
   }
+}
+
+if ($needsDirectSpawn) {
+  # PowerShell 5.1's native command binder mangles empty arguments and values
+  # that combine quotes with whitespace (e.g. JSON bodies). Invoke node via
+  # ProcessStartInfo with exact Win32 CommandLineToArgvW quoting instead.
+  $nodeExe = (Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $nodeExe
+  $allArgs = @($cli) + $rawArgs
+  $psi.Arguments = ($allArgs | ForEach-Object { Format-Win32Arg $_ }) -join ' '
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.StandardOutputEncoding = New-Object System.Text.UTF8Encoding $false
+  $psi.RedirectStandardError = $false
+  $psi.RedirectStandardInput = $MyInvocation.ExpectingInput
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  if ($MyInvocation.ExpectingInput) {
+    $outTask = $proc.StandardOutput.ReadToEndAsync()
+    $stdinLines = @($input)
+    if ($stdinLines.Count -gt 0) {
+      $utf8 = New-Object System.Text.UTF8Encoding $false
+      $bytes = $utf8.GetBytes(($stdinLines -join "`n") + "`n")
+      $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+    }
+    $proc.StandardInput.Close()
+    $proc.WaitForExit()
+    $outText = $outTask.GetAwaiter().GetResult()
+    if ($outText.Length -gt 0) {
+      ($outText -replace "\r?\n$", "") -split "\r?\n"
+    }
+  } else {
+    while ($null -ne ($line = $proc.StandardOutput.ReadLine())) {
+      Write-Output $line
+    }
+    $proc.WaitForExit()
+  }
+  $global:LASTEXITCODE = $proc.ExitCode
+  exit $proc.ExitCode
 }
 
 if ($MyInvocation.ExpectingInput) {
   $prevEncoding = $OutputEncoding
   $OutputEncoding = New-Object System.Text.UTF8Encoding $false
   try {
-    $input | & node $cli @forwarded
+    $input | & node $cli @rawArgs
   } finally {
     $OutputEncoding = $prevEncoding
   }
 } else {
-  & node $cli @forwarded
+  & node $cli @rawArgs
 }
 exit $LASTEXITCODE
