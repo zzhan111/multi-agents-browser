@@ -83,6 +83,12 @@ jobs:
       - run: pnpm build
       - name: Type check (Windows)
         run: pnpm typecheck
+      - name: Warm Windows PowerShell 5.1 module cache
+        shell: cmd
+        run: |
+          set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
+          powershell.exe -NoProfile -NonInteractive -InputFormat None -Command "$null = ConvertTo-Json @{ ok = $true }"
+
       - name: Unit tests (Windows)
         run: pnpm test
       - uses: browser-actions/setup-chrome@v1

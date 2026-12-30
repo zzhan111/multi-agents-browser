@@ -598,7 +598,7 @@ export class WindowsWindowController implements WindowModeDriver {
           this.close();
           rejectReady(new Error(`Win32 window helper timed out starting up${stderrText ? `: ${stderrText.trim()}` : ""}`));
         }
-      }, 15_000);
+      }, 30_000);
 
       const rl = createInterface({ input: child.stdout });
       this.rl = rl;
