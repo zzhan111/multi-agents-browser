@@ -5,6 +5,24 @@
 > `bb-browser` wording and upstream links (github.com/epiral/bb-browser) for
 > historical accuracy. New entries use the new names.
 
+## [0.14.5](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.4...v0.14.5) (2026-12-30)
+
+
+### Features
+
+* **cdp:** list saved browsers that are offline, with their next retry ([#65](https://github.com/zzhan111/multi-agents-browser/issues/65)) ([c345463](https://github.com/zzhan111/multi-agents-browser/commit/c3454638e5b249bc6ee16b291e4d38429735f53b))
+* **cli,mcp:** one way to write a command, and one error for every mistake in it ([6466548](https://github.com/zzhan111/multi-agents-browser/commit/6466548e5ed8c8e3453cabcf24861dbbf2770a84))
+* **discovery:** drive only browsers ma launched or was given unless BB_CDP_DISCOVERY=1 ([fc9adbc](https://github.com/zzhan111/multi-agents-browser/commit/fc9adbc3fc963b82f3ba55ee646a1eb3cf257aa3))
+* **launcher:** log the browser's command line, how it ended and who ended it ([707b5e9](https://github.com/zzhan111/multi-agents-browser/commit/707b5e9f6fcc53fada0257d5b327917541524095))
+* **windows:** stop the tray cleanly for a deploy, and deploy from omega over ssh ([35db797](https://github.com/zzhan111/multi-agents-browser/commit/35db797dc9aae5b3869aeba6fc8c3c1c9fe8c2f9))
+
+
+### Bug Fixes
+
+* **client:** fail at once with outcome_unknown when a response is cut off ([66c440f](https://github.com/zzhan111/multi-agents-browser/commit/66c440f935ce659b31892e29cc43034466e2a9d8))
+* **errors:** quote every value in an action and refuse what bash would expand ([f55750d](https://github.com/zzhan111/multi-agents-browser/commit/f55750d16f77b4736141d0d47b1cc88f3994edb6))
+* **install:** magpie runs the wrapper, agents read a read-only skill, deploys refuse local changes ([5e3a6fa](https://github.com/zzhan111/multi-agents-browser/commit/5e3a6fa6f7eb09143b4a656d8a4ea26e2ab93a6f))
+
 ## [0.14.4](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.3...v0.14.4) (2026-12-30)
 
 
