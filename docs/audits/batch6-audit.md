@@ -113,14 +113,14 @@ Script: `docs/audits/e1-boot-order.mjs`, run on omega against a frozen copy of t
 | C (code only) | 5/5 | 3526, 3273, 7542, 7288, 7541 | 5/5 | 508–511 | 10/10 |
 | B (both) | 5/5 | 2510, 3509, 4512, 5516, 6519 | 5/5 | 509–511 | 10/10 |
 
-The control fails as on 12-23, so the simulation catches the bug. U fails every start that does not come from systemd: the daemon never learns the display. C succeeds, but at boot it first logs "图形会话还没起来" and waits for its next try, so it is ready up to 2.5 s after the desktop (B: 0.5 s after it, the poll interval).
+The control fails as on 12-23, so the simulation catches the bug. U fails every start that does not come from systemd: the daemon never learns the display. C succeeds, but at boot it first logs "图形会话还没起来" and waits for its next try, so it is ready up to about 3.5 s after the desktop (S1 run 3: ready at 7542 ms, desktop at 4000 ms; B: 0.5 s after it, the poll interval).
 
 Two readings of these results:
 
 - **The contract as written (S1, 5 runs): the rule picks U.** U, C and B each have 5/5 in S1, so "all succeed, take the unit only" applies.
 - **With S2 added (10 runs): U is not reliable.** U has 5/10: every start that does not come from systemd (the CLI's auto-start for an agent run without display variables) never gets a display. C and B have 10/10.
 
-**The branch currently keeps B, both changes, which is main as it is.** The reason is the S2 result: U alone fails a start path that agents use every day, and B is ready 0.5 s after the desktop where C needs up to 2.5 s. Counted from 13dc4c5, B needs no change and C would remove the unit ordering; C also fails item 3's own criterion (the unit must have `After=`, `PartOf=` and `WantedBy=graphical-session.target`). Keeping B departs from the contract's literal rule, so the choice between U and B is the user's; no code changes until they decide.
+**The branch currently keeps B, both changes, which is main as it is.** The reason is the S2 result: U alone fails a start path that agents use every day, and B is ready 0.5 s after the desktop where C needs up to about 3.5 s. Counted from 13dc4c5, B needs no change and C would remove the unit ordering; C also fails item 3's own criterion (the unit must have `After=`, `PartOf=` and `WantedBy=graphical-session.target`). Keeping B departs from the contract's literal rule, so the choice between U and B was the user's. **The user decided on 12-30 08:22 EST to keep B**; no code changes.
 
 Raw data (`success` = `cdpConnected` within 60 s; `logged_no_display` = daemon.log has "图形会话还没起来"; `browser_missing_x` = a browser was started into no display):
 
@@ -177,7 +177,7 @@ Both columns come from `docs/audits/measure.sh --e2e` on omega, headless, withou
 | TS source lines | 23093 | 23280 | +187 |
 | TS test lines | 10782 | 10623 | −159 |
 | scripts and bin lines | 9405 | 10042 | +637 |
-| Markdown lines | 4566 | 4035 | −531, including this audit file |
+| Markdown lines | 4566 | 4046 | −520, including this audit file |
 | tracked files | 304 | 276 | −28 |
 | scripts and bin files | 70 | 75 | +5 |
 | dependencies | 35 | 32 | −3 |
@@ -205,7 +205,7 @@ Where the added lines go: TS source +187 is items 4, 8, 10, 11, 12 and 13 (launc
 | --- | --- | --- | --- |
 | every `ma-browser` command in SKILL.md, references, both READMEs and harness-scenarios.md passes the real parser (`packages/cli/src/__tests__/docs-commands.test.ts`) | unit tests, Linux and Windows CI | 396 commands, 0 refused | `snapshot -i` changed to `snapshot --interactiv` in SKILL.md: `1 of 396 doc commands are refused by the parser … Unknown option "--interactiv"` |
 | line endings: nothing stored as CRLF, every checkout matches `.gitattributes` (`scripts/check-repo.sh`) | CI `check` job, and after the Windows checkout | 276 files OK | a CRLF `scripts/check-windows-tray.ps1` that `git status` shows as clean: `line endings do not match .gitattributes … w/crlf attr/text eol=lf scripts/check-windows-tray.ps1` |
-| no Co-authored-by or Amp-Thread-ID trailer after the base (`scripts/check-repo.sh BASE`) | CI `check` job (PR base, push before, or origin/main) | 12 commits after 13dc4c5, none | a commit with `Co-authored-by: A <a@b>`: `commits after HEAD~1 carry trailers this repository does not take` |
+| no Co-authored-by or Amp-Thread-ID trailer after the base (`scripts/check-repo.sh BASE`) | CI `check` job (PR base, push before, or origin/main) | 14 commits after 13dc4c5, none | a commit with `Co-authored-by: A <a@b>`: `commits after HEAD~1 carry trailers this repository does not take` |
 | Local State is created only with an exclusive create | unit test | pass | a check-then-write seed: fails on the dangling-link case |
 | every script that starts Chrome on its own profile seeds it | unit test | 12 scripts, 1 exempt with reason | `windows-ci-smoke.mjs` before this batch (found and fixed) |
 
