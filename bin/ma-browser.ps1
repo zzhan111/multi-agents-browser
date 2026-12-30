@@ -15,8 +15,9 @@ $cli = Join-Path (Split-Path -Parent (Split-Path -Parent $scriptPath)) 'dist\cli
 function Format-LegacyNativeArg([string]$value) {
   if ($value.Length -eq 0) { return '""' }
   $escaped = [regex]::Replace($value, '(\\*)"', '$1$1\"')
-  if ($escaped -match '\s' -and -not ($escaped.StartsWith('"') -and $escaped.EndsWith('"'))) {
+  if ($escaped -match '\s') {
     $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+    return '"' + $escaped + '"'
   }
   return $escaped
 }

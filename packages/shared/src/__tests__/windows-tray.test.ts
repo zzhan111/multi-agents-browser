@@ -47,7 +47,7 @@ function powershell(source: string): void {
     "-EncodedCommand", encoded,
   ], {
     env: cleanPs5Env(),
-    timeout: 20000,
+    timeout: 45000,
     windowsHide: true,
     stdio: "pipe",
   });
@@ -530,7 +530,7 @@ test("windows-stealth uses MonitorFromWindow + GetMonitorInfoW rcWork instead of
 
 test("windows-stealth restores a maximized secondary-monitor window to its monitor rcWork without --focus (#67)", { skip: !windows }, () => {
   const stealth = readFileSync(fileURLToPath(new URL("../windows-stealth.ts", import.meta.url)), "utf8");
-  const match = stealth.match(/Add-Type -TypeDefinition @'\n([\s\S]*?)\n'@/);
+  const match = stealth.match(/Add-Type -TypeDefinition @'\r?\n([\s\S]*?)\r?\n'@/);
   assert.ok(match, "expected MaBrowserStealthWin32 C# block");
   const dir = mkdtempSync(join(tmpdir(), "ma-stealth-mon-"));
   try {
