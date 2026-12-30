@@ -67,7 +67,7 @@ export default async function (ctx) {
     const cdpPort = await freePort();
     const httpPort = await freePort();
     seedNewProfileLocalState(join(home, "profile"));
-    const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${join(home, "profile")}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
+    const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${join(home, "profile")}`, "--no-first-run", "--disable-background-networking", "--disable-component-update", "about:blank"], { stdio: "ignore" });
     const daemon = spawn(process.execPath, [join(ctx.dist, "daemon.js"), "--port", String(httpPort), "--cdp-port", String(cdpPort), "--strict-cdp"], { env: { ...process.env, BB_BROWSER_HOME: home, MA_BROWSER_NO_LAUNCH: "1" }, stdio: "ignore" });
     const run = (args) => cli("item13-cdp", args, { allowFailure: true, homeDir: home });
     try {

@@ -57,7 +57,7 @@ async function scenario(name, chromeFlags) {
   const flags = chromeFlags.map((f) => f.replace("EVIL_PORT", String(EVIL)));
 
   seedNewProfileLocalState(join(home, "profile"));
-  const chrome = spawn(chromium, ["--headless=new", `--remote-debugging-port=${CDP}`, `--user-data-dir=${join(home, "profile")}`, "--no-first-run", ...flags, "about:blank"], { stdio: "ignore" });
+  const chrome = spawn(chromium, ["--headless=new", `--remote-debugging-port=${CDP}`, `--user-data-dir=${join(home, "profile")}`, "--no-first-run", "--disable-background-networking", "--disable-component-update", ...flags, "about:blank"], { stdio: "ignore" });
   const daemon = spawn(process.execPath, [join(dist, "daemon.js"), "--port", String(HTTP), "--cdp-port", String(CDP), "--strict-cdp"], { env: { ...process.env, BB_BROWSER_HOME: home }, stdio: "ignore" });
   try {
     let token;

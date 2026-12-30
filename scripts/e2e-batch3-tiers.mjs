@@ -174,7 +174,7 @@ await h.run(async () => {
     };
     try {
       seedNewProfileLocalState(join(home, "decoy"));
-      decoy = spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${decoyPort}`, `--user-data-dir=${join(home, "decoy")}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
+      decoy = spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${decoyPort}`, `--user-data-dir=${join(home, "decoy")}`, "--no-first-run", "--disable-background-networking", "--disable-component-update", "about:blank"], { stdio: "ignore" });
       for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${decoyPort}/json/version`); break; } catch { await sleep(100); } }
       await startDaemon();
       const st = await run(["status"]);

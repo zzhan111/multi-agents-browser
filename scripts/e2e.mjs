@@ -71,7 +71,7 @@ let chrome;
 let daemon;
 async function startBrowser() {
   seedNewProfileLocalState(join(home, "browser", "profile"));
-  chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${join(home, "browser", "profile")}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
+  chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${join(home, "browser", "profile")}`, "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
   for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`); return; } catch { await sleep(100); } }
   throw new Error("Chromium did not expose CDP");
 }
@@ -117,7 +117,7 @@ async function closeBrowser(proc = chrome, port = CDP_PORT) {
 let userChrome;
 async function startUserBrowser(port) {
   seedNewProfileLocalState(join(home, "user-profile"));
-  userChrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(home, "user-profile")}`, "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+  userChrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(home, "user-profile")}`, "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "about:blank"], { stdio: "ignore" });
   for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); return; } catch { await sleep(100); } }
   throw new Error("user Chromium did not expose CDP");
 }

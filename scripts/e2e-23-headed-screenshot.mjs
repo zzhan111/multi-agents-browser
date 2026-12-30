@@ -31,7 +31,7 @@ await h.run(async () => {
       const port = await freePort();
       const U = String(port);
       seedNewProfileLocalState(join(h.home, "headed-profile"));
-      const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", [`--remote-debugging-port=${port}`, `--user-data-dir=${join(h.home, "headed-profile")}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--window-size=1024,768", ...(process.env.E2E_BROWSER_ARGS?.split(" ").filter(Boolean) ?? []), "about:blank"], { stdio: "ignore", env: process.env });
+      const chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", [`--remote-debugging-port=${port}`, `--user-data-dir=${join(h.home, "headed-profile")}`, "--no-first-run", "--no-default-browser-check", "--disable-breakpad", "--disable-background-networking", "--disable-component-update", "--window-size=1024,768", ...(process.env.E2E_BROWSER_ARGS?.split(" ").filter(Boolean) ?? []), "about:blank"], { stdio: "ignore", env: process.env });
       try {
         for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); break; } catch { await sleep(100); } }
         await cli(owner, ["cdp", "attach", U]);
