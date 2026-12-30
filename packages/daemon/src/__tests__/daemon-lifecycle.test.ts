@@ -2,10 +2,9 @@
  * Daemon lifecycle integration tests — daemon.json + HTTP server.
  *
  * These tests verify the daemon.json file lifecycle WITHOUT requiring Chrome.
- * Ports come from the kernel (listen on port 0), never a hard-coded range:
- * a fixed port inside the ephemeral range (32768–60999 on Linux) can be held
- * in TIME_WAIT by any recent outgoing loopback connection, and then the
- * daemon dies with EADDRINUSE before writing daemon.json.
+ * Daemon ports come from freePort() (./free-port.ts): random, checked by
+ * binding, and below the ephemeral range, so an outgoing loopback socket
+ * cannot take the port before the daemon binds it (EADDRINUSE).
  */
 
 import { describe, it, after, afterEach } from "node:test";
@@ -22,6 +21,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { freePort } from "./free-port.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -43,21 +43,6 @@ process.env.BB_CDP_DISCOVERY = "0";
 after(() => {
   rmSync(TEST_HOME, { recursive: true, force: true });
 });
-
-/**
- * Ask the kernel for a free loopback port. bind(0) skips ports that are in
- * use *or* held in TIME_WAIT, unlike a hard-coded port.
- */
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.on("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const { port } = srv.address() as AddressInfo;
-      srv.close(() => resolve(port));
-    });
-  });
-}
 
 // ---------------------------------------------------------------------------
 // Helpers

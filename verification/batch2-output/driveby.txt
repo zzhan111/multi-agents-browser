@@ -1,3 +1,0 @@
-PASS localhost: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
-PASS private (LAN/intranet): page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}
-PASS public, LNA allowed: page got nothing {"ping":"TypeError: Failed to fetch","command":"TypeError: Failed to fetch"}

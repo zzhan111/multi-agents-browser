@@ -13,6 +13,7 @@ import { WebSocketServer } from "ws";
 import { CdpConnection } from "../cdp-connection.js";
 import { HttpServer } from "../http-server.js";
 import { TabStateManager } from "../tab-state.js";
+import { freePort } from "./free-port.js";
 
 type Json = Record<string, unknown>;
 const TOKEN = "test-token-0123456789abcdef";
@@ -48,16 +49,6 @@ function startFakeCdp(): Promise<{ port: number; close: () => Promise<void> }> {
         await new Promise<void>((r) => server.close(() => r()));
       },
     }));
-  });
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const { port } = s.address() as AddressInfo;
-      s.close(() => resolve(port));
-    });
   });
 }
 

@@ -21,6 +21,7 @@ import { BrowserPool } from "../browser-pool.js";
 import { CdpConnection } from "../cdp-connection.js";
 import { HttpServer } from "../http-server.js";
 import { TabStateManager } from "../tab-state.js";
+import { freePort } from "./free-port.js";
 
 type Json = Record<string, unknown>;
 
@@ -166,16 +167,6 @@ const windowDriver: WindowModeDriver = {
   async hide() { return { trayRunning: true, affectedCount: 1 }; },
   async show() { return { trayRunning: true, affectedCount: 1 }; },
 };
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const { port } = s.address() as AddressInfo;
-      s.close(() => resolve(port));
-    });
-  });
-}
 
 describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () => {
   const savedHome = process.env.BB_BROWSER_HOME;

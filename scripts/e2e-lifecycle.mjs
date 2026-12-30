@@ -10,6 +10,7 @@
 import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { freePort } from "./lib/e2e-sessions-harness.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,6 @@ const { StdioClientTransport } = await import(join(repo, "node_modules/@modelcon
 
 const home = mkdtempSync(join(tmpdir(), "ma-e2e-life-"));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const freePort = () => new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const CDP_PORT = await freePort();
 const HTTP_PORT = await freePort();
 

@@ -1,8 +1,8 @@
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateNewsPackage, loadAdapters, type HealResult, type SiteAdapter } from "@ma-browser/shared";
@@ -36,9 +36,14 @@ function adapter(sitesDir: string, name: string): SiteAdapter {
   return found;
 }
 
+const sitesDirs: string[] = [];
+const sitesDirForTest = () => { const dir = mkdtempSync(join(tmpdir(), "ma-autoheal-")); sitesDirs.push(dir); return dir; };
+
 describe("site auto-heal", () => {
+  after(() => { for (const dir of sitesDirs) rmSync(dir, { recursive: true, force: true }); });
+
   it("ignores hand-written adapters and community adapters", async () => {
-    const sitesDir = mkdtempSync(join(tmpdir(), "ma-autoheal-"));
+    const sitesDir = sitesDirForTest();
     mkdirSync(join(sitesDir, "mine"));
     writeFileSync(join(sitesDir, "mine", "feed.js"), `/* @meta\n{"name":"mine/feed","domain":"example.com"}\n*/\nasync function(){ return {}; }`);
     let calls = 0;
@@ -51,7 +56,7 @@ describe("site auto-heal", () => {
   });
 
   it("heals with the fetcher of the run that started it (the browser session)", async () => {
-    const sitesDir = mkdtempSync(join(tmpdir(), "ma-autoheal-"));
+    const sitesDir = sitesDirForTest();
     mkdirSync(join(sitesDir, "gen"));
     writeFileSync(join(sitesDir, "gen", "latest.js"), `/* @meta\n{"name":"gen/latest","domain":"example.com"}\n*/\nasync function(){ return {}; }`);
     writeFileSync(join(sitesDir, "gen", "_package.json"), JSON.stringify({ name: "gen", base: "http://example.com/" }));
@@ -63,7 +68,7 @@ describe("site auto-heal", () => {
   });
 
   it("shares one heal across concurrent failures and cools down between attempts", async () => {
-    const sitesDir = mkdtempSync(join(tmpdir(), "ma-autoheal-"));
+    const sitesDir = sitesDirForTest();
     mkdirSync(join(sitesDir, "gen"));
     writeFileSync(join(sitesDir, "gen", "latest.js"), `/* @meta\n{"name":"gen/latest","domain":"example.com"}\n*/\nasync function(){ return {}; }`);
     writeFileSync(join(sitesDir, "gen", "_package.json"), JSON.stringify({ name: "gen", base: "http://example.com/" }));
@@ -92,7 +97,7 @@ describe("site auto-heal", () => {
   });
 
   it("heals a generated package after a domain move and keeps a working package when healing fails", async () => {
-    const sitesDir = mkdtempSync(join(tmpdir(), "ma-autoheal-"));
+    const sitesDir = sitesDirForTest();
     const oldSite = newsSite();
     const newSite = newsSite();
     try {

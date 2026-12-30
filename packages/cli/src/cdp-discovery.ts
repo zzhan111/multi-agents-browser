@@ -1,31 +1,9 @@
-import { readFile } from "node:fs/promises";
-import {
-  MANAGED_PORT_FILE,
-  inspectCdp,
-  type CdpAddress,
-} from "@ma-browser/shared";
-
-// Browser-launch helpers live in @ma-browser/shared so the daemon can reuse
-// them. Re-export findBrowserExecutable to preserve this module's public API.
-export { findBrowserExecutable } from "@ma-browser/shared";
+import type { CdpAddress } from "@ma-browser/shared";
 
 function getArgValue(flag: string): string | undefined {
   const index = process.argv.indexOf(flag);
   if (index < 0) return undefined;
   return process.argv[index + 1];
-}
-
-export async function isManagedBrowserRunning(): Promise<boolean> {
-  try {
-    const rawPort = await readFile(MANAGED_PORT_FILE, "utf8");
-    const port = Number.parseInt(rawPort.trim(), 10);
-    if (!Number.isInteger(port) || port <= 0) {
-      return false;
-    }
-    return (await inspectCdp("127.0.0.1", port)) !== null;
-  } catch {
-    return false;
-  }
 }
 
 const preferred: CdpAddress[] = [];

@@ -12,6 +12,7 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { freePort } from "./lib/e2e-sessions-harness.mjs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
@@ -19,7 +20,6 @@ import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-st
 const dist = resolve(process.argv[2] ?? "dist");
 const chromium = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const freePort = () => new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const SECRET = "sid=SECRET-SESSION";
 
 async function scenario(name, chromeFlags) {

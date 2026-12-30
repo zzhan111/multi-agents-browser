@@ -24,6 +24,7 @@ import { launchProblemError } from "../launch-problem.js";
 import { StateStore } from "../state-store.js";
 import { groupColor } from "../tab-groups.js";
 import { TabStateManager } from "../tab-state.js";
+import { freePort } from "./free-port.js";
 
 type Json = Record<string, unknown>;
 type Call = { method: string; params: Json; targetId?: string };
@@ -92,16 +93,6 @@ async function startFakeBrowser(name = "") {
       await new Promise<void>((r) => server.close(() => r()));
     },
   };
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const { port } = s.address() as AddressInfo;
-      s.close(() => resolve(port));
-    });
-  });
 }
 
 type Reply = { success: boolean; data?: ResponseData; error?: string; hint?: string; action?: string; code?: string };

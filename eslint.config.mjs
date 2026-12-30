@@ -8,7 +8,6 @@ export default tseslint.config(
       "dist/**",
       "extension/**",
       "node_modules/**",
-      "output/**",
     ],
   },
   js.configs.recommended,

@@ -8,6 +8,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { freePort } from "./lib/e2e-sessions-harness.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,15 +17,6 @@ import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-st
 
 const dist = resolve(process.argv[2] ?? "dist");
 const home = mkdtempSync(join(tmpdir(), "ma-e2e-"));
-// Picked below Linux's ephemeral range (32768+), so Chrome's outgoing sockets
-// cannot take a port between our pick and the daemon's bind (EADDRINUSE flake).
-const freePort = async () => {
-  for (;;) {
-    const port = 20000 + Math.floor(Math.random() * 12000);
-    const ok = await new Promise((r) => { const srv = createServer().once("error", () => r(false)).listen(port, "127.0.0.1", () => srv.close(() => r(true))); });
-    if (ok) return port;
-  }
-};
 const CDP_PORT = await freePort();
 const HTTP_PORT = await freePort();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

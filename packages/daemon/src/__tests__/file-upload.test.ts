@@ -1,6 +1,6 @@
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { acceptMatches, resolveUploadPath, validateUploadFiles } from "../file-upload.js";
@@ -46,6 +46,7 @@ describe("resolveUploadPath", () => {
 
 describe("validateUploadFiles", () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "ma-upload-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
   const pdf = path.join(dir, "a.pdf");
   const png = path.join(dir, "b.png");
   writeFileSync(pdf, "%PDF-1.4");

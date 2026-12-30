@@ -114,16 +114,6 @@ window.buildDomTree = (
   // Add a WeakMap cache for XPath strings
   const xpathCache = new WeakMap();
 
-  // // Initialize once and reuse
-  // const viewportObserver = new IntersectionObserver(
-  //   (entries) => {
-  //     entries.forEach(entry => {
-  //       elementVisibilityMap.set(entry.target, entry.isIntersecting);
-  //     });
-  //   },
-  //   { rootMargin: `${viewportExpansion}px` }
-  // );
-
   /**
    * Highlights an element in the DOM and returns the index of the next element.
    *
@@ -930,31 +920,6 @@ window.buildDomTree = (
     return false; // No rects were found in the viewport
   }
 
-  // /**
-  //  * Gets the effective scroll of an element.
-  //  *
-  //  * @param {HTMLElement} element - The element to get the effective scroll for.
-  //  * @returns {Object} The effective scroll of the element.
-  //  */
-  // function getEffectiveScroll(element) {
-  //   let currentEl = element;
-  //   let scrollX = 0;
-  //   let scrollY = 0;
-
-  //   while (currentEl && currentEl !== document.documentElement) {
-  //     if (currentEl.scrollLeft || currentEl.scrollTop) {
-  //       scrollX += currentEl.scrollLeft;
-  //       scrollY += currentEl.scrollTop;
-  //     }
-  //     currentEl = currentEl.parentElement;
-  //   }
-
-  //   scrollX += window.scrollX;
-  //   scrollY += window.scrollY;
-
-  //   return { scrollX, scrollY };
-  // }
-
   /**
    * Checks if an element is an interactive candidate.
    *
@@ -1098,8 +1063,6 @@ window.buildDomTree = (
     if (element.hasAttribute('onclick') || typeof element.onclick === 'function') {
       return true;
     }
-
-    // return false
 
     // Check for other common interaction event listeners
     try {

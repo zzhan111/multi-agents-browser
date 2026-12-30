@@ -26,8 +26,6 @@
 
 14. Fallback kill timers in E2E helpers must capture their target process, or they kill the next restarted instance.
 
-15. Daemon screenshots write to os.homedir()/.pinix despite isolated BB_BROWSER_HOME; capture E2E evidence with one-shot headless Chromium.
-
 16. To prove a root cause, revert only the fix, rebuild, and run the focused check with E2E_ONLY=<regex>.
 
 17. Node 22+'s test runner cancels tests pending only on an unref'd timer; keep timers guarding awaited promises referenced.
