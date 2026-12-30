@@ -191,6 +191,9 @@ test("WindowsWindowController hides and restores a real Win32 window without clo
     "powershell.exe",
     [
       "-NoProfile",
+      "-NonInteractive",
+      "-InputFormat",
+      "None",
       "-STA",
       "-ExecutionPolicy",
       "Bypass",
@@ -205,7 +208,7 @@ test("WindowsWindowController hides and restores a real Win32 window without clo
         "$vis.Add_Tick({ if (-not $ready) { [T.Win]::ShowWindow($f.Handle, 4) | Out-Null; if (([T.Win]::GetWindowLongW($f.Handle, -16) -band 0x10000000) -ne 0) { $ready = $true; $vis.Stop(); [Console]::Out.WriteLine('READY:' + $PID); [Console]::Out.Flush() } } }); " +
         "$vis.Start(); [System.Windows.Forms.Application]::Run($f)",
     ],
-    { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
+    { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
   );
 
   try {

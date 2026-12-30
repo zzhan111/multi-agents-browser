@@ -573,7 +573,10 @@ export class WindowsWindowController implements WindowModeDriver {
       workerEnv.PSModulePath = path.win32.join(sysRoot, "System32", "WindowsPowerShell", "v1.0", "Modules");
       const child = spawn(
         "powershell.exe",
-        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", bootstrap],
+        // -InputFormat None stops PowerShell 5.1 ConsoleHost from draining redirected
+        // stdin until EOF before executing -Command, while [Console]::In.ReadLine()
+        // still reads the bootstrap line and JSON RPC commands from the open pipe.
+        ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-Command", bootstrap],
         {
           env: workerEnv,
           stdio: ["pipe", "pipe", "pipe"],
