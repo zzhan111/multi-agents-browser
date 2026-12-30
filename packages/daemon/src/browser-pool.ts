@@ -26,6 +26,7 @@ import {
   launchIsolatedBrowser,
   launchManagedBrowser,
   managedLaunchProblem,
+  shellArg,
   parseCdpAddress,
   processHints,
   stopIsolatedBrowser,
@@ -398,7 +399,7 @@ export class BrowserPool {
         "browser_not_attached",
         `Browser not attached: ${ref} (attached: ${ids.join(", ") || "none"})`,
         "daemon 没有接入这个浏览器（ID 写错，或还没 attach）。用下面的命令接入它，或先用 ma-browser cdp list 查看可用的浏览器。",
-        `ma-browser cdp attach ${ref}`,
+        `ma-browser cdp attach ${shellArg(ref)}`,
       );
     }
     if (!conn.connected) {
@@ -488,8 +489,8 @@ export class BrowserPool {
         session?.currentTargetId
           ? "no_current_tab: your current tab was closed; nothing was done"
           : "no_current_tab: this session has not opened or selected a tab yet; nothing was done",
-        "这个会话还没有自己的标签页。ma-browser 不会借用用户已打开的标签，请先 open 一个页面，或用 tab select 明确选择一个标签",
-        "ma-browser open <url>",
+        "这个会话还没有自己的标签页。ma-browser 不会借用用户已打开的标签，请先用 `ma-browser open <网址>` 打开一个页面，或用 tab select 明确选择一个标签",
+        "",
       );
     }
     if (session) session.currentTargetId = target.id;
@@ -1994,7 +1995,7 @@ export async function dispatchCdpRequest(pool: BrowserPool, request: Request): P
           "permission",
           `Refusing non-loopback CDP host ${addr.host}: anyone who can reach that port controls the browser`,
           "默认只接入本机回环地址上的浏览器。确实信任这台主机时，加 --allow-remote（或设置 BB_CDP_ALLOW_REMOTE=1）再接入。",
-          `ma-browser cdp attach ${request.browser} --allow-remote`,
+          `ma-browser cdp attach ${shellArg(String(request.browser))} --allow-remote`,
         );
       }
       const r = await pool.attach(addr);

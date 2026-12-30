@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { DAEMON_DIR } from "./daemon-client.js";
+import { shellArg } from "./errors.js";
 
 export type AdapterSource = "local" | "community";
 
@@ -401,8 +402,8 @@ export function updateCommunityAdapters(): UpdateResult {
     else execFileSync("git", ["clone", COMMUNITY_REPO, COMMUNITY_SITES_DIR], { stdio: "pipe" });
   } catch (e) {
     const action = updateMode === "pull"
-      ? `cd ${COMMUNITY_SITES_DIR} && git pull --ff-only`
-      : `git clone ${COMMUNITY_REPO} ${COMMUNITY_SITES_DIR}`;
+      ? `git -C ${shellArg(COMMUNITY_SITES_DIR)} pull --ff-only`
+      : `git clone ${COMMUNITY_REPO} ${shellArg(COMMUNITY_SITES_DIR)}`;
     return { updateMode, error: `site update failed: ${e instanceof Error ? e.message : String(e)}`, action };
   }
   return { updateMode, siteCount: scanSites(COMMUNITY_SITES_DIR, "community").length };

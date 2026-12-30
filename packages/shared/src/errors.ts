@@ -184,7 +184,8 @@ export function errorInfoProblems(info: { error?: string; hint?: string; action?
   const problems: string[] = [];
   const { error = "", hint = "", action = "" } = info;
   if (/\p{Script=Han}/u.test(error)) problems.push(`error has Chinese: ${error}`);
-  const advice = error.match(ERROR_ADVICE);
+  // A value the user gave, quoted in the error, is not advice.
+  const advice = error.replace(/"(?:[^"\\]|\\.)*"/g, '""').match(ERROR_ADVICE);
   if (advice) problems.push(`error gives advice ("${advice[0]}"): ${error}`);
   if (hint) {
     const p = hintProblem(hint);
@@ -209,8 +210,18 @@ export const ERROR_ADVICE = new RegExp(
   "i",
 );
 
-/** A command segment: optional VAR=value assignments, then a known program, then its arguments. */
-const KNOWN_COMMAND = /^(?:[A-Z_]+=\S+ )*(?:ma-browser|ma-browser-mcp|git|pnpm|npm|node|systemctl|journalctl|mise|cd|bash|sh|powershell|schtasks|ssh|chmod|ls)(?: |$)/;
+/**
+ * A value as one POSIX shell word that pastes as is: plain when it has only
+ * characters no shell treats specially, else in single quotes (a ' inside
+ * becomes '\''). Every value interpolated into an action goes through this.
+ */
+export function shellArg(value: string): string {
+  if (/^[\w@%+=:,./-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** A command segment: optional POSIX VAR=value assignments, then a known program, then its arguments. */
+const KNOWN_COMMAND = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S* +)*(?:ma-browser|ma-browser-mcp|git|pnpm|npm|node|systemctl|journalctl|mise|cd|bash|sh|powershell|schtasks|ssh|chmod|ls)(?: |$)/;
 const MCP_TOOL = /^(?:browser|site)_[a-z_]+$/;
 const WORD = "\uE000";
 const isControl = (ch: string) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f;
@@ -221,9 +232,10 @@ const isControl = (ch: string) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) ==
  *   1. Outside quotes a backslash escapes the next character; a trailing one is
  *      an error. In double quotes it escapes only " \ $ and `; single quotes
  *      have no escapes and end at the next '. Quotes pair up and close.
- *   2. Outside quotes only printable ASCII, and no ; | & ` $( $' $" <( >(.
+ *   2. Outside quotes only printable ASCII, and nothing the shell would run,
+ *      expand or redirect: no ; | & ` $ ( ) < > ~ * ! #.
  *   3. At most one non-ASCII character in the whole command, inside quotes; no
- *      control character anywhere; no ` or unescaped $( in double quotes.
+ *      control character anywhere; no `, unescaped $ or ! in double quotes.
  *   4. "&&" with any spaces joins commands; each part, trimmed, is non-empty and
  *      starts with a known program.
  */
@@ -255,7 +267,7 @@ function isOneCommand(action: string): boolean {
       let j = i + 1;
       for (; j < chars.length && chars[j] !== '"'; j++) {
         if (chars[j] === "\\" && j + 1 < chars.length && '"\\$`'.includes(chars[j + 1])) j++;
-        else if (chars[j] === "`" || (chars[j] === "$" && chars[j + 1] === "(")) return false;
+        else if (chars[j] === "`" || chars[j] === "$" || chars[j] === "!") return false;
         else if (chars[j].codePointAt(0)! > 0x7e) nonAscii++;
       }
       if (j >= chars.length) return false;
@@ -266,8 +278,7 @@ function isOneCommand(action: string): boolean {
       part = "";
       i += 2;
     } else {
-      if (c.codePointAt(0)! > 0x7e || ";|&`".includes(c)) return false;
-      if ((c === "$" && (next === "(" || next === "'" || next === '"')) || ((c === "<" || c === ">") && next === "(")) return false;
+      if (c.codePointAt(0)! > 0x7e || ";|&`$()<>~*!#".includes(c)) return false;
       part += c;
       i += 1;
     }

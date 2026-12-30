@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { browserDownRecovery, errorResponse, explainError, withErrorInfo } from "../errors.js";
-import { errorInfoProblems, hintProblem } from "../errors.js";
+import { errorInfoProblems, hintProblem, shellArg } from "../errors.js";
 
 test("a bare daemon error gets hint, action and code; given fields win", () => {
   const disconnected = withErrorInfo({ id: "1", success: false, error: "Chrome not connected (CDP at 127.0.0.1:9222): CDP WebSocket closed unexpectedly" });
@@ -206,20 +207,20 @@ test("an action follows the final quoting rules (R21e: its 91 constructed action
     ["E41", "ma-browser press 'a' && ma-browser press 'b'", true],
     ["E42", "ma-browser press \"$(echo PWNED)\"", false],
     ["E43", "ma-browser press \"`echo PWNED`\"", false],
-    ["E44", "ma-browser press \"${VAR}\"", true],
-    ["E45", "ma-browser press \"$VAR\"", true],
-    ["E46", "ma-browser press ${VAR}", true],
-    ["E47", "ma-browser press $VAR", true],
+    ["E44", "ma-browser press \"${VAR}\"", false], // batch 6 item 10: $ expands in double quotes
+    ["E45", "ma-browser press \"$VAR\"", false], // batch 6 item 10
+    ["E46", "ma-browser press ${VAR}", false], // batch 6 item 10
+    ["E47", "ma-browser press $VAR", false], // batch 6 item 10
     ["E48", "ma-browser press '$(echo PWNED)'", true],
     ["E49", "ma-browser press '`echo PWNED`'", true],
-    ["E50", "ma-browser open ~/test.html", true],
-    ["E51", "ma-browser upload #f *.txt", true],
-    ["E52", "ma-browser press !a", true],
-    ["E53", "ma-browser status # comment", true],
-    ["E54", "ma-browser status # && ma-browser tab list", true],
-    ["E55", "ma-browser status > out.txt", true], // rules: allowed (R21e expected otherwise)
-    ["E56", "ma-browser status < in.txt", true], // rules: allowed (R21e expected otherwise)
-    ["E57", "ma-browser status >> out.txt", true], // rules: allowed (R21e expected otherwise)
+    ["E50", "ma-browser open ~/test.html", false], // batch 6 item 10
+    ["E51", "ma-browser upload #f *.txt", false], // batch 6 item 10
+    ["E52", "ma-browser press !a", false], // batch 6 item 10
+    ["E53", "ma-browser status # comment", false], // batch 6 item 10
+    ["E54", "ma-browser status # && ma-browser tab list", false], // batch 6 item 10
+    ["E55", "ma-browser status > out.txt", false], // batch 6 item 10: no redirection
+    ["E56", "ma-browser status < in.txt", false], // batch 6 item 10
+    ["E57", "ma-browser status >> out.txt", false], // batch 6 item 10
     ["E58", "ma-browser status 2>&1", false],
     ["E59", "ma-browser status || ma-browser tab list", false],
     ["E60", "ma-browser status ;; ma-browser tab list", false],
@@ -259,17 +260,33 @@ test("an action follows the final quoting rules (R21e: its 91 constructed action
   for (const [id, action, ok] of cases) assert.equal(errorInfoProblems({ action }).length === 0, ok, `${id} ${JSON.stringify(action)}`);
 });
 
-test("the action quote() in mcp/src/index.ts builds passes the checker, also for a value with a single quote", () => {
-  // quote() is local to the MCP site error; take it from the source so this follows any change to it.
-  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "mcp", "src", "index.ts"), "utf8");
-  // A Windows checkout with core.autocrlf=true ends lines in \r\n.
-  const body = source.match(/const quote = \(a: string\) => (.+);\r?\n/)?.[1];
-  assert.ok(body, "quote() is still defined in mcp/src/index.ts");
-  const quote = new Function("a", `return ${body};`) as (a: string) => string;
-  for (const args of [["run", "e2e/x", "--q", "don't"], ["run", "e2e/x", "it's 'quoted'"], ["info", "Control+'"], ["run", "a b"]]) {
-    const action = ["ma-browser", "site", ...args].map(quote).join(" ");
+test("an action joined from shellArg() passes the checker, and bash gets back exactly the words (batch 6 item 10)", () => {
+  // The values a user can put into an action: --browser, a URL, an adapter domain, --remote, remote.ssh, paths.
+  const values = ["; echo PWNED", "a b", "/tmp/dir with space/x", "it's 'quoted'", "Control+'", "$(echo PWNED)", "`echo PWNED`", "x && echo PWNED", "~/x", "*", "!a", "#c", "a>b", "<x", "-", "", "https://a.example/?q=1&r=2"];
+  const dir = mkdtempSync(join(tmpdir(), "ma-shellarg-"));
+  try {
+    for (const value of values) {
+      // As mcp/src/index.ts builds its site action: every word through shellArg.
+      const action = ["ma-browser", "site", "run", value].map(shellArg).join(" ");
+      assert.deepEqual(errorInfoProblems({ action }), [], action);
+      // Pasted into bash in a scratch directory, with ma-browser standing in as a printer of its arguments.
+      const out = execFileSync("bash", ["-c", `ma-browser() { printf '%s\\n' "$@"; }; ${action}`], { cwd: dir, encoding: "utf8" });
+      assert.equal(out, ["site", "run", value].map((w) => `${w}\n`).join(""), action);
+      assert.deepEqual(readdirSync(dir), [], `${action} wrote no file`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("assignments follow POSIX names; a quoted value in the error is not advice (batch 6 item 10)", () => {
+  for (const action of ["VAR= ma-browser status", "VAR=1  ma-browser status", "VAR1=a ma-browser status", "_v=1 ma-browser status", "lower=1 ma-browser status"]) {
     assert.deepEqual(errorInfoProblems({ action }), [], action);
   }
+  for (const action of ["1VAR=a ma-browser status", "V-AR=a ma-browser status"]) assert.notDeepEqual(errorInfoProblems({ action }), [], action);
+  assert.deepEqual(errorInfoProblems({ error: 'Unknown remote "please"' }), []);
+  assert.deepEqual(errorInfoProblems({ error: 'Unknown remote "make sure; then retry"' }), []);
+  assert.notDeepEqual(errorInfoProblems({ error: "Unknown remote; please check it" }), []);
 });
 
 test("a quote or escape in a variable name or program name is no assignment or known program (R21f)", () => {

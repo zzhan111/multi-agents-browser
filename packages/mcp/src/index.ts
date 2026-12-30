@@ -28,6 +28,7 @@ import {
   validRemoteName,
   quoteValue,
   ACTIVE_TAB_CLICK_NOTE,
+  shellArg,
   COVERED_WINDOW_NOTE,
 } from "@ma-browser/shared";
 import type { AdapterCatalogResult, CatalogQuery, CommandDef, Request, Response, DaemonInfo } from "@ma-browser/shared";
@@ -475,12 +476,11 @@ function siteCliError(value: unknown, args: string[]): Error {
     return Object.assign(new Error(v.error), { hint: str(v.hint), action: str(v.action), code: str(v.code) });
   }
   // No structured answer: its raw output may be in any language, so point at it instead of passing it on.
-  const quote = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`);
   return hintedError(
     "site_cli_failed",
     `ma-browser site ${args[0] ?? ""} failed without a JSON result`,
     "site 命令失败了，也没有返回结构化结果。在终端里运行下面的命令，看它的完整输出。",
-    ["ma-browser", "site", ...args.filter((a) => a !== "--json")].map(quote).join(" "),
+    ["ma-browser", "site", ...args.filter((a) => a !== "--json")].map(shellArg).join(" "),
   );
 }
 

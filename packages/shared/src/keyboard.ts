@@ -6,6 +6,8 @@
  * adds a newline, Escape closes a dialog, arrows move the caret.
  */
 
+import { shellArg } from "./errors.js";
+
 export const MODIFIER_NAMES = ["Alt", "Control", "Meta", "Shift"] as const;
 export type ModifierName = (typeof MODIFIER_NAMES)[number];
 
@@ -95,15 +97,9 @@ function fixName(name: string, modifier: boolean): string | undefined {
   return fixed && (!modifier || isModifier(fixed)) ? fixed : undefined;
 }
 
-/**
- * A key combination as one shell argument that can be pasted as is: the space
- * key is written Space, and a combination with a shell character such as ; & |
- * or a quote is quoted (single quotes, or double quotes around a single quote).
- */
-function shellArg(combo: string): string {
-  const named = combo === " " ? "Space" : combo.endsWith("+ ") ? `${combo.slice(0, -1)}Space` : combo;
-  if (/^[\w+.,:=@%^/-]+$/.test(named)) return named;
-  return named.includes("'") ? `"${named}"` : `'${named}'`;
+/** A key combination as one shell argument that can be pasted as is; the space key is written Space. */
+function comboArg(combo: string): string {
+  return shellArg(combo === " " ? "Space" : combo.endsWith("+ ") ? `${combo.slice(0, -1)}Space` : combo);
 }
 
 /** Whether text has a control character (U+0000-U+001F or U+007F). */
@@ -142,7 +138,7 @@ function comboProblem(key: string, modifiers: string[]): KeyPressError | null {
   return {
     error: fixes.length ? `Unknown key name: ${fixes[0][0]}` : `Duplicate modifier: ${dups[0]}`,
     hint: `键名写法不对${caseOnly ? "（区分大小写）" : ""}：${sentences.join("，")}。`,
-    action: `ma-browser press ${shellArg(correct)}`,
+    action: `ma-browser press ${comboArg(correct)}`,
   };
 }
 

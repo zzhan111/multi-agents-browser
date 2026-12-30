@@ -57,6 +57,7 @@ export {
   hintProblem,
   hintedError,
   responseError,
+  shellArg,
   withErrorInfo,
 } from "./errors.js";
 

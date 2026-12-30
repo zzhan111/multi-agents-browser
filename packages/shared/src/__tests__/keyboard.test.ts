@@ -48,7 +48,7 @@ test("modifiers go down first and up last, with their bits on the main key", () 
 });
 
 test("a wrong key name is rejected with the correct spelling, worded like every other error", () => {
-  const cases: [string, string][] = [["Esc", "ma-browser press Escape"], ["Ctrl+enter", "ma-browser press Control+Enter"], ["Control+Control+a", "ma-browser press Control+a"], ["Control+Control", "ma-browser press Control"], ["Ctrl+Ctrl+a", "ma-browser press Control+a"], ["Ctrl+Ctrl+Ctrl+a", "ma-browser press Control+a"], ["shift+Ctrl+Ctrl+a", "ma-browser press Shift+Control+a"], ["Ctrl+ ", "ma-browser press Control+Space"], ["Ctrl+;", "ma-browser press 'Control+;'"], ["Ctrl+'", "ma-browser press \"Control+'\""], ["enter", "ma-browser press Enter"], ["Ctrl+a", "ma-browser press Control+a"], ["shift+Tab", "ma-browser press Shift+Tab"], ["Return", "ma-browser press Enter"]];
+  const cases: [string, string][] = [["Esc", "ma-browser press Escape"], ["Ctrl+enter", "ma-browser press Control+Enter"], ["Control+Control+a", "ma-browser press Control+a"], ["Control+Control", "ma-browser press Control"], ["Ctrl+Ctrl+a", "ma-browser press Control+a"], ["Ctrl+Ctrl+Ctrl+a", "ma-browser press Control+a"], ["shift+Ctrl+Ctrl+a", "ma-browser press Shift+Control+a"], ["Ctrl+ ", "ma-browser press Control+Space"], ["Ctrl+;", "ma-browser press 'Control+;'"], ["Ctrl+'", "ma-browser press 'Control+'\\'''"], ["enter", "ma-browser press Enter"], ["Ctrl+a", "ma-browser press Control+a"], ["shift+Tab", "ma-browser press Shift+Tab"], ["Return", "ma-browser press Enter"]];
   for (const [written, action] of cases) {
     const problem = keyComboProblem(written);
     assert.ok(problem, written);

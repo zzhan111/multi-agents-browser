@@ -27,8 +27,9 @@ export default async function ({ check, cli, sleep, CDP_PORT }) {
 
       const snap = await cli("fresh10", ["snapshot", "-i"], { allowFailure: true });
       assert.equal(snap.code, "no_current_tab");
-      assert.match(snap.action, /^ma-browser open/);
-      assert.ok(snap.hint);
+      // No runnable command fits (the URL is the agent's choice), so the hint names it and the action stays empty.
+      assert.equal(snap.action, "");
+      assert.match(snap.hint, /ma-browser open <网址>/);
       const click = await cli("fresh10", ["click", "0"], { allowFailure: true });
       assert.equal(click.code, "no_current_tab");
 

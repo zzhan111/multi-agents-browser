@@ -52,6 +52,7 @@ import {
   keyPressPlan,
   resolveViewport,
   DAEMON_DIR,
+  shellArg,
   type SiteAdapter,
 } from "@ma-browser/shared";
 
@@ -794,8 +795,8 @@ async function uploadFiles(
     throw new HintedError(
       "not_file_input",
       `${target.label} (${found.value ?? "element"}) is not a file input and contains none`,
-      "这个元素不是文件输入框，里面也没有。自定义上传控件常把真正的 <input type=file> 藏起来，改用选择器指向它。",
-      "ma-browser upload \"input[type=file]\" <file>",
+      "这个元素不是文件输入框，里面也没有。自定义上传控件常把真正的 <input type=file> 藏起来，改用选择器指向它，例如 `ma-browser upload 'input[type=file]' <文件>`。",
+      "",
     );
   }
   const inputId = found.objectId;
@@ -1025,8 +1026,8 @@ function notOwnTabViewportResponse(id: string, tab: TabState): Response {
     id,
     "permission",
     `Tab ${tab.shortId} was not opened or claimed by this session; its viewport was not changed`,
-    "这个标签不是当前会话打开或认领的，可能是用户自己的页面，不能改它的尺寸。请新开一个自己的标签，带上手机尺寸。",
-    "ma-browser open <url> --viewport 390x844 --mobile",
+    "这个标签不是当前会话打开或认领的，可能是用户自己的页面，不能改它的尺寸。请新开一个自己的标签，带上手机尺寸：`ma-browser open <网址> --viewport 390x844 --mobile`。",
+    "",
   );
 }
 
@@ -1396,7 +1397,7 @@ async function runSiteAdapter(
       // Only an authentication failure gets the login advice; the adapter's own hint wins otherwise.
       if (adapter.domain && isAuthFailure(error)) {
         return errorResponse(request.id, "login_required", error,
-          `在 ma-browser 用的浏览器里打开 https://${adapter.domain}，确认已经登录，再重试。`, `ma-browser open https://${adapter.domain}`);
+          `在 ma-browser 用的浏览器里打开 https://${adapter.domain}，确认已经登录，再重试。`, `ma-browser open ${shellArg(`https://${adapter.domain}`)}`);
       }
       const hint = typeof eo.hint === "string" && eo.hint ? eo.hint : "adapter 在页面里报了错，原因见 error。";
       return errorResponse(request.id, "adapter_error", error, hint);
@@ -1453,7 +1454,7 @@ export async function dispatchRequest(
 function newTabSettings(request: Request): { viewport?: ViewportSettings; group?: string } {
   const group = request.group?.trim().slice(0, MAX_GROUP_NAME);
   if (request.group !== undefined && !group && !request.groupIsDefault) {
-    throw new HintedError("bad_request", "The tab group name is empty", "标签组名不能为空。", "ma-browser open <url> --group my-app");
+    throw new HintedError("bad_request", "The tab group name is empty", "标签组名不能为空，例如 `ma-browser open <网址> --group my-app`。", "");
   }
   return { viewport: hasViewportSpec(request.viewport) ? resolveViewport(request.viewport) : undefined, group: group || undefined };
 }
@@ -1666,8 +1667,8 @@ async function dispatchUnchecked(
       request.id,
       "dialog_open",
       `dialog_open: tab ${tab.shortId} has an open ${tab.pendingDialog.type} (${JSON.stringify(tab.pendingDialog.message.slice(0, 80))}) that belongs to the user; nothing was done`,
-      "这个标签上有用户的对话框还没处理，ma-browser 不会替用户关掉。请让用户先处理它，或换到你自己 open 的标签上工作",
-      "ma-browser open <url>",
+      "这个标签上有用户的对话框还没处理，ma-browser 不会替用户关掉。请让用户先处理它，或用 `ma-browser open <网址>` 换到你自己的标签上工作",
+      "",
     );
   }
   tab.agentCommands++;
@@ -2269,8 +2270,8 @@ async function dispatchUnchecked(
         return fail(request.id, new HintedError(
           "not_bound",
           `Tab ${shortId} has no persistent binding`,
-          "这个标签还没绑定任务。先带上 intent 认领它，再更新进度。",
-          `ma-browser tab claim --id ${shortId} --intent <text>`,
+          `这个标签还没绑定任务。先用 \`ma-browser tab claim --id ${shortId} --intent <任务说明>\` 认领它，再更新进度。`,
+          "",
         ));
       }
       return ok(request.id, { tab: shortId, bbTabId: tab.bbTabId, progress: request.progress });

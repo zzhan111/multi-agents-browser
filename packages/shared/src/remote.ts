@@ -24,7 +24,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { Duplex } from "node:stream";
 import { DAEMON_PORT } from "./constants.js";
-import { hintedError } from "./errors.js";
+import { hintedError, shellArg } from "./errors.js";
 
 /** Idle seconds before the shared SSH connection closes itself (the contract allows up to 10 minutes). */
 export const DEFAULT_CONTROL_PERSIST_S = 300;
@@ -282,7 +282,7 @@ function controlPath(remote: RemoteConfig): string {
     throw new RemoteError(
       `remote_unreachable: ${dir} is not a private directory of this user`,
       "放 SSH 控制套接字的临时目录不归本人所有或权限过宽，为安全起见没有使用。",
-      `ls -ld ${dir}`,
+      `ls -ld ${shellArg(dir)}`,
       "remote_unreachable",
     );
   }
@@ -332,14 +332,14 @@ function sshFailure(remote: RemoteConfig, stderr: string, code: number | null): 
     return new RemoteError(
       `remote_timeout: SSH connection to ${quoteValue(remote.ssh)} timed out: ${detail}`,
       "连远程主机的 SSH 连接超时，多半是网络断了或很慢，命令没有发出去。网络恢复后重试即可，会自动建新连接。",
-      `ssh ${remote.ssh} exit`,
+      `ssh ${shellArg(remote.ssh)} exit`,
       "remote_timeout",
     );
   }
   return new RemoteError(
     `remote_unreachable: ssh ${quoteValue(remote.ssh)} failed: ${detail}`,
     "连不上远程主机。确认本机能用 ssh 免密登录它，远程主机开着机。",
-    `ssh ${remote.ssh} exit`,
+    `ssh ${shellArg(remote.ssh)} exit`,
     "remote_unreachable",
   );
 }
@@ -462,7 +462,7 @@ export function readRemoteToken(remote: RemoteConfig): string | null {
     throw new RemoteError(
       `remote_token_insecure: ${remote.tokenFile} is readable by other users (mode ${(mode & 0o777).toString(8)})`,
       "远程 daemon 的 token 文件只能由本人读写。请把权限改成 600 后重试。",
-      `chmod 600 ${remote.tokenFile}`,
+      `chmod 600 ${shellArg(remote.tokenFile)}`,
       "remote_token_insecure",
     );
   }

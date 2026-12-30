@@ -39,7 +39,7 @@ import { reconnectCommand, shutdownCommand, startCommand, statusCommand } from "
 import { getDaemonPath } from "./daemon-manager.js";
 import { optionValue, VALUE_OPTIONS } from "./tab-options.js";
 import { setGlobalBrowser, setJqExpression, setJsonOutput } from "./client.js";
-import { BUILD_COMMIT, browserModeDetail, errorInfoOf, hintedError, quoteValue, selectedRemoteName, setRemote, validRemoteName, type BrowserModeAction } from "@ma-browser/shared";
+import { BUILD_COMMIT, browserModeDetail, errorInfoOf, hintedError, quoteValue, selectedRemoteName, shellArg, setRemote, validRemoteName, type BrowserModeAction } from "@ma-browser/shared";
 
 declare const __BB_BROWSER_VERSION__: string;
 
@@ -613,7 +613,7 @@ async function main(): Promise<void> {
           // The remote daemon belongs to its own machine (the Windows tray).
           throw Object.assign(new Error(`"daemon${daemonSubcommand ? ` ${daemonSubcommand}` : ""}" is not available with --remote ${remoteName}`), {
             hint: "远程 daemon 由它所在的机器管理（Windows 上是托盘），不能从这里启动或停止。",
-            action: `ma-browser --remote ${remoteName} status`,
+            action: `ma-browser --remote ${shellArg(remoteName)} status`,
             code: "bad_request",
           });
         }

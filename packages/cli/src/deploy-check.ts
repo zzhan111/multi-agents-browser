@@ -9,7 +9,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUILD_COMMIT } from "@ma-browser/shared";
+import { BUILD_COMMIT, shellArg } from "@ma-browser/shared";
 
 export const UPSTREAM = "origin/main";
 export const SYSTEMD_UNIT = "ma-browser-daemon";
@@ -69,8 +69,8 @@ export function restartCommand(platform: NodeJS.Platform = process.platform, env
 
 /** Quote a path for the shell the update command runs in (POSIX sh, or PowerShell on Windows). */
 export function shellQuote(value: string, platform: NodeJS.Platform = process.platform): string {
-  if (/^[\w@%+=:,./\\-]+$/.test(value)) return value;
-  return platform === "win32" ? `'${value.replace(/'/g, "''")}'` : `'${value.replace(/'/g, "'\\''")}'`;
+  if (platform !== "win32") return shellArg(value);
+  return /^[\w@%+=:,./\\-]+$/.test(value) ? value : `'${value.replace(/'/g, "''")}'`;
 }
 
 export function updateCommand(repo: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {

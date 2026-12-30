@@ -348,8 +348,8 @@ async function siteHeal(name: string | undefined, options: SiteOptions): Promise
   const broken = results.filter((r) => r.status === "broken");
   const failure = refreshError ?? (broken.length ? {
     error: `${broken.length} of ${results.length} generated packages are broken: ${broken.map((r) => r.name).join(", ")}`,
-    hint: "有生成的包检查失败，原因见 results 里每一项的 reason。站点改版太大时，删掉这个包后重新 site generate。",
-    action: "ma-browser site generate <name> <url>",
+    hint: "有生成的包检查失败，原因见 results 里每一项的 reason。站点改版太大时，删掉这个包后用 `ma-browser site generate <包名> <网址>` 重新生成。",
+    action: "",
     code: "heal_failed",
   } : undefined);
   if (options.json) {

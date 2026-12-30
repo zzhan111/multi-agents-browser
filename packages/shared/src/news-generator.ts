@@ -16,7 +16,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { hintedError } from "./errors.js";
+import { hintedError, shellArg } from "./errors.js";
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -298,8 +298,9 @@ function packageExists(name: string): Error {
   return hintedError(
     "package_exists",
     `News package '${name}' already exists`,
-    "这个包已经有了，没有覆盖。已有的生成包用 site heal 检查和重新生成。",
-    `ma-browser site heal ${name}`,
+    "这个包已经有了，没有覆盖。已有的生成包用 `ma-browser site heal <包名>` 检查和重新生成。",
+    // A name in Chinese cannot be pasted into every terminal; the hint says the command then.
+    /^[\x21-\x7e]+$/.test(name) ? `ma-browser site heal ${shellArg(name)}` : "",
   );
 }
 
