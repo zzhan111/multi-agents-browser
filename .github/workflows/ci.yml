@@ -83,14 +83,14 @@ jobs:
       - run: pnpm build
       - name: Type check (Windows)
         run: pnpm typecheck
-      - name: Warm Windows PowerShell 5.1 module cache
+      - name: Warm Windows PowerShell 5.1 module and Add-Type cache
         shell: cmd
         run: |
           set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
-          powershell.exe -NoProfile -NonInteractive -InputFormat None -Command "$null = ConvertTo-Json @{ ok = $true }"
+          powershell.exe -NoProfile -NonInteractive -InputFormat None -Command "$null = ConvertTo-Json @{ ok = $true }; Add-Type -TypeDefinition 'public static class MaWarm { public static int X() { return 1; } }'"
 
       - name: Unit tests (Windows)
-        run: pnpm test
+        run: pnpm exec turbo run test --concurrency=1
       - uses: browser-actions/setup-chrome@v1
         id: chrome
         with:

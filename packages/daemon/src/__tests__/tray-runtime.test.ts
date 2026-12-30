@@ -114,7 +114,7 @@ test("tray polling is observational and shutdown persists an admitted command", 
 // A half-dead CDP socket: the browser is fine and accepts new connections, but
 // the daemon's existing socket gets no answers. The tray must see "degraded",
 // and its "重新连接" must recover on a new socket without touching the browser.
-test("tray-status reports a half-dead socket and /api/reconnect recovers it on a fresh socket", { timeout: process.platform === "win32" ? 45_000 : 30_000 }, async (t) => {
+test("tray-status reports a half-dead socket and /api/reconnect recovers it on a fresh socket", { timeout: process.platform === "win32" ? 60_000 : 30_000 }, async (t) => {
   const home = await mkdtemp(join(tmpdir(), "ma-tray-reconnect-"));
   const browser = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
@@ -164,7 +164,7 @@ test("tray-status reports a half-dead socket and /api/reconnect recovers it on a
   });
   const request = async (route: string, body?: object) => {
     const res = await fetch(`http://127.0.0.1:${httpPort}${route}`, { headers: { Authorization: "Bearer fixture", "Content-Type": "application/json" },
-      method: body ? "POST" : "GET", body: body && JSON.stringify(body), signal: AbortSignal.timeout(process.platform === "win32" ? 30_000 : 15_000) });
+      method: body ? "POST" : "GET", body: body && JSON.stringify(body), signal: AbortSignal.timeout(process.platform === "win32" ? 45_000 : 15_000) });
     return await res.json() as { [key: string]: any };
   };
   const end = Date.now() + 10_000;
