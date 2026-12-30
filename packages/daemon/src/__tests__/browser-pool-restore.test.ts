@@ -98,11 +98,17 @@ describe("BrowserPool saved attachments (#51)", () => {
       await pool.restoreAttachments(); // used to throw "this.scheduleRetry is not a function"
       assert.equal(pool.hasPendingRetry(id), true);
       assert.deepEqual(savedIds(), [id], "an offline saved browser stays saved");
+      // #65: listed as offline, with when it is tried next and why the last try failed.
+      const row = pool.info().find((b) => b.id === id);
+      assert.deepEqual([row?.offline, row?.connected, row?.origin], [true, false, "attached"]);
+      assert.ok(row?.nextRetryAt && Date.parse(row.nextRetryAt) >= Date.now() - 1000, row?.nextRetryAt);
+      assert.match(row?.lastError ?? "", /Nothing is listening|ECONNREFUSED|not/i);
 
       browser = await startFakeCdpBrowser(port);
       await waitFor(() => pool.find(id)?.connected === true);
       assert.equal(pool.hasPendingRetry(id), false);
       assert.deepEqual(savedIds(), [id]);
+      assert.deepEqual(pool.info().filter((b) => b.id === id).map((b) => [b.connected, b.offline]), [[true, undefined]], "back online, listed once");
     } finally {
       pool.disconnectAll();
       await browser?.close();
@@ -116,9 +122,11 @@ describe("BrowserPool saved attachments (#51)", () => {
     const { dir, pool, savedIds } = setup([{ host: "127.0.0.1", port }]);
     try {
       await pool.restoreAttachments();
+      assert.equal(pool.info().some((b) => b.id === id && b.offline), true);
       assert.equal(pool.detach(id), id);
       assert.equal(pool.hasPendingRetry(id), false);
       assert.deepEqual(savedIds(), []);
+      assert.equal(pool.info().some((b) => b.id === id), false, "gone from the list after detach");
       assert.throws(() => pool.detach(id), /not attached/);
     } finally {
       pool.disconnectAll();

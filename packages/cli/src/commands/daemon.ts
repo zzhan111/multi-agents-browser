@@ -45,11 +45,13 @@ export async function statusCommand(
     chromeVersion?: string;
     tabs?: number;
     lastError?: string;
+    offline?: boolean;
+    nextRetryAt?: string;
   }> | undefined;
   if (browsers && browsers.length > 0) {
     console.log(`\nBrowsers (${browsers.length}):`);
     for (const b of browsers) {
-      const flags = [b.connected ? "connected" : "disconnected", b.default ? "default" : "", b.managed ? "managed" : "", b.origin ?? ""].filter(Boolean).join(", ");
+      const flags = [b.offline ? `offline${b.nextRetryAt ? `, next retry ${new Date(b.nextRetryAt).toLocaleTimeString("zh-CN", { hour12: false })}` : ""}` : b.connected ? "connected" : "disconnected", b.default ? "default" : "", b.managed ? "managed" : "", b.origin ?? ""].filter(Boolean).join(", ");
       console.log(`  ${b.id.padEnd(6)} ${flags}  tabs:${b.tabs ?? 0}${b.chromeVersion ? `  Chrome ${b.chromeVersion}` : ""}${b.lastError ? `  (${b.lastError})` : ""}`);
     }
   }

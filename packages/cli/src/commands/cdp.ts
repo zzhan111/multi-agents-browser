@@ -32,9 +32,12 @@ function formatBrowsers(browsers: BrowserInfo[]): string {
   }
   const lines = [`发现 ${browsers.length} 个浏览器：`];
   for (const b of browsers) {
-    const state = b.attached
-      ? `${b.connected ? "已接管" : "已接管·断开重连中"}${b.default ? "·默认" : ""}`
-      : "可接管";
+    const retry = b.nextRetryAt ? `，${new Date(b.nextRetryAt).toLocaleTimeString("zh-CN", { hour12: false })} 重试` : "";
+    const state = b.offline
+      ? `已接管·离线${retry}`
+      : b.attached
+        ? `${b.connected ? "已接管" : "已接管·断开重连中"}${b.default ? "·默认" : ""}`
+        : "可接管";
     const kind = b.managed ? "受管" : b.managed === false ? "用户" : "";
     const tabs = b.tabs !== undefined ? ` ${b.tabs} tabs` : "";
     lines.push(`  ${b.id.padEnd(6)} [${state}] ${kind ? `${kind} ` : ""}${b.browser ?? b.chromeVersion ?? ""}${tabs}`);

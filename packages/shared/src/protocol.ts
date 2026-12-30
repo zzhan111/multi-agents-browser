@@ -209,6 +209,9 @@ export interface BrowserWindowModeInfo {
   canStealth: boolean;
   canToggle: boolean;
   readonlyReason?: string;
+  /** 见 BrowserInfo.offline / nextRetryAt（#65） */
+  offline?: boolean;
+  nextRetryAt?: string;
   userDataDir?: string;
   pid?: number;
   changed?: boolean;
@@ -259,6 +262,10 @@ export interface BrowserInfo {
   origin?: "auto" | "attached" | "isolated";
   chromeVersion?: string;
   lastError?: string;
+  /** 用户接管过、现在连不上的浏览器：daemon 在后台按退避重试，直到连上或 detach（#65） */
+  offline?: boolean;
+  /** 下次重试的时间（ISO） */
+  nextRetryAt?: string;
 }
 
 /** 元素引用信息 */

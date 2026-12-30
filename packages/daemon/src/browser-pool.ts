@@ -138,6 +138,10 @@ export class BrowserPool {
   private readonly desired = new Map<string, CdpAddress>();
   private readonly attaching = new Map<string, Attaching>();
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
+  /** When each offline saved browser is tried next, and why the last try failed (#65). */
+  private readonly nextRetry = new Map<string, { at: number; error?: string }>();
+  /** Whether restoreAttachments ran, so every saved browser is being brought back. */
+  private restoring = false;
   /** Disposable instances this daemon started (`isolated start`), by browser ID. */
   private readonly isolated = new Map<string, IsolatedBrowser>();
   private stopped = false;
@@ -193,6 +197,7 @@ export class BrowserPool {
   /** Try each desired endpoint once now. Offline entries keep retrying until detached. */
   async restoreAttachments(): Promise<void> {
     if (this.strictCdp || this.stopped) return;
+    this.restoring = true;
     await Promise.all([...this.desired].map(async ([id, addr]) => {
       try {
         await this.attach(addr);
@@ -201,29 +206,49 @@ export class BrowserPool {
           `[Daemon] Saved browser ${id} is offline (${err instanceof Error ? err.message : String(err)}); ` +
           `retrying in the background until it returns or is detached`,
         );
-        this.scheduleRetry(id, 0);
+        this.scheduleRetry(id, 0, err);
       }
     }));
   }
 
   /** Re-attach a desired-but-offline browser after a backoff; reschedules itself until it succeeds or is detached. */
-  private scheduleRetry(id: string, attempt: number): void {
+  private scheduleRetry(id: string, attempt: number, error?: unknown): void {
     if (this.stopped || !this.desired.has(id) || this.extra.has(id)) return;
     this.clearRetry(id);
+    const delay = this.retryDelay(attempt);
     const timer = setTimeout(() => {
       this.retries.delete(id);
       const addr = this.desired.get(id);
       if (this.stopped || !addr) return;
-      this.attach(addr).catch(() => this.scheduleRetry(id, attempt + 1));
-    }, this.retryDelay(attempt));
+      this.attach(addr).then(() => this.nextRetry.delete(id), (err) => this.scheduleRetry(id, attempt + 1, err));
+    }, delay);
     timer.unref?.();
     this.retries.set(id, timer);
+    this.nextRetry.set(id, { at: Date.now() + delay, error: error === undefined ? undefined : error instanceof Error ? error.message : String(error) });
   }
 
   private clearRetry(id: string): void {
     const timer = this.retries.get(id);
     if (timer) clearTimeout(timer);
     this.retries.delete(id);
+    this.nextRetry.delete(id);
+  }
+
+  /**
+   * Saved browsers that are not connected: listed as offline, with the next retry (#65).
+   * Only those this daemon is bringing back: the orange tier never restores saved
+   * browsers, so they are not listed there unless one was attached and dropped this run.
+   */
+  private offlineRows(): BrowserInfo[] {
+    return [...this.desired]
+      .filter(([id]) => !this.extra.has(id) && id !== this.main.browserId && (this.restoring || this.nextRetry.has(id)))
+      .map(([id, addr]) => {
+        const next = this.nextRetry.get(id);
+        return {
+          id, host: addr.host, port: addr.port, connected: false, default: false, origin: "attached" as const, tabs: 0, offline: true,
+          ...(next ? { nextRetryAt: new Date(next.at).toISOString(), ...(next.error ? { lastError: next.error } : {}) } : {}),
+        };
+      });
   }
 
   /** Whether `id` has a pending background re-attach (tests). */
@@ -1030,7 +1055,7 @@ export class BrowserPool {
     const tabs = this.tabManager.allTabs();
     return this.all()
       .filter((c) => c !== this.main || c.connected || this.extra.size === 0)
-      .map((c) => ({
+      .map((c): BrowserInfo => ({
         id: c.browserId,
         host: c.host,
         port: c.port,
@@ -1040,7 +1065,8 @@ export class BrowserPool {
         chromeVersion: c.chromeVersion ?? undefined,
         tabs: tabs.filter((t) => t.browserId === c.browserId).length,
         lastError: c.connected ? undefined : c.lastError ?? undefined,
-      }));
+      }))
+      .concat(this.offlineRows());
   }
 
   // ---------------------------------------------------------------------------
@@ -1439,6 +1465,15 @@ export class BrowserPool {
       };
     }));
 
+    // Offline saved browsers, so the tray menu shows them too (#65).
+    for (const row of this.offlineRows()) {
+      const when = row.nextRetryAt ? `，${new Date(row.nextRetryAt).toLocaleTimeString("zh-CN", { hour12: false })} 重试` : "";
+      modes.push({
+        id: row.id, host: row.host, port: row.port, managed: false, label: "离线", tabs: 0, connected: false, default: false, origin: "attached",
+        mode: null, backend: null, canStealth: false, canToggle: false, readonlyReason: `离线${when}`, offline: true,
+        ...(row.nextRetryAt ? { nextRetryAt: row.nextRetryAt } : {}),
+      });
+    }
     return { modes, conns, pids, trayRunning };
   }
 

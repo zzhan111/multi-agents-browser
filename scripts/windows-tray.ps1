@@ -218,7 +218,9 @@ function Update-ModeMenu {
       if ($b.userDataDir) { $tipParts += [string]$b.userDataDir }
       $tip = $tipParts -join "`n"
       $baseText = "$($b.id) · $($b.label) · $($b.tabs) 页"
-      if (-not $b.connected) {
+      if ($b.offline) {
+        Add-DynamicMenuItem "◌ $($b.id)  （$($b.readonlyReason)）" $false $false $tip
+      } elseif (-not $b.connected) {
         Add-DynamicMenuItem "◌ $baseText  （重连中…）" $false $false $tip
       } elseif (-not $b.canToggle) {
         Add-DynamicMenuItem "◌ $baseText  （外部窗口 · 仅查看）" $false $false $tip

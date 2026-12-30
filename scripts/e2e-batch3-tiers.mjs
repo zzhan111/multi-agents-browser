@@ -9,6 +9,9 @@
 //   orange: with the orange marker the daemon launches ma's own login browser on a
 //           random loopback port (never 19825), reports it managed, keeps it across
 //           a daemon restart, and never adopts another debuggable browser.
+//   #65:    a browser saved by `cdp attach` that is down when the daemon restarts
+//           shows as offline, with its next retry, in status, cdp list and the
+//           tray's mode data, and reconnects once it is back.
 // Usage: CHROMIUM=<chrome> node scripts/e2e-batch3-tiers.mjs [dist]
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
@@ -220,6 +223,62 @@ await h.run(async () => {
       for (let i = 0; i < 50 && pid && alive(pid); i++) await sleep(100);
       // Helpers (crashpad, GPU) leave the group a moment after the browser.
       if (pid) { try { process.kill(-pid, "SIGKILL"); } catch {} }
+      await sleep(300);
+      rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  });
+
+  await check("#65: a saved browser that is offline after a daemon restart is listed with its next retry, then reconnects", async () => {
+    const home = mkdtempSync(join(tmpdir(), "ma-e2e-offline-"));
+    const [httpPort, mainPort, xPort] = [await freePort(), await freePort(), await freePort()];
+    const X = String(xPort);
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !["BB_BROWSER_CDP_URL", "BB_BROWSER_CDP_URLS", "BB_CDP_DISCOVERY", "BB_SESSION_ID"].includes(k)));
+    Object.assign(env, { BB_BROWSER_HOME: home, MA_BROWSER_NO_LAUNCH: "1" });
+    const exec = (args) => new Promise((r) => execFile(process.execPath, [join(h.dist, "cli.js"), ...args], { env, timeout: 60000 }, (_e, so) => r(so)));
+    const run = async (args) => { const so = await exec([...args, "--json"]); try { return JSON.parse(so); } catch { throw new Error(`${args.join(" ")}: ${so}`); } };
+    const chrome = (port) => {
+      seedNewProfileLocalState(join(home, `p${port}`));
+      return spawn(CHROMIUM, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(home, `p${port}`)}`, "--no-first-run", "--disable-background-networking", "--disable-component-update", "about:blank"], { stdio: "ignore" });
+    };
+    const up = async (port) => { for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${port}/json/version`); return; } catch { await sleep(100); } } throw new Error(`no CDP on ${port}`); };
+    const exited = (p) => new Promise((r) => (p.exitCode !== null || p.signalCode !== null ? r() : (p.once("exit", r), p.kill())));
+    let daemon, main, x;
+    // Not --strict-cdp: only a normal daemon restores the browsers saved by `cdp attach`.
+    const startDaemon = async () => {
+      rmSync(join(home, "daemon.json"), { force: true });
+      daemon = spawn(process.execPath, [join(h.dist, "daemon.js"), "--port", String(httpPort), "--cdp-port", String(mainPort)], { env, stdio: "ignore" });
+      for (let i = 0; i < 150; i++) { try { if ((await run(["status"])).cdpConnected) return; } catch {} await sleep(200); }
+      throw new Error("daemon did not connect");
+    };
+    try {
+      main = chrome(mainPort); x = chrome(xPort);
+      await Promise.all([up(mainPort), up(xPort)]);
+      await startDaemon();
+      assert.deepEqual((await run(["cdp", "attach", X])).data.attached, [X]);
+      await exited(daemon);
+      await exited(x);
+      await startDaemon();
+      await sleep(500); // the one restore try fails, a retry is scheduled
+      const row = (await run(["status"])).browsers.find((b) => b.id === X);
+      assert.deepEqual([row?.offline, row?.connected], [true, false], JSON.stringify(row));
+      assert.ok(Date.parse(row.nextRetryAt) > Date.now() - 5000, `nextRetryAt ${row.nextRetryAt}`);
+      assert.ok(row.lastError, "the reason of the last failed try is shown");
+      assert.equal((await run(["cdp", "list"])).data.browsers.find((b) => b.id === X)?.offline, true, "cdp list --json");
+      assert.match(await exec(["cdp", "list"]), new RegExp(`${X}\\s+\\[已接管·离线，\\d\\d:\\d\\d:\\d\\d 重试\\]`), "cdp list text");
+      assert.match(await exec(["status"]), new RegExp(`${X}\\s+offline, next retry \\d\\d:\\d\\d:\\d\\d`), "status text");
+      const trayRow = (await run(["mode", "status"])).browsers.find((b) => b.id === X);
+      assert.deepEqual([trayRow?.offline, trayRow?.canToggle], [true, false], `tray data: ${JSON.stringify(trayRow)}`);
+      assert.match(trayRow.readonlyReason, /^离线，\d\d:\d\d:\d\d 重试$/);
+
+      x = chrome(xPort);
+      await up(xPort);
+      let back;
+      for (let i = 0; i < 80 && !(back = (await run(["status"])).browsers.filter((b) => b.id === X))[0]?.connected; i++) await sleep(250);
+      assert.deepEqual(back.map((b) => [b.connected, b.offline]), [[true, undefined]], "back online, listed once");
+      assert.equal((await run(["cdp", "detach", X])).data.detached, X);
+      assert.ok(!(await run(["status"])).browsers.some((b) => b.id === X), "gone after detach");
+    } finally {
+      for (const p of [daemon, x, main]) if (p) await exited(p);
       await sleep(300);
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }

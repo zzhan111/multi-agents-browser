@@ -264,9 +264,10 @@ test("delayed substitute jobs keep the UI thread responsive, coalesce, discard s
   const dir = mkdtempSync(join(tmpdir(), "ma-tray-fixture-"));
   try {
     const fakeWorker = join(dir, "fake-worker.ps1");
+    // With a BOM, as every .ps1 in the repo: Windows PowerShell 5.1 reads a BOM-less file in the ANSI code page.
     writeFileSync(
       fakeWorker,
-      `param($Operation, $Paths, $Target, $Browser)
+      `\uFEFFparam($Operation, $Paths, $Target, $Browser)
 Start-Sleep -Milliseconds 900
 @{
   success = $true
@@ -275,7 +276,8 @@ Start-Sleep -Milliseconds 900
     browserModes = @(
       @{ id = '19825'; label = '受管'; tabs = 2; connected = $true; canToggle = $true; mode = 'headless' },
       @{ id = '9222'; label = 'Chrome-7890'; tabs = 1; connected = $true; canToggle = $true; mode = 'headed' },
-      @{ id = '9333'; label = 'User Data'; tabs = 3; connected = $true; canToggle = $false; mode = 'headed'; readonlyReason = '共用目录' }
+      @{ id = '9333'; label = 'User Data'; tabs = 3; connected = $true; canToggle = $false; mode = 'headed'; readonlyReason = '共用目录' },
+      @{ id = '9444'; label = '离线'; tabs = 0; connected = $false; canToggle = $false; mode = $null; offline = $true; readonlyReason = '离线，10:00:00 重试' }
     )
   }
 }
@@ -310,9 +312,11 @@ if ($script:cachedMode -or $script:cachedBrowsers.Count -ne 0) { throw 'stale mo
 Request-TrayWork 'ModeStatus'
 while (-not $pending.ModeStatus.Async.IsCompleted) { Start-Sleep -Milliseconds 20 }
 Receive-TrayWork
-if ($script:cachedMode.mode -ne 'headless' -or $script:dynamicBrowserItems.Count -ne 3) { throw 'fresh mode not applied on UI thread' }
+if ($script:cachedMode.mode -ne 'headless' -or $script:dynamicBrowserItems.Count -ne 4) { throw 'fresh mode not applied on UI thread' }
 if (-not $showAllItem.Available -or -not $showAllItem.Enabled -or -not $hideAllItem.Enabled) { throw 'bulk toggle items not updated' }
 if (-not $script:dynamicBrowserItems[0].Enabled -or $script:dynamicBrowserItems[2].Enabled) { throw 'controllable vs readonly browser item state wrong' }
+# #65: an offline saved browser is listed, not clickable, with its next retry.
+if ($script:dynamicBrowserItems[3].Enabled -or $script:dynamicBrowserItems[3].Text -ne '◌ 9444  （离线，10:00:00 重试）') { throw "offline browser item wrong: $($script:dynamicBrowserItems[3].Text)" }
 Request-TrayWork 'ModeStatus'
 $watch = [Diagnostics.Stopwatch]::StartNew()
 foreach ($job in $pending.Values) { [MaTrayResources]::StopWorker($job.Pipeline) }
