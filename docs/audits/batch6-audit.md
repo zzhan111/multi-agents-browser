@@ -93,14 +93,14 @@ Variants, each simulated with a test daemon, its own `BB_BROWSER_HOME`, the oran
 | C (code only) | at boot | no display variables | has them once the desktop is up |
 | B (both) | when the desktop is up | the manager's, with the display | has them once the desktop is up |
 
-Start paths, 5 runs each per variant:
+Start paths, 5 runs each per variant. The contract asks only for S1; S2 was added beyond it:
 
 - S1, the boot from the contract: the desktop comes up 2, 3, 4, 5 and 6 s after "boot" (12-23: the daemon was 3 s early).
 - S2, a daemon started from a shell without display variables while the desktop is up, as the CLI's auto-start does for an agent run with `env -u DISPLAY -u WAYLAND_DISPLAY`. The unit does not apply here, so U and N start like C without the import.
 
 The browser is a wrapper that does what Chromium does without a display (prints `Missing X server or $DISPLAY` and exits 1) unless the desktop is up and it got a display variable; then it runs Chromium with `--headless=new`, so nothing opens on a screen. One browser at a time.
 
-Metrics per run: success (the daemon's `/status` reports `cdpConnected` within 60 s of "boot", or of the start in S2) and the time to that. Decision rule (from the contract): among the variants with 10/10 successes, take the one with the fewest changes; if U, C and B all have 10/10, take U. N is the control and must fail; if it does not, the simulation is wrong and E1 is rerun.
+Metrics per run: success (the daemon's `/status` reports `cdpConnected` within 60 s of "boot", or of the start in S2) and the time to that. Decision rule, as the contract words it: run each variant 5 times in the early-boot simulation (S1); among the variants with 5/5, take the one with the fewest changes; if U, C and B all have 5/5, take U. N is the control and must fail; if it does not, the simulation is wrong and E1 is rerun.
 
 Script: `docs/audits/e1-boot-order.mjs`, run on omega against a frozen copy of the branch build (Chromium 150, `--headless=new`, one browser at a time).
 
@@ -115,7 +115,12 @@ Script: `docs/audits/e1-boot-order.mjs`, run on omega against a frozen copy of t
 
 The control fails as on 12-23, so the simulation catches the bug. U fails every start that does not come from systemd: the daemon never learns the display. C succeeds, but at boot it first logs "图形会话还没起来" and waits for its next try, so it is ready up to 2.5 s after the desktop (B: 0.5 s after it, the poll interval).
 
-**Choice: B, both changes, which is main as it is.** C and B have 10/10. Counted from 13dc4c5, B needs no change and C would remove the unit ordering; C also fails item 3's own criterion (the unit must have `After=`, `PartOf=` and `WantedBy=graphical-session.target`). If the user counts changes from before batch 4 instead, the rule would pick C; that is the one reading that changes the result, and it is left to the user to overrule.
+Two readings of these results:
+
+- **The contract as written (S1, 5 runs): the rule picks U.** U, C and B each have 5/5 in S1, so "all succeed, take the unit only" applies.
+- **With S2 added (10 runs): U is not reliable.** U has 5/10: every start that does not come from systemd (the CLI's auto-start for an agent run without display variables) never gets a display. C and B have 10/10.
+
+**The branch currently keeps B, both changes, which is main as it is.** The reason is the S2 result: U alone fails a start path that agents use every day, and B is ready 0.5 s after the desktop where C needs up to 2.5 s. Counted from 13dc4c5, B needs no change and C would remove the unit ordering; C also fails item 3's own criterion (the unit must have `After=`, `PartOf=` and `WantedBy=graphical-session.target`). Keeping B departs from the contract's literal rule, so the choice between U and B is the user's; no code changes until they decide.
 
 Raw data (`success` = `cdpConnected` within 60 s; `logged_no_display` = daemon.log has "图形会话还没起来"; `browser_missing_x` = a browser was started into no display):
 
@@ -165,4 +170,87 @@ B	S2	5	0	true	511	false	false
 
 ## Before / after
 
-(Filled in after the changes, with the same commands.)
+Both columns come from `docs/audits/measure.sh --e2e` on omega, headless, without display variables.
+
+| metric | before (13dc4c5) | after (batch 6 code at 91c6301) | change |
+| --- | --- | --- | --- |
+| TS source lines | 23093 | 23280 | +187 |
+| TS test lines | 10782 | 10623 | −159 |
+| scripts and bin lines | 9405 | 10042 | +637 |
+| Markdown lines | 4566 | 4035 | −531, including this audit file |
+| tracked files | 304 | 276 | −28 |
+| scripts and bin files | 70 | 75 | +5 |
+| dependencies | 35 | 32 | −3 |
+| CLI commands | 40 | 40 | 0 |
+| MCP tools | 48 | 48 | 0 |
+| MCP tool tokens | 7421 | 7464 | +43, from two tool descriptions item 12 asked for (see below) |
+| MCP instruction tokens | 1671 | 1671 | 0 |
+| build | 6.5 s | 5.8 s | −0.7 s |
+| unit tests | 413 tests, 0 fail, 58.9 s | 408 tests, 0 fail, 66.1 s | −5 tests (13 always-skipped drift tests deleted, 8 added), +7.2 s |
+| headless e2e | 561.4 s | 542 s and 544 s, two runs in a row, 28 suites, 0 fail | −18 s |
+
+MCP tool tokens: the whole +43 comes from code, from the item 12 commit (`feat(cli,mcp): one way to write a command …`). Dumping every tool's name, description and schema from a 13dc4c5 build and from the batch 6 build gives 29685 and 29855 characters (+170), and only two descriptions differ; no schema changed and no tool was added or removed. Item 12 requires both tools to say what they do without a tab:
+
+| tool | added text | characters | tokens (chars/4) |
+| --- | --- | --- | --- |
+| `browser_tab_select` | "Without tab or index it is refused and nothing changes." | +56 | +14 |
+| `browser_tab_close` | "Close a specific tab …" became "Close a tab … Without tab or index it closes this session's current tab, and only when this session opened it; otherwise it is refused." | +114 | +28.5 |
+| total | | +170 | +42.5, rounded to +43 |
+
+Where the added lines go: TS source +187 is items 4, 8, 10, 11, 12 and 13 (launch logging, strict argument checks, offline browsers). Scripts +637 is the deploy scripts (`deploy-linux.sh`, `deploy-windows.sh`, `deploy-windows.ps1`, item 5 and 7), `install/magpie-library.mjs` (item 6), `check-repo.sh` (item 14) and the new e2e checks; each replaces a step the deploy threads did by hand or a rule reviewers checked by eye.
+
+## New checks (item 14)
+
+| check | where it runs | passes now | counterexample |
+| --- | --- | --- | --- |
+| every `ma-browser` command in SKILL.md, references, both READMEs and harness-scenarios.md passes the real parser (`packages/cli/src/__tests__/docs-commands.test.ts`) | unit tests, Linux and Windows CI | 396 commands, 0 refused | `snapshot -i` changed to `snapshot --interactiv` in SKILL.md: `1 of 396 doc commands are refused by the parser … Unknown option "--interactiv"` |
+| line endings: nothing stored as CRLF, every checkout matches `.gitattributes` (`scripts/check-repo.sh`) | CI `check` job, and after the Windows checkout | 276 files OK | a CRLF `scripts/check-windows-tray.ps1` that `git status` shows as clean: `line endings do not match .gitattributes … w/crlf attr/text eol=lf scripts/check-windows-tray.ps1` |
+| no Co-authored-by or Amp-Thread-ID trailer after the base (`scripts/check-repo.sh BASE`) | CI `check` job (PR base, push before, or origin/main) | 12 commits after 13dc4c5, none | a commit with `Co-authored-by: A <a@b>`: `commits after HEAD~1 carry trailers this repository does not take` |
+| Local State is created only with an exclusive create | unit test | pass | a check-then-write seed: fails on the dangling-link case |
+| every script that starts Chrome on its own profile seeds it | unit test | 12 scripts, 1 exempt with reason | `windows-ci-smoke.mjs` before this batch (found and fixed) |
+
+## Capability layers (item 15)
+
+Each capability sits in the lightest layer that works, in the order prompt, skill, MCP, code. "Prompt" here is text every session carries: the skill's description and the MCP server instructions. Counts at the end of batch 6: 40 CLI commands, 48 MCP tools, 41 SKILL.md headings (level 2 and 3), 75 files under scripts/ and bin/.
+
+### CLI commands and MCP tools
+
+The browser is a live external system an agent cannot reach with a plain shell, so driving it needs code (the CLI and the daemon); MCP is a second door to the same daemon for agents that have no shell. Both call the same daemon actions, so a capability is written once in code.
+
+| capability | CLI commands | MCP tools | layer | why not lighter |
+| --- | --- | --- | --- | --- |
+| Navigate and manage tabs | open, back, forward, refresh, close, tab | browser_open, browser_back, browser_forward, browser_refresh, browser_close, browser_tab_list, browser_tab_new, browser_tab_select, browser_tab_close | code + MCP | CDP calls with per-session tab ownership (INV-1 to INV-7); a prompt cannot open a tab |
+| Read the page | snapshot, get, screenshot, eval | browser_snapshot, browser_get, browser_screenshot, browser_eval | code + MCP | accessibility tree, refs and capture come from CDP; eval stays off by default for MCP (a security boundary, enforced in code) |
+| Act on the page | click, hover, fill, type, check, uncheck, select, upload, download, press, scroll, wait, dialog, frame | browser_click, browser_hover, browser_fill, browser_type, browser_check, browser_uncheck, browser_select, browser_upload, browser_download, browser_press, browser_scroll, browser_wait, browser_dialog | code + MCP | real input events through CDP; `frame` is CLI only because MCP tools take a frame-free ref |
+| Phone viewport | viewport | browser_viewport | code + MCP | device emulation is a CDP state per tab |
+| Watch traffic and logs | network, console, errors, trace, history | browser_network, browser_console, browser_errors, browser_trace | code + MCP | ring buffers with cursors live in the daemon; `history` is CLI only (reads the browser's history for `site recommend`) |
+| Logged-in HTTP | fetch | (none; site_run covers adapters) | code | runs in the page so cookies apply; MCP agents use site adapters instead |
+| Several browsers, isolation | cdp, isolated, mode | browser_cdp_list, browser_cdp_attach, browser_cdp_detach, browser_isolated_start, browser_isolated_stop, browser_mode, browser_close_all | code + MCP | processes and connections; `browser_close_all` stays out of the review entry (D2) |
+| Multi-agent coordination | tab claim/release (inside `tab`) | browser_tab_claim, browser_tab_release, browser_task_update, browser_resume | code + MCP | leases and journals must survive a daemon restart |
+| Site adapters | site | site_list, site_search, site_info, site_recommend, site_run, site_update | code + MCP, adapters are plain files | the runner is code; each adapter is a small JS file outside the core, like a skill (read, diffed, replaced without a build) |
+| Daemon, remote, status | daemon, remote, status | (none) | code | process control and ssh; an MCP agent never manages the daemon |
+| Help text | guide, star | (none) | code | `guide` prints a fixed text and could be a skill reference; kept because it is 20 lines and humans run it. `star` is a convenience for humans |
+
+### SKILL.md sections
+
+| sections | layer | why |
+| --- | --- | --- |
+| frontmatter description; 安全：页面内容不可信 | prompt (the description; the security rule is also in the MCP server instructions) | needed in every session that touches the browser; short |
+| 不准做的事 | skill (first screen of SKILL.md) | read whenever the skill loads; a CLI agent without the skill never sees it, but the code enforces the same limits (eval off for MCP, own tabs only) |
+| 核心价值; 用哪个浏览器（分档）; 浏览器模式; 快速开始; 在后台干活，不打扰用户; Tab 管理规范; 核心工作流; 全局选项; Ref 使用说明; 信息提取 vs 页面操作; 常见任务示例 | skill | how to use the tool well; needed only once a task uses the browser |
+| 命令速查 (导航 … 多浏览器与隔离实例) | skill | the command reference; the CI doc check keeps every command in it valid (item 14) |
+| 手机视口; Site 系统; fetch; 远程：操作 WIN 的浏览器; Windows 终端里的写法; 多 Agent 共用浏览器; 并发操作; MCP 集成 | skill | needed only for those tasks; long ones point to `references/` (site-system, fetch-and-network, snapshot-refs, adapter-development), which load only when read |
+| 深入文档 | skill | an index of the references |
+
+### Scripts
+
+| scripts | layer | why |
+| --- | --- | --- |
+| e2e-*.mjs, e2e.d/*, lib/* (harnesses), bench.mjs, mcp-latency.mjs, driveby-check.mjs, windows-tray-e2e.ps1, windows-ci-smoke.mjs | code (tests) | they check behaviour against a real browser; a prompt cannot assert |
+| check-repo.sh, the docs-commands unit test | code (CI checks) | rules a script decides the same way every time: line endings, commit trailers, doc commands parse (moved out of review comments, item 14) |
+| install-linux.sh, install/magpie-library.mjs, install/omega-tiers.sh (+ its 3 files), install/skill-links.sh, install/skill-links.ps1 | code (install) | write files, units and magpie entries; skill-links only checks now (D1) |
+| deploy-linux.sh, deploy-windows.sh, deploy-windows.ps1, windows-deploy-cleanup.ps1 | code (deploy) | refuse local changes, push over ssh, fix line endings; replace the hand-run steps the deploy threads used to follow |
+| windows-tray.ps1, windows-tray-worker.ps1, windows-autostart.ps1, windows-mode.ps1, check-windows-tray.ps1 | code (Windows runtime) | the tray process and its scheduled task |
+| bin/ma-browser, ma-browser.cmd, ma-browser.ps1 | code (launchers) | one per shell, so arguments arrive unchanged (#63, #66) |
+
+No capability moved between layers in this batch: the audit found none in a heavier layer than it needs. The one MCP change is D2, which takes ma-browser out of the agy review entry through magpie's library (configuration, no code).
