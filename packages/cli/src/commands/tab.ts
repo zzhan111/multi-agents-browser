@@ -19,7 +19,6 @@ import { groupLines, newTabOptions, tabIdLines } from "../tab-options.js";
 
 export interface TabOptions {
   json?: boolean;
-  globalTabId?: string;
 }
 
 /**
@@ -37,11 +36,13 @@ function parseTabSubcommand(args: string[], rawArgv?: string[]): {
   intent?: string;
   force?: boolean;
 } {
-  // --id takes a tab short ID (hex) verbatim; never parseInt it.
+  // --id takes a tab short ID (hex) verbatim; never parseInt it. The global --tab means the same here.
   let tabId: string | undefined;
   if (rawArgv) {
-    const idIdx = rawArgv.indexOf("--id");
-    if (idIdx >= 0 && rawArgv[idIdx + 1]) tabId = rawArgv[idIdx + 1];
+    for (const name of ["--id", "--tab"]) {
+      const idx = rawArgv.indexOf(name);
+      if (tabId === undefined && idx >= 0 && rawArgv[idx + 1]) tabId = rawArgv[idx + 1];
+    }
   }
 
   if (args.length === 0) {
@@ -128,13 +129,6 @@ export async function tabCommand(
 
   // 解析子命令
   const parsed = parseTabSubcommand(args, process.argv);
-
-  // If globalTabId is set and no explicit --id was provided, use globalTabId for close/select
-  if (options.globalTabId && parsed.tabId === undefined && parsed.index === undefined) {
-    if (parsed.action === "tab_close" || parsed.action === "tab_select" || parsed.action === "tab_claim" || parsed.action === "tab_release") {
-      parsed.tabId = options.globalTabId;
-    }
-  }
 
   // 构造请求
   const request: Request = {

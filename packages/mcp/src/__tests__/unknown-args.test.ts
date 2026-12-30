@@ -58,6 +58,16 @@ test("MCP tools refuse unknown arguments such as tabId and send nothing to the d
     }
     const plain = JSON.parse((await call("browser_tab_select", { tab: "a1b2", foo: 1 })).text) as Record<string, string>;
     assert.match(plain.error, /Unknown argument "foo" for browser_tab_select; accepted: tab, index$/);
+    // Batch 6 item 12: a misspelt and a missing argument are named in one error.
+    const both = JSON.parse((await call("site_run", { tabId: "a1b2" })).text) as Record<string, string>;
+    assert.equal(both.code, "unknown_argument");
+    assert.match(both.error, /Unknown argument "tabId" \(expected "tab"\) for site_run; missing required "name"; accepted: /);
+    assert.match(both.hint, /`tabId` 应写作 `tab`；缺少必填参数 `name`/);
+    const missingOnly = JSON.parse((await call("site_run", {})).text) as Record<string, string>;
+    assert.equal(missingOnly.code, "invalid_argument");
+    assert.match(missingOnly.error, /^missing required "name" for site_run; accepted: /);
+    const wrongType = JSON.parse((await call("browser_tab_select", { tab: 5 })).text) as Record<string, string>;
+    assert.match(wrongType.error, /^"tab": Expected string, received number; accepted: tab, index$/);
     assert.equal(commands.length, 0, "no refused call reached the daemon");
 
     // The right name still works and reaches the daemon as tabId.

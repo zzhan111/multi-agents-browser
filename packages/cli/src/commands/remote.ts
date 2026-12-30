@@ -47,7 +47,7 @@ function parseAdd(argv: string[]): { name?: string; values: Partial<Record<(type
   return { name, values };
 }
 
-export function remoteCommand(sub: string | undefined, _name: string | undefined, options: { json?: boolean }): void {
+export function remoteCommand(sub: string | undefined, extra: string | undefined, options: { json?: boolean }): void {
   if (sub === "add") {
     const { name, values } = parseAdd(process.argv.slice(2));
     const ssh = values["--ssh"];
@@ -67,6 +67,7 @@ export function remoteCommand(sub: string | undefined, _name: string | undefined
     return;
   }
   if (sub === undefined || sub === "list") {
+    if (extra !== undefined) throw hintedError("bad_request", `remote list: unexpected argument ${quoteValue(extra)}`, "remote list 不接受参数，多出来的参数不认。", "ma-browser remote list");
     const { remotes: found, skipped } = listRemotes();
     const remotes = found.map(({ name: n, ssh, port, tokenFile, remoteDaemonJson }) => ({ name: n, ssh, port, tokenFile, remoteDaemonJson }));
     if (options.json) console.log(JSON.stringify({ success: true, remotes, skipped }));

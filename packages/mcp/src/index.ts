@@ -604,22 +604,39 @@ function intendedArgument(key: string, accepted: string[]): string | undefined {
     ?? (accepted.includes("tab") && /^(?:target|page)?id$/.test(k) ? "tab" : undefined);
 }
 
-function unknownArgumentsResult(toolName: string, unknown: string[], accepted: string[]) {
+/**
+ * Every problem with a call's arguments in one error: names the tool does not
+ * know (with the name most likely meant) and required ones that are missing or
+ * of the wrong type, so a model fixes them all in one go.
+ */
+function argumentsResult(toolName: string, unknown: string[], issues: z.ZodIssue[], accepted: string[]) {
   const pairs = unknown.map((key) => [key, intendedArgument(key, accepted)] as const);
-  const named = pairs.map(([key, meant]) => (meant ? `"${key}" (expected "${meant}")` : `"${key}"`)).join(", ");
-  const fixes = pairs.map(([key, meant]) => (meant ? `\`${key}\` 应写作 \`${meant}\`` : `没有 \`${key}\` 这个参数`)).join("；");
+  const missing = issues.filter((i) => i.code === "invalid_type" && i.received === "undefined").map((i) => i.path.join("."));
+  const invalid = issues.filter((i) => !(i.code === "invalid_type" && i.received === "undefined")).map((i) => [i.path.join(".") || "(arguments)", i.message] as const);
+  const errors = [
+    ...(pairs.length ? [`Unknown argument ${pairs.map(([key, meant]) => (meant ? `"${key}" (expected "${meant}")` : `"${key}"`)).join(", ")} for ${toolName}`] : []),
+    ...(missing.length ? [`missing required ${missing.map((m) => `"${m}"`).join(", ")}${pairs.length ? "" : ` for ${toolName}`}`] : []),
+    ...invalid.map(([path, message]) => `"${path}": ${message.replace(/[.;]+$/, "")}`),
+  ];
+  const fixes = [
+    ...pairs.map(([key, meant]) => (meant ? `\`${key}\` 应写作 \`${meant}\`` : `没有 \`${key}\` 这个参数`)),
+    ...missing.map((m) => `缺少必填参数 \`${m}\``),
+    ...invalid.map(([path]) => `\`${path}\` 的取值类型不对`),
+  ];
   return errorResult(hintedError(
-    "unknown_argument",
-    `Unknown argument ${named} for ${toolName}; accepted: ${accepted.join(", ") || "none"}`,
-    `参数名不对，这次什么也没做：${fixes}。改正参数名后重试`,
+    pairs.length ? "unknown_argument" : "invalid_argument",
+    `${errors.join("; ")}; accepted: ${accepted.join(", ") || "none"}`,
+    `参数不对，这次什么也没做：${fixes.join("；")}。改正后重试`,
     "",
   ));
 }
 
 /**
- * Register a tool that refuses arguments it does not know. The SDK would strip
- * them silently, so a misspelt `tabId` turned browser_tab_close into "close
- * the current tab". The schema passes unknown keys through to be named here.
+ * Register a tool that checks its arguments itself: it refuses arguments it
+ * does not know (the SDK would strip them silently, so a misspelt `tabId`
+ * turned browser_tab_close into "close the current tab"), and reports them
+ * together with missing required ones (the SDK's own check, switched off
+ * below, stops at the first missing one and never names the misspelling).
  */
 function tool<S extends z.ZodRawShape>(
   name: string,
@@ -627,12 +644,17 @@ function tool<S extends z.ZodRawShape>(
   shape: S,
   handler: (args: z.infer<z.ZodObject<S>>) => ReturnType<ToolHandler>,
 ): void {
-  server.registerTool(name, { description, inputSchema: z.object(shape).passthrough() }, async (args: Record<string, unknown>) => {
+  const schema = z.object(shape);
+  server.registerTool(name, { description, inputSchema: schema.passthrough() }, async (raw: Record<string, unknown>) => {
+    const args = raw ?? {};
     const unknown = Object.keys(args).filter((key) => !Object.hasOwn(shape, key));
-    if (unknown.length) return unknownArgumentsResult(name, unknown, Object.keys(shape));
-    return handler(args as z.infer<z.ZodObject<S>>);
+    const parsed = schema.safeParse(args);
+    if (unknown.length || !parsed.success) return argumentsResult(name, unknown, parsed.success ? [] : parsed.error.issues, Object.keys(shape));
+    return handler(parsed.data);
   });
 }
+// tool() above validates every call; the listed schemas stay as they are.
+(server as unknown as { validateToolInput: (tool: unknown, args: unknown) => Promise<unknown> }).validateToolInput = async (_tool, args) => args;
 
 /** Collect the flat viewport arguments into the request's `viewport` (none given: no such field). */
 function withViewportSpec(args: Record<string, unknown>): Record<string, unknown> {

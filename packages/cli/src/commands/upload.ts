@@ -20,8 +20,8 @@ export interface UploadOptions {
   force?: boolean;
 }
 
-/** "@5" / "5" → ref "5"；其余视为 CSS 选择器。 */
-export function parseUploadTarget(target: string): { ref: string } | { selector: string } {
+/** "@5" / "5" → ref "5"；其余视为 CSS 选择器（upload、click 共用）。 */
+export function parseElementTarget(target: string): { ref: string } | { selector: string } {
   const ref = /^@?(\d+)$/.exec(target.trim());
   return ref ? { ref: ref[1] } : { selector: target };
 }
@@ -39,7 +39,7 @@ export async function uploadCommand(
   const request: Request = {
     id: generateId(),
     action: "upload",
-    ...parseUploadTarget(target),
+    ...parseElementTarget(target),
     files: files.map((file) => path.resolve(file)),
     ...(options.force ? { force: true } : {}),
     tabId: options.tabId,

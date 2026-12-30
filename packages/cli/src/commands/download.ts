@@ -9,7 +9,7 @@
 import path from "node:path";
 import { DEFAULT_DOWNLOAD_DIR, generateId, saveDownload, type Request, type Response } from "@ma-browser/shared";
 import { printResponse, sendCommand } from "../client.js";
-import { parseUploadTarget } from "./upload.js";
+import { parseElementTarget } from "./upload.js";
 
 export interface DownloadOptions {
   json?: boolean;
@@ -21,7 +21,7 @@ export async function downloadCommand(target: string, options: DownloadOptions =
   const request: Request = {
     id: generateId(),
     action: "download",
-    ...parseUploadTarget(target),
+    ...parseElementTarget(target),
     tabId: options.tabId,
   };
   const response: Response = await sendCommand(request);

@@ -78,7 +78,7 @@ ma-browser - AI Agent 浏览器自动化工具
                                --viewport 390x844 [--dpr 3] [--mobile] [--touch] 或
                                --device <name>：第一次加载就按手机尺寸
   snapshot [-i] [-c] [-d <n>]  获取页面快照（--highlight 画出编号框）
-  click <ref> [--allow-opener] 点击元素（--allow-opener 放行无特性 window.open，保留 window.opener）
+  click <ref|selector> [--allow-opener] 点击元素，ref 或 CSS 选择器（--allow-opener 放行无特性 window.open，保留 window.opener）
   hover <ref>                  悬停元素
   fill <ref> <text>            填充输入框（清空后填入）
   type <ref> <text>            逐字符输入（不清空）
@@ -155,6 +155,8 @@ interface ParsedArgs {
   command: string | null;
   /** A --remote argument without a usable name: the CLI refuses to run. */
   badRemote?: string;
+  /** An option the CLI does not know, one given twice, or a command's option before the command. */
+  badOption?: { kind: "unknown" | "repeated" | "before_command"; option: string };
   args: string[];
   flags: {
     json: boolean;
@@ -182,6 +184,17 @@ interface ParsedArgs {
 /**
  * 解析命令行参数
  */
+/** Options that apply to every command and may stand before it. */
+const GLOBAL_OPTIONS = new Set(["--json", "--jq", "--help", "--version", "--tab", "--browser", "--remote", "--port", "--since", "--mcp"]);
+/** Every other option some command reads (from process.argv or optionValue). */
+const COMMAND_OPTIONS = new Set([
+  "--interactive", "--compact", "--depth", "--selector", "--highlight", "--days", "--id", "--out", "--ssh", "--daemon-json",
+  ...VALUE_OPTIONS, "--intent", "--allow-opener", "--method", "--body", "--body-file", "--headers", "--headers-file", "--output",
+  "--status", "--with-body", "--abort", "--clear", "--force", "--front", "--focus", "--native", "--shared", "--headed", "--all",
+  "--allow-remote", "--mobile", "--touch",
+]);
+const SHORT_OPTIONS: Record<string, string> = { "-h": "--help", "-v": "--version", "-i": "--interactive", "-c": "--compact", "-d": "--depth", "-s": "--selector" };
+
 function parseArgs(argv: string[]): ParsedArgs {
   const args = argv.slice(2); // 跳过 node 和脚本路径
 
@@ -198,11 +211,20 @@ function parseArgs(argv: string[]): ParsedArgs {
   };
 
   let skipNext = false;
+  const seen = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (skipNext) {
       skipNext = false;
       continue;
+    }
+    // `site <adapter>` passes its own options on to the adapter: no checks there.
+    if (arg.startsWith("-") && !/^-\d/.test(arg) && result.command !== "site" && !result.badOption) {
+      const option = SHORT_OPTIONS[arg] ?? (/^--remote=/.test(arg) ? "--remote" : arg.replace(/=.*$/, ""));
+      if (!GLOBAL_OPTIONS.has(option) && !COMMAND_OPTIONS.has(option) && !/^--?remote(?:$|[=_-])/.test(arg)) result.badOption = { kind: "unknown", option: arg };
+      else if (seen.has(option)) result.badOption = { kind: "repeated", option };
+      else if (result.command === null && COMMAND_OPTIONS.has(option)) result.badOption = { kind: "before_command", option };
+      seen.add(option);
     }
     if (arg === "--json") {
       result.flags.json = true;
@@ -340,6 +362,19 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
+  if (parsed.badOption) {
+    const { kind, option } = parsed.badOption;
+    const error = kind === "unknown"
+      ? usageError(`Unknown option ${quoteValue(option)}`, ["ma-browser 不认识这个选项，没有执行任何操作。用 `ma-browser --help` 查看命令和选项的写法。"])
+      : kind === "repeated"
+        ? usageError(`Option ${option} is given more than once`, ["同一个选项只能写一次，没有执行任何操作。删掉重复的那个再运行。"])
+        : usageError(`Option ${option} stands before the command`, ["这个选项属于具体命令，要写在命令后面，例如 `ma-browser remote add <名字> --ssh <主机>`。没有执行任何操作。"]);
+    const info = errorInfoOf(error);
+    if (parsed.flags.json) console.log(JSON.stringify({ success: false, ...info }));
+    else console.error(`错误：${error.message}\n提示：${info.hint}\n下一步：${info.action}`);
+    process.exitCode = 1;
+    return;
+  }
   if (parsed.badRemote !== undefined) {
     const error = usageError(`invalid remote option: ${quoteValue(parsed.badRemote)} needs a remote name followed by a command`, [
       "用法：ma-browser --remote <name> <command>",
@@ -423,7 +458,7 @@ async function main(): Promise<void> {
             (result.mode === "headed"
               ? "有头（显示窗口）"
               : result.mode === "headless"
-                ? "无头（后台隐藏）"
+                ? "无头（不显示窗口）"
                 : "未连接") + (result.health ? "，降级（命令持续超时）" : "");
           if (action === "status") {
             console.log(`浏览器模式：${label}；托盘：${result.trayRunning ? "运行中" : "未运行"}`);
@@ -432,7 +467,7 @@ async function main(): Promise<void> {
             if (result.action) console.log(`下一步：${result.action}`);
           } else {
             const detail = result.changed
-              ? (result.restarted ? "已完成热切换，标签页已保留" : "已无损切换，标签页与页面状态已保留")
+              ? (result.restarted ? "已重启浏览器完成切换：标签页已保留，页面重新加载，没提交的内容会丢" : "已无损切换，标签页与页面状态已保留")
               : "当前已是该模式";
             console.log(`浏览器模式：${label}（${detail}）；托盘：${result.trayRunning ? "运行中" : "未运行"}`);
           }
@@ -480,7 +515,7 @@ async function main(): Promise<void> {
       case "click": {
         const ref = parsed.args[0];
         if (!ref) {
-          throw usageError("Missing argument: ref", ["用法：ma-browser click <ref> [--allow-opener]", "示例：ma-browser click @5"]);
+          throw usageError("Missing argument: ref or selector", ["用法：ma-browser click <ref|selector> [--allow-opener]", "示例：ma-browser click @5", "      ma-browser click 'button.submit'"]);
         }
         await clickCommand(ref, { json: parsed.flags.json, tabId: globalTabId, allowOpener: parsed.flags.allowOpener });
         break;
@@ -707,7 +742,7 @@ async function main(): Promise<void> {
       }
 
       case "tab": {
-        await tabCommand(parsed.args, { json: parsed.flags.json, globalTabId });
+        await tabCommand(parsed.args, { json: parsed.flags.json });
         break;
       }
 

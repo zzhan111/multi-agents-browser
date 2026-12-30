@@ -396,7 +396,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "tab_select",
     action: "tab_select",
-    description: "Switch the browser window to a tab, by short ID or index. This takes the foreground from the user, so call it only when they ask to see the tab: every other tool works on a background tab through its tab argument, screenshots included.",
+    description: "Switch the browser window to a tab, by short ID or index. This takes the foreground from the user, so call it only when they ask to see the tab: every other tool works on a background tab through its tab argument, screenshots included. Without tab or index it is refused and nothing changes.",
     category: "tab",
     args: z.object({
       tab: z.string().optional().describe("Tab short ID or full target ID"),
@@ -406,7 +406,7 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "tab_close",
     action: "tab_close",
-    description: "Close a specific tab by short ID or index",
+    description: "Close a tab by short ID or index. Without tab or index it closes this session's current tab, and only when this session opened it; otherwise it is refused.",
     category: "tab",
     args: z.object({
       tab: z.string().optional().describe("Tab short ID or full target ID"),

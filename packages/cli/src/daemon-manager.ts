@@ -3,12 +3,15 @@
  */
 
 import { spawn } from "node:child_process";
+import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import type { Request, Response } from "@ma-browser/shared";
 import {
+  DAEMON_PORT,
   DaemonTimeoutError,
+  daemonStartRecovery,
   clientCommandTimeoutMs,
   commandTimeoutMs,
   describeDaemonTimeout,
@@ -95,6 +98,30 @@ async function startOrConnect(): Promise<void> {
     } catch {}
   }
 
+  // A connect-only caller (a sandbox, an agent of a machine whose service owns
+  // the daemon) never starts one, the same rule as the MCP server.
+  if (["1", "true"].includes(process.env.MA_BROWSER_CONNECT_ONLY ?? "")) {
+    throw hintedError(
+      "daemon_unreachable",
+      "No daemon is reachable, and MA_BROWSER_CONNECT_ONLY is set, so none was started",
+      process.platform === "win32"
+        ? "设置了 MA_BROWSER_CONNECT_ONLY，这里只连接、不自己启动 daemon。在托盘里启动 daemon 后再重试。"
+        : "设置了 MA_BROWSER_CONNECT_ONLY，这里只连接、不自己启动 daemon。用下面的命令启动 daemon 后再重试。",
+      daemonStartRecovery(true).action,
+    );
+  }
+  // A daemon this process cannot see (another BB_BROWSER_HOME, a sandbox without
+  // its daemon.json) may still hold the port: a second one would only fail to bind.
+  const port = Number(process.env.BB_DAEMON_PORT) || DAEMON_PORT;
+  if (await portTaken(port)) {
+    throw hintedError(
+      "daemon_unreachable",
+      `127.0.0.1:${port} is already taken, but not by a daemon this process can use; none was started`,
+      "端口上已经有程序在运行（多半是另一个环境里的 daemon），但这里读不到它的 daemon.json，所以没有再启动一个。确认 BB_BROWSER_HOME 指向那个 daemon 的目录后再试。",
+      "",
+    );
+  }
+
   // Only forward an explicit preference; daemon owns discovery and launch.
   const cdpInfo = preferredCdpEndpoint();
   const cdpArgs = cdpInfo ? ["--cdp-host", cdpInfo.host, "--cdp-port", String(cdpInfo.port)] : [];
@@ -136,6 +163,16 @@ async function startOrConnect(): Promise<void> {
     "daemon 没有在 10 秒内启动起来。查看它的状态和日志（~/.bb-browser/logs/daemon.log）再重试。",
     "ma-browser status",
   );
+}
+
+/** Whether something accepts connections on this loopback port. */
+function portTaken(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host: "127.0.0.1", port, timeout: 1000 });
+    socket.once("connect", () => { socket.destroy(); resolve(true); });
+    socket.once("timeout", () => { socket.destroy(); resolve(false); });
+    socket.once("error", () => resolve(false));
+  });
 }
 
 /**
