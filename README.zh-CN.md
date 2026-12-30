@@ -160,7 +160,7 @@ ma-browser guide    # 完整教程
 # 跨平台调研任何话题
 ma-browser site arxiv/search "retrieval augmented generation"
 ma-browser site twitter/search "RAG"
-ma-browser site github search rag-framework
+ma-browser site github/repo run-llama/llama_index
 ma-browser site stackoverflow/search "RAG implementation"
 ma-browser site zhihu/search "RAG"
 ma-browser site 36kr/newsflash
@@ -233,10 +233,11 @@ tab ID 在所有浏览器间唯一，`--tab <id>` 总能落到正确的浏览器
 
 ## Daemon 配置
 
-Daemon 默认绑定 `127.0.0.1:19824`，可通过 `--host` 自定义监听地址：
+Daemon 默认绑定 `127.0.0.1:19824`。监听地址用 daemon 进程自己的 `--host` 改（`ma-browser daemon` 命令不接受这个选项）：
 
 ```bash
-ma-browser daemon --host 127.0.0.1    # 仅 IPv4（解决 macOS IPv6 问题）
+node dist/daemon.js --host 127.0.0.1                            # 仅 IPv4（解决 macOS IPv6 问题）
+scripts/install-linux.sh --daemon-arg --host --daemon-arg 127.0.0.1   # systemd 单元也这样设
 ```
 
 请让 daemon 只监听回环地址。绑定其他地址启动时会打印警告：daemon 走明文 HTTP，任何能访问该端口并拿到 token 的人都能控制你已登录的浏览器。需要跨机器使用时，改用 SSH 隧道：
@@ -264,7 +265,7 @@ BB_COMMAND_TIMEOUT_MS=90000 ma-browser eval "..."                # 所有 action
 
 ## 架构
 
-```
+```text
 AI Agent (Claude Code, Codex, Cursor 等)
        │ CLI 或 MCP (stdio)
        ▼

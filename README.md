@@ -160,7 +160,7 @@ An agent can now, in under a minute:
 # Cross-platform research on any topic
 ma-browser site arxiv/search "retrieval augmented generation"
 ma-browser site twitter/search "RAG"
-ma-browser site github search rag-framework
+ma-browser site github/repo run-llama/llama_index
 ma-browser site stackoverflow/search "RAG implementation"
 ma-browser site zhihu/search "RAG"
 ma-browser site 36kr/newsflash
@@ -233,10 +233,11 @@ Tab IDs are unique across browsers, so `--tab <id>` always reaches the right one
 
 ## Daemon configuration
 
-The daemon binds to `127.0.0.1:19824` by default. You can customize the host with `--host`:
+The daemon binds to `127.0.0.1:19824` by default. The daemon itself takes `--host` (the `ma-browser daemon` command does not):
 
 ```bash
-ma-browser daemon --host 127.0.0.1    # IPv4 only (fix macOS IPv6 issues)
+node dist/daemon.js --host 127.0.0.1                            # IPv4 only (fix macOS IPv6 issues)
+scripts/install-linux.sh --daemon-arg --host --daemon-arg 127.0.0.1   # the same for the systemd unit
 ```
 
 Keep the daemon on loopback. Binding any other address prints a warning: the daemon speaks plain HTTP, and anyone who reaches the port and obtains the token controls your logged-in browser. To use it from another machine, tunnel over SSH instead:
@@ -264,7 +265,7 @@ A timed-out command is cancelled: if it was still queued it never runs, and if i
 
 ## Architecture
 
-```
+```text
 AI Agent (Claude Code, Codex, Cursor, etc.)
        │ CLI or MCP (stdio)
        ▼

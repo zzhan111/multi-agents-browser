@@ -25,7 +25,8 @@ export default async function (ctx) {
       const otherIds = [await raw.userTab(`${site.origin}/other-a`), await raw.userTab(`${site.origin}/other-b`)];
       await sleep(800);
       const list = async () => (await cli(SESSION, ["tab", "list"])).data.tabs;
-      const others = async () => (await list()).filter((t) => otherIds.includes(t.tabId)).map((t) => [t.tabId, t.url]);
+      // As a sorted set: tabs that earlier checks leave open can change the list order.
+      const others = async () => (await list()).filter((t) => otherIds.includes(t.tabId)).map((t) => `${t.tabId} ${t.url}`).sort();
       const othersBefore = await others();
       assert.equal(othersBefore.length, 2, "both other tabs are listed");
       const [otherA] = (await list()).filter((t) => otherIds.includes(t.tabId)).map((t) => t.tab);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -28,6 +28,28 @@ test("seedNewProfileLocalState writes the blank-password prefs into a new profil
   assert.equal(readFileSync(path.join(used, "Local State"), "utf8"), '{"profile":{"info_cache":{}}}');
   assert.equal(seedNewProfileLocalState(fresh), false);
   assert.equal(readFileSync(path.join(fresh, "Local State"), "utf8"), EXPECTED);
+
+  // Create-only, in one step ("wx"): a check-then-write would follow a Local State that
+  // appears in between. A dangling link stands in for it: existsSync says no file, an
+  // exclusive create still refuses. (Windows needs privileges for links.)
+  if (process.platform !== "win32") {
+    const raced = path.join(root, "raced");
+    mkdirSync(raced);
+    symlinkSync(path.join(root, "elsewhere"), path.join(raced, "Local State"));
+    assert.equal(seedNewProfileLocalState(raced), false);
+    assert.equal(existsSync(path.join(root, "elsewhere")), false, "nothing written through the link");
+  }
+});
+
+test("every script that starts Chrome on a profile it made seeds Local State first", () => {
+  const scripts = path.resolve(import.meta.dirname, "../../../../scripts");
+  // Starts no browser itself; it checks the command line the launcher used.
+  const exempt = new Set(["e2e-b4-17-graphical-session.mjs"]);
+  const files = readdirSync(scripts, { recursive: true, encoding: "utf8" }).filter((f) => /\.(mjs|ps1)$/.test(f));
+  const launching = files.filter((f) => /--user-data-dir=(\$\{|`?"?\$)/.test(readFileSync(path.join(scripts, f), "utf8")));
+  assert.ok(launching.length >= 10, `found ${launching.length} launching scripts`);
+  const unseeded = launching.filter((f) => !exempt.has(f) && !readFileSync(path.join(scripts, f), "utf8").includes("seedNewProfileLocalState("));
+  assert.deepEqual(unseeded, []);
 });
 
 // A stand-in browser that records the profile's Local State at the moment it starts, then exits.

@@ -11,7 +11,7 @@ import { createServer } from "node:http";
 import { freePort } from "./lib/e2e-sessions-harness.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
@@ -516,7 +516,8 @@ try {
   // default-exports async (ctx) => void and registers checks through ctx.check.
   const extraDir = join(dirname(fileURLToPath(import.meta.url)), "e2e.d");
   for (const file of existsSync(extraDir) ? readdirSync(extraDir).filter((f) => f.endsWith(".mjs")).sort() : []) {
-    await (await import(join(extraDir, file))).default({ check, cli, ref, sleep, freePort, origin, home, dist, HTTP_PORT, CDP_PORT });
+    // A file URL: Windows paths (D:\...) are not valid import specifiers.
+    await (await import(pathToFileURL(join(extraDir, file)).href)).default({ check, cli, ref, sleep, freePort, origin, home, dist, HTTP_PORT, CDP_PORT });
   }
   console.log(results.join("\n"));
 } catch (error) {

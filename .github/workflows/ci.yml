@@ -16,6 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the commit-message check reads the commits since the base
+      - name: Repository rules (line endings, no Co-authored-by or Amp-Thread-ID)
+        run: scripts/check-repo.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -79,6 +83,9 @@ jobs:
         with:
           node-version: "22"
           cache: "pnpm"
+      - name: Line endings after a Windows checkout
+        shell: bash
+        run: scripts/check-repo.sh
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Type check (Windows)

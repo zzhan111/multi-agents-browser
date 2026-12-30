@@ -8,6 +8,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { freePort } from "./lib/e2e-sessions-harness.mjs";
+import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -182,7 +183,8 @@ const origin = `http://127.0.0.1:${sitePort}`;
 const workHome = mkdtempSync(join(tmpdir(), "ma-win-smoke-"));
 const profileDir = join(workHome, "chrome-profile");
 const scratchCwd = join(workHome, "cwd");
-mkdirSync(profileDir, { recursive: true });
+// A fresh profile makes Chrome try a blank-password logon (event 4625); the seed turns that off.
+seedNewProfileLocalState(profileDir);
 mkdirSync(scratchCwd, { recursive: true });
 
 const cdpPort = await freePort();
