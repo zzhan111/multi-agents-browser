@@ -1,6 +1,8 @@
 ﻿# -Command ensure: start a tray unless one already runs (the scheduled task's 5-minute check; never un-hides a hidden tray).
 # -Command restart|reconnect: ask the running tray to do what its menu item does.
-param([ValidateSet('ensure', 'restart', 'reconnect')][string]$Command)
+# -Command stop: end the tray and its daemon (the browser keeps running) and pause ensure, e.g. for a
+#   deploy; works over ssh. -Command start: undo that and start the tray in the signed-in session.
+param([ValidateSet('ensure', 'restart', 'reconnect', 'stop', 'start')][string]$Command)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -599,6 +601,48 @@ function Restore-TrayIcon {
 # MA_BROWSER_TRAY_INSTANCE names the mutex, signals and autostart task, so an isolated
 # test tray (own BB_BROWSER_HOME and BB_DAEMON_PORT) can run beside the real one.
 $script:instance = if ($env:MA_BROWSER_TRAY_INSTANCE) { $env:MA_BROWSER_TRAY_INSTANCE } else { 'ma-browser-tray' }
+$root = Split-Path -Parent $PSScriptRoot
+$browserHome = if ($env:BB_BROWSER_HOME) { $env:BB_BROWSER_HOME } else { Join-Path $env:USERPROFILE '.bb-browser' }
+$browserDir = Join-Path $browserHome 'browser'
+# Files, not Local\ events: ssh runs outside the desktop session the tray lives in.
+# tray-stopped: written by -Command stop; the tray exits when it appears, ensure starts nothing while it exists.
+$stopFile = Join-Path $browserDir 'tray-stopped'
+$trayPidFile = Join-Path $browserDir 'tray.pid'
+if ($Command -eq 'stop') {
+  New-Item -ItemType Directory -Force -Path $browserDir | Out-Null
+  [IO.File]::WriteAllText($stopFile, [DateTime]::UtcNow.ToString('o'))
+  $trayPid = 0
+  if (Test-Path -LiteralPath $trayPidFile) { [int]::TryParse(([IO.File]::ReadAllText($trayPidFile)).Trim(), [ref]$trayPid) | Out-Null }
+  $trays = @(Get-Process -Id $trayPid -ErrorAction SilentlyContinue | Where-Object { $trayPid -and $_.ProcessName -eq 'powershell' })
+  if ($trays.Count -eq 0 -and $script:instance -eq 'ma-browser-tray') {
+    # A tray from before tray.pid existed: find it by this script on its command line.
+    $trays = @(([wmisearcher]"SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='powershell.exe'").Get() |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($PSCommandPath, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -notmatch '-Command\s+(stop|start|restart|reconnect)' } |
+        ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+  }
+  foreach ($t in $trays) {
+    if ($t.WaitForExit(15000)) { Write-Output "tray $($t.Id) exited" }
+    else { Stop-Process -Id $t.Id -Force; Write-Output "tray $($t.Id) did not exit in 15 s; ended it" }
+  }
+  if ($trays.Count -eq 0) { Write-Output 'no tray was running' }
+  # Windows PowerShell 5.1 turns a native command's stderr into errors, which 'Stop' would throw.
+  $ErrorActionPreference = 'Continue'
+  & (Get-Command node.exe).Source (Join-Path $root 'dist\cli.js') daemon shutdown 2>&1 | ForEach-Object { "daemon: $_" }
+  Write-Output "stopped; ensure starts nothing until: windows-tray.ps1 -Command start"
+  return
+}
+if ($Command -eq 'start') {
+  Remove-Item -LiteralPath $stopFile -Force -ErrorAction SilentlyContinue
+  # The tray belongs in the signed-in desktop session, which ssh is not: run the autostart task there.
+  cmd /c "schtasks /Query /TN `"$($script:instance)`" >nul 2>&1"
+  if ($LASTEXITCODE -eq 0) {
+    cmd /c "schtasks /Run /TN `"$($script:instance)`" >nul 2>&1"
+    Write-Output "started the scheduled task $($script:instance)"
+    return
+  }
+  $Command = ''  # No autostart task: start the tray here.
+}
+if ($Command -eq 'ensure' -and (Test-Path -LiteralPath $stopFile)) { return }
 $mutex = New-Object System.Threading.Mutex($false, "Local\$($script:instance)")
 $script:abandonedMutex = $false
 try { $acquired = $mutex.WaitOne(0) }
@@ -624,9 +668,6 @@ if (-not $acquired) {
 try { $globalMarker = New-Object System.Threading.Mutex($false, "Global\$($script:instance)") } catch { $globalMarker = $null }
 try {
   Initialize-TrayInterop
-  $root = Split-Path -Parent $PSScriptRoot
-  $browserHome = if ($env:BB_BROWSER_HOME) { $env:BB_BROWSER_HOME } else { Join-Path $env:USERPROFILE '.bb-browser' }
-  $browserDir = Join-Path $browserHome 'browser'
   $modeFile = Join-Path $browserDir 'mode.json'
   $logDir = Join-Path $browserHome 'logs'
   New-Item -ItemType Directory -Force -Path $browserDir | Out-Null
@@ -634,6 +675,7 @@ try {
   $script:logDir = $logDir
   $script:logMaxBytes = if ($env:MA_BROWSER_TRAY_LOG_MAX_BYTES) { [int64]$env:MA_BROWSER_TRAY_LOG_MAX_BYTES } else { 1MB }
   $script:logKeep = 3
+  [IO.File]::WriteAllText($trayPidFile, "$PID")
   Write-TrayLog info "托盘启动（实例 $($script:instance)，命令 '$Command'，脚本 $PSCommandPath）"
   if ($script:abandonedMutex) { Write-TrayLog warn '上一个托盘没有正常退出（互斥锁被遗弃），本托盘已接管' }
 
@@ -736,6 +778,12 @@ try {
   $commandTimer = New-Object System.Windows.Forms.Timer
   $commandTimer.Interval = 500
   $commandTimer.Add_Tick({
+    if (Test-Path -LiteralPath $stopFile) {
+      $commandTimer.Stop()
+      Write-TrayLog info '收到 -Command stop：托盘退出，daemon 由 stop 关闭；-Command start 之前 ensure 不会再启动托盘'
+      [System.Windows.Forms.Application]::ExitThread()
+      return
+    }
     if ($restartEvent.WaitOne(0)) { Invoke-TrayRestart }
     if ($reconnectEvent.WaitOne(0)) { Invoke-TrayReconnect }
   })
@@ -775,6 +823,7 @@ try {
   foreach ($job in $pending.Values) { [MaTrayResources]::StopWorker($job.Pipeline) }
   if ($pool) { [MaTrayResources]::ClosePool($pool) }
   if ($globalMarker) { $globalMarker.Dispose() }
+  try { if ((Test-Path -LiteralPath $trayPidFile) -and ([IO.File]::ReadAllText($trayPidFile)).Trim() -eq "$PID") { Remove-Item -LiteralPath $trayPidFile -Force } } catch { }
   $mutex.ReleaseMutex()
   $mutex.Dispose()
 }

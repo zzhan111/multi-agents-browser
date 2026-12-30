@@ -10,9 +10,12 @@
   # Item 6 waits this long for the scheduled task to bring a killed tray back.
   [int]$AutostartWaitSeconds = 360,
   [string]$ReportDir = (Join-Path $env:TEMP ("ma-tray-e2e-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))),
+  # Run only batch 6 item 5 (-Command stop / start), not the batch 3 items.
+  [switch]$StopStartOnly,
   [switch]$Keep
 )
-# Windows tray end-to-end checks for batch 3 items 5, 6, 7 and the tray half of item 8.
+# Windows tray end-to-end checks for batch 3 items 5, 6, 7, the tray half of item 8, and batch 6
+# item 5 (-Command stop pauses the 5-minute ensure until -Command start).
 # Runs an isolated tray + daemon (own BB_BROWSER_HOME, BB_DAEMON_PORT, mutex and task names)
 # against a throwaway headless Chrome behind a CDP proxy that can freeze its open sockets.
 #
@@ -120,6 +123,35 @@ function Invoke-InUserSession([string]$arguments) {
   } finally { Unregister-ScheduledTask -TaskName $name -Confirm:$false }
 }
 
+# Batch 6 item 5: `-Command stop` from this ssh session ends the tray and its daemon, the
+# scheduled task's ensure runs but starts nothing, and `-Command start` brings both back.
+function Test-StopStart {
+  if (-not (Get-ScheduledTask -TaskName $instance -ErrorAction SilentlyContinue)) {
+    & "$repo\scripts\windows-autostart.ps1" -Action Enable -TaskName $instance -TrayScript $wrapper -RunValueName $instance -LegacyTaskNames @() | Out-Null
+  }
+  if (@(Get-TestTrays).Count -eq 0) { Start-ScheduledTask -TaskName $instance }
+  Check 'b6-5' 'test tray and daemon run before stop' (Wait-Until { @(Get-TestTrays).Count -eq 1 -and ($s = Get-TrayStatus) -and $s.cdpConnected } 90)
+  $trayPid = @(Get-TestTrays)[0].ProcessId
+  $stoppedAt = Get-Date
+  $stop = (powershell.exe -NoProfile -ExecutionPolicy Bypass -File $wrapper -Command stop 2>&1 | ForEach-Object { "$_" }) -join ' | '
+  Note "stop: $stop"
+  Check 'b6-5' 'stop ends the tray by itself (no kill) and the daemon' ($stop -match "tray $trayPid exited" -and (Wait-Until { @(Get-TestTrays).Count -eq 0 -and @(Get-TestDaemons).Count -eq 0 } 20)) $stop
+  Check 'b6-5' 'the tray logged the stop request' (@(Get-TrayLog | Select-String '收到 -Command stop').Count -ge 1)
+  Check 'b6-5' 'the browser keeps running' ([bool](Get-Process -Id $chromePid -ErrorAction SilentlyContinue))
+  Note "watching $AutostartWaitSeconds s: the 5-minute ensure must start nothing"
+  $seen = 0
+  while (((Get-Date) - $stoppedAt).TotalSeconds -lt $AutostartWaitSeconds) {
+    $seen += @(Get-TestTrays).Count + @(Get-TestDaemons).Count
+    Start-Sleep -Seconds 5
+  }
+  $lastRun = (Get-ScheduledTaskInfo -TaskName $instance).LastRunTime
+  Check 'b6-5' "ensure ran during the $AutostartWaitSeconds s and started neither tray nor daemon" ($seen -eq 0 -and $lastRun -gt $stoppedAt) "last run $($lastRun.ToString('HH:mm:ss')), stopped $($stoppedAt.ToString('HH:mm:ss')), seen=$seen"
+  $start = (powershell.exe -NoProfile -ExecutionPolicy Bypass -File $wrapper -Command start 2>&1 | ForEach-Object { "$_" }) -join ' | '
+  Note "start: $start"
+  Check 'b6-5' 'start brings the tray back through its task, and the daemon connected' ($start -match 'started the scheduled task' -and (Wait-Until { @(Get-TestTrays).Count -eq 1 -and ($s = Get-TrayStatus) -and $s.cdpConnected } 90))
+  Check 'b6-5' 'the stop file is gone and the browser was never restarted' (-not (Test-Path -LiteralPath (Join-Path $home2 'browser\tray-stopped')) -and (Get-Process -Id $chromePid -ErrorAction SilentlyContinue))
+}
+
 $protectedBefore = Get-Protected
 $chrome = $proxy = $null
 try {
@@ -156,6 +188,7 @@ if (`$Command) { & '$repo\scripts\windows-tray.ps1' -Command `$Command } else { 
   [IO.File]::WriteAllText((Join-Path $home2 'browser\mode.json'), '{"mode":"headless"}')
   $chromePid = $chrome.Id
   Note "test Chrome $chromePid on $ChromePort, proxy $($proxy.Id) on $ProxyPort"
+  if ($StopStartOnly) { Test-StopStart; return }
 
   # ------------------------------------------------- item 5: crash on start
   Copy-Item -LiteralPath $daemonJs -Destination "$daemonJs.orig" -Force
@@ -267,6 +300,8 @@ if (`$Command) { & '$repo\scripts\windows-tray.ps1' -Command `$Command } else { 
   Read-Daemon | Out-Null
   $leaks = @(Get-ChildItem -LiteralPath $logs -File | Where-Object { $text = Read-Shared $_.FullName; @($tokens | Where-Object { $text.Contains($_) }).Count -gt 0 } | ForEach-Object Name)
   Check '8' "no daemon token in any log ($($tokens.Count) tokens checked)" ($leaks.Count -eq 0 -and $tokens.Count -ge 1) ($leaks -join ',')
+
+  Test-StopStart
 } catch {
   Check 'run' 'e2e run completed' $false $_.ToString()
 } finally {

@@ -185,7 +185,12 @@ test("tray delegates multi-browser focus/toggle, coalesces work, restores extern
   assert.match(worker, /\$command\.focus = \$true/);
   assert.match(worker, /\$cmd\.browser = \$targetBrowser/);
   assert.match(worker, /\$Operation -eq 'RestoreExternal'/);
-  assert.doesNotMatch(tray + worker, /Get-Process|Get-CimInstance|browser-pid|SetForegroundWindow|\/shutdown|Browser\.close/);
+  // `-Command stop` (batch 6) ends the tray's own process and asks the CLI to stop the daemon;
+  // nothing else in the tray looks at processes, and nothing at all touches a browser.
+  const stop = /^if \(\$Command -eq 'stop'\) \{\n[\s\S]*?^\}\n/m.exec(tray)?.[0] ?? "";
+  assert.match(stop, /\$trayPidFile/);
+  assert.doesNotMatch(stop, /browser-pid|Browser\.close|chrome|\/shutdown/i);
+  assert.doesNotMatch(tray.replace(stop, "") + worker, /Get-Process|Get-CimInstance|wmisearcher|browser-pid|SetForegroundWindow|\/shutdown|Browser\.close/);
   assert.doesNotMatch(worker, /\$url\/status/);
   assert.match(tray, /DestroyIcon\(\$handle\)/);
   assert.match(tray, /\$icon\.Dispose\(\)/);

@@ -111,7 +111,8 @@ if (Test-Path -LiteralPath $OldDir) {
     $refs | ForEach-Object { Say "        $_" }
   } else {
     Change "delete $OldDir (nothing references it)" {
-      cmd /c rmdir /s /q $OldDir | Out-Null
+      # The \\?\ prefix lifts the 260-character limit for paths deep inside it.
+      cmd /c rmdir /s /q "\\?\$([IO.Path]::GetFullPath($OldDir))" | Out-Null
       # rmdir can leave files a process still holds; only a directory that is really gone counts.
       if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $OldDir)) { throw "could not delete $OldDir (rmdir exit $LASTEXITCODE); close whatever holds it and rerun" }
     }
