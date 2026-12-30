@@ -5,6 +5,26 @@
 > `bb-browser` wording and upstream links (github.com/epiral/bb-browser) for
 > historical accuracy. New entries use the new names.
 
+## [0.14.4](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.3...v0.14.4) (2026-12-30)
+
+
+### Features
+
+* **daemon,cli,mcp:** inherit phone viewport, add --allow-opener/--body-file, annotate cross-origin iframes and isolate hung tabs ([d03909d](https://github.com/zzhan111/multi-agents-browser/commit/d03909d283e1fa06fc80972266bfc71f48919b37))
+
+
+### Bug Fixes
+
+* **cli:** run all CLI tests, clean fetch file errors, and document snapshot cross-origin iframes ([9d0ae06](https://github.com/zzhan111/multi-agents-browser/commit/9d0ae062f33ac26649e952e29a0728d53c27309a))
+* **shared,ci:** close stdin for PowerShell process discovery and Windows CI smoke ([4ad5e7f](https://github.com/zzhan111/multi-agents-browser/commit/4ad5e7fecda28b267791ab7148db8dc89668b903))
+* **shared:** query Win32_Process via [wmisearcher] without cmdlet module scan ([d4dc3ec](https://github.com/zzhan111/multi-agents-browser/commit/d4dc3ec28ade9a8ffa87a6cd57b2e7992dfef3de))
+* **windows,bin:** add ma-browser.ps1, follow bin/ma-browser symlinks and use MonitorFromWindow rcWork ([f49ce9f](https://github.com/zzhan111/multi-agents-browser/commit/f49ce9fd4a97458837fed82eb6397d2c894ef442))
+* **windows,ci:** warm PS 5.1 module cache and raise cold-start helper timeout ([a40c7b6](https://github.com/zzhan111/multi-agents-browser/commit/a40c7b63f37947667dbec336366e89e758b01477))
+* **windows:** bypass PowerShell 5.1 native arg quoting via ProcessStartInfo in ma-browser.ps1 ([8e87d21](https://github.com/zzhan111/multi-agents-browser/commit/8e87d21d5e7cb76886968efe113de6d84a78b654))
+* **windows:** isolate PowerShell 5.1 PSModulePath from inherited pwsh env ([5b0b8e3](https://github.com/zzhan111/multi-agents-browser/commit/5b0b8e35c3ca2a335b79b951b447d817f465b363))
+* **windows:** pass -InputFormat None to powershell.exe stealth worker to avoid stdin deadlock ([fa0d64e](https://github.com/zzhan111/multi-agents-browser/commit/fa0d64ea46c9e8ce11fcabe9c0c9515acff6550d))
+* **windows:** wrap spaced args in ma-browser.ps1 and handle CRLF in stealth test ([110ea36](https://github.com/zzhan111/multi-agents-browser/commit/110ea36e1e5243f56e75a0b8a6e6e52704ce009c))
+
 ## [0.14.3](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.2...v0.14.3) (2026-12-28)
 
 

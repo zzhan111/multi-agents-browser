@@ -1,6 +1,6 @@
 {
   "name": "ma-browser",
-  "version": "0.14.3",
+  "version": "0.14.4",
   "description": "Your browser is the API. CLI + MCP server for AI agents to control Chrome with your login state.",
   "type": "module",
   "bin": {
