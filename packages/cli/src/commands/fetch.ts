@@ -51,11 +51,29 @@ async function readOptionFile(
   try {
     return stripUtf8Bom(readFileSync(filePath, "utf8"));
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const code = (err as NodeJS.ErrnoException)?.code;
+    const detail = code ? ` (${code})` : "";
     throw hintedError(
       "bad_request",
-      `Cannot read ${optionName} "${filePath}": ${msg}`,
+      `Cannot read ${optionName} "${filePath}"${detail}`,
       `无法读取 ${optionName} 指定的文件，请检查路径和权限。`,
+      "",
+    );
+  }
+}
+
+function parseFetchHeaders(raw: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("not an object");
+    }
+    return parsed as Record<string, unknown>;
+  } catch {
+    throw hintedError(
+      "bad_request",
+      "--headers must be a valid JSON object",
+      "请求头必须是合法的 JSON 对象，例如 `{\"Authorization\":\"Bearer xxx\"}`。",
       "",
     );
   }
@@ -96,6 +114,9 @@ export async function resolveFetchOptions(
   }
   if (options.headersFile !== undefined) {
     resolved.headers = await readOptionFile(options.headersFile, "--headers-file", readStdin);
+  }
+  if (resolved.headers) {
+    parseFetchHeaders(resolved.headers);
   }
   return resolved;
 }
@@ -146,23 +167,7 @@ export function buildFetchScript(url: string, options: FetchOptions): string {
   const hasBody = options.body !== undefined && options.body !== "" && method !== "GET" && method !== "HEAD";
 
   // headers 通过 JSON.parse + JSON.stringify 安全传入，避免代码注入
-  let headersExpr = "{}";
-  if (options.headers) {
-    try {
-      const parsed = JSON.parse(options.headers);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error("not an object");
-      }
-      headersExpr = JSON.stringify(parsed);
-    } catch {
-      throw hintedError(
-        "bad_request",
-        "--headers must be a valid JSON object",
-        "请求头必须是合法的 JSON 对象，例如 `{\"Authorization\":\"Bearer xxx\"}`。",
-        "",
-      );
-    }
-  }
+  const headersExpr = options.headers ? JSON.stringify(parseFetchHeaders(options.headers)) : "{}";
 
   return `(async () => {
     try {
