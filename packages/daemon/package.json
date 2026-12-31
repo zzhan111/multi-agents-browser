@@ -11,7 +11,7 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
-    "test": "tsx --import ../../scripts/lib/test-home.mjs --test src/__tests__/*.test.ts",
+    "test": "node ../../scripts/lib/unit-test.mjs src/__tests__/*.test.ts",
     "test:drift": "tsx --test src/__tests__/protocol-drift.test.ts",
     "lint": "eslint src tsup.config.ts --ignore-pattern 'src/**/*.d.ts'",
     "typecheck": "tsc --noEmit"

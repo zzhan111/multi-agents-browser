@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
-    "test": "tsx --import ../../scripts/lib/test-home.mjs --test src/__tests__/*.test.ts",
+    "test": "node ../../scripts/lib/unit-test.mjs src/__tests__/*.test.ts",
     "lint": "eslint src tsup.config.ts",
     "typecheck": "tsc --noEmit"
   },
