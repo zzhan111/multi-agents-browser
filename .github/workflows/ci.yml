@@ -83,7 +83,7 @@ jobs:
         with:
           node-version: "22"
           cache: "pnpm"
-      - name: Line endings after a Windows checkout
+      - name: Repository rules after a Windows checkout (line endings, restart guard)
         shell: bash
         run: scripts/check-repo.sh
       - run: pnpm install --frozen-lockfile

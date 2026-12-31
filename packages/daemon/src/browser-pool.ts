@@ -786,7 +786,7 @@ export class BrowserPool {
    */
   async closeTarget(targetId: string): Promise<void> {
     const conn = await this.connFor(targetId);
-    // ma-guard: allow — closes one tab the caller owns (tab close, close); never the last one of the browser
+    // ma-guard: allow — closes the one tab given by targetId (tab close, close, session expiry, blocked pop-ups, download tabs), not the browser; only session expiry checks that it is not the last tab
     await conn.browserCommand("Target.closeTarget", { targetId });
     for (let i = 0; i < 60; i++) {
       const listed = await conn.getTargets().then((ts) => ts.some((t) => t.id === targetId), () => false);
