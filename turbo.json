@@ -11,7 +11,8 @@
     },
     "test": {
       "dependsOn": ["build"],
-      "outputs": []
+      "outputs": [],
+      "passThroughEnv": ["BB_BROWSER_HOME", "TMPDIR", "XDG_CONFIG_HOME", "MA_BROWSER_NO_LAUNCH"]
     },
     "lint": {
       "outputs": []

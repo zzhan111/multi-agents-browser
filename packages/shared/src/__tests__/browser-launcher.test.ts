@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { findBrowserExecutable, launchIsolatedBrowser, launchManagedBrowser, managedLaunchProblem, ORANGE_CDP_PORT } from "../browser-launcher.js";
+import { findBrowserExecutable, launchIsolatedBrowser, launchManagedBrowser, managedBrowserArgs, managedLaunchProblem, ORANGE_CDP_PORT } from "../browser-launcher.js";
 
 async function freePort(): Promise<number> {
   const server = createServer();
@@ -162,7 +162,27 @@ test("a browser that ends before its port opens leaves its exit code and last st
   assert.deepEqual(managedLaunchProblem(), { kind: "no_executable" });
 });
 
-// POSIX only: the stand-in browser is a shell script. Windows runs the same launcher code.
+// Every platform: the argument list is built without spawning anything, so Linux CI
+// also covers the Windows stealth arguments and the WIN run covers the Linux ones.
+test("the managed browser's command line has a fixed port and no automation flags, on Linux and in each Windows mode", () => {
+  for (const platform of ["linux", "win32", "darwin"] as const) {
+    for (const mode of ["headed", "headless"] as const) {
+      for (const restoreSession of [false, true]) {
+        const args = managedBrowserArgs({ platform, mode, nativeHeadless: false, restoreSession, port: ORANGE_CDP_PORT, profileDir: "/p" });
+        const what = `${platform} ${mode} restore=${restoreSession}: ${args.join(" ")}`;
+        assert.deepEqual(automationFlags(args), [], what);
+        assert.ok(args.includes(`--remote-debugging-port=${ORANGE_CDP_PORT}`), what);
+        assert.equal(args.includes("--window-position=-32000,-32000"), platform === "win32" && mode === "headless", `the stealth window: ${what}`);
+      }
+    }
+    // Native headless only when asked for (mode headless --native, or Linux headless): then exactly that one flag.
+    const native = managedBrowserArgs({ platform, mode: "headless", nativeHeadless: true, restoreSession: false, port: 19825, profileDir: "/p" });
+    assert.deepEqual(automationFlags(native), ["--headless=new"], native.join(" "));
+  }
+});
+
+// POSIX only: the stand-in browser is a shell script, which Windows cannot spawn
+// as an executable. The argument list itself is checked on every platform above.
 test("the orange and the default managed browser start without automation flags; only the gray tier may use port 0 and headless", { skip: process.platform === "win32" }, async (t) => {
   const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");

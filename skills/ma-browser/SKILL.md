@@ -606,6 +606,10 @@ for url in "url1" "url2" "url3"; do
 done
 ```
 
+## 故障排查
+
+- **橙档每次重启都卡在同一个页面**：橙档启动时会恢复上次的标签（`--restore-last-session`）。浏览器被强行结束（如 SIGKILL）后，卡死的那个页面也会被恢复，于是每次重启都重新卡住。临时办法是让 daemon 带 `MA_BROWSER_RESTORE_SESSION=0` 启动一次：浏览器只开空白页，不恢复旧标签。重启浏览器和 daemon 要用户来做，agent 只把下面的步骤告诉用户：omega 上先 `systemctl --user set-environment MA_BROWSER_RESTORE_SESSION=0`，再 `systemctl --user restart ma-browser-daemon`；恢复正常后 `systemctl --user unset-environment MA_BROWSER_RESTORE_SESSION`。
+
 ## 深入文档
 
 | 文档 | 说明 |

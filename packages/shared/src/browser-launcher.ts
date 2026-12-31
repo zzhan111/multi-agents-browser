@@ -278,6 +278,56 @@ function launchFailed(problem: ManagedLaunchProblem): null {
   return null;
 }
 
+/**
+ * Command line of the managed browser (orange tier, or the WIN tray's on 19825).
+ * Pure, with the platform as a parameter, so one test covers the Linux and the
+ * Windows stealth arguments on any machine. Never port 0, a pipe,
+ * --enable-automation or headless unless `nativeHeadless` asks for it: each makes
+ * Chromium set navigator.webdriver=true.
+ */
+export function managedBrowserArgs(o: {
+  platform: NodeJS.Platform;
+  mode: BrowserDisplayMode;
+  nativeHeadless: boolean;
+  restoreSession: boolean;
+  port: number;
+  profileDir: string;
+}): string[] {
+  const { platform, mode, nativeHeadless, restoreSession, port, profileDir } = o;
+  const useWinStealth = platform === "win32" && !nativeHeadless;
+  const disabledFeatures = useWinStealth
+    ? "Translate,MediaRouter,CalculateNativeWinOcclusion"
+    : "Translate,MediaRouter";
+
+  return [
+    ...(nativeHeadless ? ["--headless=new"] : []),
+    ...(useWinStealth && mode === "headless"
+      ? ["--window-position=-32000,-32000", "--window-size=1280,850"]
+      : []),
+    ...(restoreSession ? ["--restore-last-session"] : []),
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profileDir}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-sync",
+    "--disable-background-networking",
+    "--disable-component-update",
+    `--disable-features=${disabledFeatures}`,
+    ...(useWinStealth
+      ? [
+          "--disable-backgrounding-occluded-windows",
+          "--disable-renderer-backgrounding",
+          "--disable-background-timer-throttling",
+        ]
+      : []),
+    "--disable-session-crashed-bubble",
+    "--hide-crash-restore-bubble",
+    "--use-mock-keychain",
+    ...(platform === "linux" && !nativeHeadless ? [`--class=${ORANGE_WINDOW_CLASS}`] : []),
+    ...(restoreSession ? [] : ["about:blank"]),
+  ];
+}
+
 export interface LaunchManagedBrowserOptions {
   /** Target display mode (`headed` or `headless`). Defaults to `resolveInitialBrowserMode()`. */
   mode?: BrowserDisplayMode;
@@ -385,37 +435,7 @@ export async function launchManagedBrowser(
       // The orange tier is the user's login browser: its tabs come back after a restart.
       (process.env.MA_BROWSER_RESTORE_SESSION !== "0" && (orange || readPersistedBrowserMode() !== null)));
 
-  const disabledFeatures = useWinStealth
-    ? "Translate,MediaRouter,CalculateNativeWinOcclusion"
-    : "Translate,MediaRouter";
-
-  const args = [
-    ...(nativeHeadless ? ["--headless=new"] : []),
-    ...(useWinStealth && mode === "headless"
-      ? ["--window-position=-32000,-32000", "--window-size=1280,850"]
-      : []),
-    ...(restoreSession ? ["--restore-last-session"] : []),
-    `--remote-debugging-port=${launchPort}`,
-    `--user-data-dir=${profileDir}`,
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-sync",
-    "--disable-background-networking",
-    "--disable-component-update",
-    `--disable-features=${disabledFeatures}`,
-    ...(useWinStealth
-      ? [
-          "--disable-backgrounding-occluded-windows",
-          "--disable-renderer-backgrounding",
-          "--disable-background-timer-throttling",
-        ]
-      : []),
-    "--disable-session-crashed-bubble",
-    "--hide-crash-restore-bubble",
-    "--use-mock-keychain",
-    ...(process.platform === "linux" && !nativeHeadless ? [`--class=${ORANGE_WINDOW_CLASS}`] : []),
-    ...(restoreSession ? [] : ["about:blank"]),
-  ];
+  const args = managedBrowserArgs({ platform: process.platform, mode, nativeHeadless, restoreSession, port: launchPort, profileDir });
 
   // Chromium on Linux puts "Crash Reports" under its default config directory
   // (~/.config/chromium, shared with the user's own browser), not the profile.
