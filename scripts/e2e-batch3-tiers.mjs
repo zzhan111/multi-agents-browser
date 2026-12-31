@@ -6,8 +6,8 @@
 //           random loopback port, headless by default); two run side by side;
 //           `isolated stop` leaves no directory, process or port behind, and the
 //           daemon's other browser is untouched.
-//   orange: with the orange marker the daemon launches ma's own login browser on a
-//           random loopback port (never 19825), reports it managed, keeps it across
+//   orange: with the orange marker the daemon launches ma's own login browser on its
+//           fixed port 19901 (never 0 or 19825), reports it managed, keeps it across
 //           a daemon restart, and never adopts another debuggable browser.
 //   #65:    a browser saved by `cdp attach` that is down when the daemon restarts
 //           shows as offline, with its next retry, in status, cdp list and the
@@ -143,7 +143,7 @@ await h.run(async () => {
     assert.ok(!alive(pid), "leftover browser stopped");
   });
 
-  await check("orange: the daemon launches ma's own browser on a random loopback port, managed, kept across restart, never adopting another", async () => {
+  await check("orange: the daemon launches ma's own browser on its fixed port (never 0), managed, kept across restart, never adopting another", async () => {
     const home = mkdtempSync(join(tmpdir(), "ma-e2e-orange-"));
     const httpPort = await freePort();
     const decoyPort = await freePort();
@@ -196,6 +196,10 @@ await h.run(async () => {
       const pid = Number(readFileSync(join(home, "browser", "browser-pid"), "utf8"));
       const cmdline = cmdlineOf(pid);
       assert.ok(cmdline.includes(`--user-data-dir=${profile}`), "runs on ma's profile");
+      // A fixed port (19901, or the next free odd one), never 0: port 0 sets navigator.webdriver.
+      assert.ok(port >= 19901 && port % 2 === 1, `fixed orange port, got ${port}`);
+      assert.ok(cmdline.includes(`--remote-debugging-port=${port}`), cmdline);
+      assert.ok(!/--remote-debugging-port=0\b|--remote-debugging-pipe|--enable-automation/.test(cmdline), cmdline);
       console.log(`  orange browser pid ${pid} on 127.0.0.1:${port}, profile ${profile}`);
 
       // Restart: the same browser is found again and still reported managed.

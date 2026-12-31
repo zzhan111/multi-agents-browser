@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import os from "node:os";
 import path from "node:path";
 
-import { launchIsolatedBrowser, launchManagedBrowser } from "../browser-launcher.js";
+import { DEFAULT_CDP_PORT, launchIsolatedBrowser, launchManagedBrowser } from "../browser-launcher.js";
 import { seedNewProfileLocalState } from "../chrome-local-state.mjs";
 
 // Chromium reads os_password_last_changed only as a string; a JSON number would not stop the check.
@@ -90,7 +90,7 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ dir, state }) + "\
   // Gray tier: the fake never opens a debugging port, so the launch fails after it exits.
   await assert.rejects(launchIsolatedBrowser());
   // Orange tier, first launch on a new managed profile.
-  assert.equal(await launchManagedBrowser(0, { mode: "headless", bypassGrace: true }), null);
+  assert.equal(await launchManagedBrowser(DEFAULT_CDP_PORT, { mode: "headless", bypassGrace: true }), null);
 
   const [isolated, managed] = seen();
   assert.equal(isolated.state, EXPECTED);
@@ -100,6 +100,6 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ dir, state }) + "\
 
   // A managed profile Chromium already used keeps its own Local State.
   writeFileSync(path.join(managed.dir, "Local State"), '{"browser":{"enabled_labs_experiments":[]}}');
-  assert.equal(await launchManagedBrowser(0, { mode: "headless", bypassGrace: true }), null);
+  assert.equal(await launchManagedBrowser(DEFAULT_CDP_PORT, { mode: "headless", bypassGrace: true }), null);
   assert.equal(seen()[2].state, '{"browser":{"enabled_labs_experiments":[]}}');
 });

@@ -35,6 +35,15 @@ import {
 /** Default CDP debugging port (odd chain start). */
 export const DEFAULT_CDP_PORT = 19825;
 
+/**
+ * Fixed debugging port of the orange tier's login browser. Port 0 (and a pipe,
+ * --enable-automation or headless) makes Chromium set navigator.webdriver=true,
+ * which sign-in pages such as Google refuse; a fixed non-zero port does not.
+ * Odd, so a taken port falls back along 19903, 19905 ...; below Linux's
+ * ephemeral range (32768+) and above the 19825-19865 range that discovery scans.
+ */
+export const ORANGE_CDP_PORT = 19901;
+
 /** Directory holding managed-browser bookkeeping. */
 export const MANAGED_BROWSER_DIR = path.join(DAEMON_DIR, "browser");
 
@@ -63,8 +72,7 @@ export const GRAY_WINDOW_CLASS = "ma-browser-gray";
 /**
  * Marker file that makes the managed browser the daemon's only default
  * browser (the orange tier): the daemon never adopts another debuggable
- * browser as its default, and launches the managed one on a random loopback
- * port. A file rather than an environment variable, so a daemon started by
+ * browser as its default, and launches the managed one on ORANGE_CDP_PORT. A file rather than an environment variable, so a daemon started by
  * systemd, the CLI or an MCP client behaves the same.
  */
 export function orangeTierEnabled(): boolean {
@@ -303,13 +311,20 @@ export async function launchManagedBrowser(
   const executable = findBrowserExecutable();
   if (!executable) return launchFailed({ kind: "no_executable" });
 
-  // Port 0 lets Chromium pick a free loopback port; the announcement names it.
-  const anyPort = port === 0;
+  // The orange tier always uses its fixed port, whatever the caller passed.
+  const orange = orangeTierEnabled();
+  if (orange) port = ORANGE_CDP_PORT;
+  // Port 0 makes Chromium set navigator.webdriver=true; only the gray tier uses it.
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new RangeError(`managed browser needs a fixed debugging port, got ${port}`);
   if (!options.bypassGrace) {
     // Already debuggable on this port? (Our managed instance from a prior run, or
     // a browser the user started with --remote-debugging-port.) Nothing to launch.
-    const existing = anyPort ? null : await probeCdp(port);
-    if (existing) {
+    // The orange tier never adopts another browser: one that is not its own only
+    // makes the port taken.
+    const existing = await probeCdp(port);
+    const own = async (host: string) => isManagedDebugger(host, port, await fetch(`http://${host}:${port}/json/version`, { signal: AbortSignal.timeout(1200) })
+      .then((r) => r.json() as Promise<{ webSocketDebuggerUrl?: string }>).then((v) => v.webSocketDebuggerUrl ?? null).catch(() => null));
+    if (existing && (!orange || await own(existing))) {
       launchProblem = null;
       return { host: existing, port };
     }
@@ -348,9 +363,10 @@ export async function launchManagedBrowser(
   // only reject a bind from Chrome's all-interfaces listener). Verify at the Node
   // level and fall back to the next free odd port to avoid Chrome entering a
   // restart loop unable to bind --remote-debugging-port.
-  const launchPort = anyPort || (await isPortFree(port)) ? port : await findFreeOddPort(port + 2);
+  const launchPort = (await isPortFree(port)) ? port : await findFreeOddPort(port + 2);
   if (launchPort !== port) {
-    console.error(`[browser-launcher] port ${port} is occupied; using ${launchPort} instead`);
+    const holder = await probeCdp(port);
+    console.error(`[browser-launcher] port ${port} is occupied (${holder ? "by a debuggable browser that is not this managed browser" : "by another process"}); using ${launchPort} instead`);
   }
 
   const browserDir = currentManagedBrowserDir();
@@ -366,7 +382,8 @@ export async function launchManagedBrowser(
   const restoreSession =
     options.restoreSession ??
     (process.env.MA_BROWSER_RESTORE_SESSION === "1" ||
-      (process.env.MA_BROWSER_RESTORE_SESSION !== "0" && readPersistedBrowserMode() !== null));
+      // The orange tier is the user's login browser: its tabs come back after a restart.
+      (process.env.MA_BROWSER_RESTORE_SESSION !== "0" && (orange || readPersistedBrowserMode() !== null)));
 
   const disabledFeatures = useWinStealth
     ? "Translate,MediaRouter,CalculateNativeWinOcclusion"
@@ -418,7 +435,7 @@ export async function launchManagedBrowser(
   _managedLaunchPort = launchPort;
 
   await mkdir(browserDir, { recursive: true });
-  if (!anyPort) await writeFile(path.join(browserDir, "cdp-port"), String(launchPort), "utf8");
+  await writeFile(path.join(browserDir, "cdp-port"), String(launchPort), "utf8");
   if (spawned.child.pid !== undefined) {
     await writeFile(path.join(browserDir, "browser-pid"), String(spawned.child.pid), "utf8");
   }
@@ -426,10 +443,6 @@ export async function launchManagedBrowser(
   // Authenticate the listening endpoint against the child's announcement before
   // publishing its identity. Windows applies stealth on verified daemon connect.
   const publish = async (v: { host: string; port: number; debuggerUrl: string }) => {
-    if (anyPort) {
-      _managedLaunchPort = v.port;
-      await writeFile(path.join(browserDir, "cdp-port"), String(v.port), "utf8");
-    }
     const file = path.join(browserDir, "debugger-url");
     const tmp = `${file}.${randomUUID()}.tmp`;
     await writeFile(tmp, v.debuggerUrl, { mode: 0o600 });

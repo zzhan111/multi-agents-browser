@@ -25,6 +25,7 @@ import {
   isLoopbackHost,
   managedLaunchProblem,
   orangeTierEnabled,
+  ORANGE_CDP_PORT,
   readManagedPort,
   resolveCdpEndpoint,
   sweepIsolatedBrowsers,
@@ -238,7 +239,7 @@ async function discoverCdpPort(
   }
 
   // Orange tier: the default browser is ma's own login browser and nothing
-  // else, on a port Chromium picks (never 19825, which the user's browser held).
+  // else, on ORANGE_CDP_PORT (never 19825, which the user's browser held).
   const orange = orangeTierEnabled();
   const managedOnly = orange || process.env.MA_BROWSER_TRAY_MANAGED === "1";
   const launch = managedOnly || !pool.hasLiveExtra();
@@ -247,7 +248,7 @@ async function discoverCdpPort(
     managedOnly,
     exclude: pool.extraIds(),
     launch,
-    launchPort: orange ? 0 : options.cdpPort,
+    launchPort: orange ? ORANGE_CDP_PORT : options.cdpPort,
   });
   if (resolved) {
     if (resolved.source === "discovered") {

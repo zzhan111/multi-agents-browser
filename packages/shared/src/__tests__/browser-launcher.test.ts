@@ -3,7 +3,20 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { findBrowserExecutable, launchManagedBrowser, managedLaunchProblem } from "../browser-launcher.js";
+import { findBrowserExecutable, launchIsolatedBrowser, launchManagedBrowser, managedLaunchProblem, ORANGE_CDP_PORT } from "../browser-launcher.js";
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+/** Flags that make Chromium set navigator.webdriver=true (Chromium's runtime_features.cc), which sign-in pages refuse. */
+function automationFlags(argv: string[]): string[] {
+  return argv.filter((a) => a === "--remote-debugging-port=0" || a.startsWith("--remote-debugging-pipe") || a === "--enable-automation" || a.startsWith("--headless"));
+}
 
 /** A CDP-looking endpoint, so a launch attempt resolves to it instead of spawning a browser. */
 async function withFakeCdp<T>(fn: (port: number) => Promise<T>): Promise<T> {
@@ -21,10 +34,16 @@ async function withFakeCdp<T>(fn: (port: number) => Promise<T>): Promise<T> {
 }
 
 test("MA_BROWSER_NO_LAUNCH=1 makes launchManagedBrowser a no-op", async (t) => {
-  const previous = process.env.MA_BROWSER_NO_LAUNCH;
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const saved = { MA_BROWSER_NO_LAUNCH: process.env.MA_BROWSER_NO_LAUNCH, BB_BROWSER_HOME: process.env.BB_BROWSER_HOME };
+  // Never the real ~/.bb-browser: with its orange marker a launch would go to the user's own profile.
+  const home = mkdtempSync(join(tmpdir(), "ma-no-launch-"));
+  process.env.BB_BROWSER_HOME = home;
   t.after(() => {
-    if (previous === undefined) delete process.env.MA_BROWSER_NO_LAUNCH;
-    else process.env.MA_BROWSER_NO_LAUNCH = previous;
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    rmSync(home, { recursive: true, force: true });
   });
 
   await withFakeCdp(async (port) => {
@@ -103,10 +122,12 @@ test("a browser that ends before its port opens leaves its exit code and last st
   process.env.BB_BROWSER_HOME = join(root, "home");
   process.env.MA_BROWSER_EXECUTABLE = browser;
   process.env.MA_BROWSER_SYSTEMCTL = join(root, "no-systemctl");
+  // A free port, so the launcher's probe finds nothing and every attempt starts the fake.
+  const port = await freePort();
 
   fake("i=1; while [ $i -le 30 ]; do echo \"line $i\" >&2; i=$((i+1)); done; printf 'Missing X server or $DISPLAY' >&2; exit 21");
   for (const attempt of [1, 2]) {
-    assert.equal(await launchManagedBrowser(0, { mode: "headless" }), null);
+    assert.equal(await launchManagedBrowser(port, { mode: "headless" }), null);
     const problem = managedLaunchProblem();
     assert.equal(problem?.kind, "exited");
     assert.ok(problem.kind === "exited");
@@ -118,25 +139,79 @@ test("a browser that ends before its port opens leaves its exit code and last st
   }
 
   fake("kill -SEGV $$");
-  assert.equal(await launchManagedBrowser(0, { mode: "headless" }), null);
+  assert.equal(await launchManagedBrowser(port, { mode: "headless" }), null);
   assert.deepEqual(managedLaunchProblem(), { kind: "exited", exit: "signal SIGSEGV", stderr: [] });
 
   // Exit code 0: a browser already running on the profile took over. Not started again at once.
   fake("echo 'Opening in existing browser session.' >&2; exit 0");
   const before = started();
   for (let i = 0; i < 2; i++) {
-    assert.equal(await launchManagedBrowser(0, { mode: "headless" }), null);
+    assert.equal(await launchManagedBrowser(port, { mode: "headless" }), null);
     assert.deepEqual(managedLaunchProblem(), { kind: "handed_over", stderr: ["Opening in existing browser session."] });
   }
   assert.equal(started(), before + 1, "every further start would open one more tab over there");
 
   if (process.platform === "linux") {
-    assert.equal(await launchManagedBrowser(0, { mode: "headed", bypassGrace: true }), null);
+    assert.equal(await launchManagedBrowser(port, { mode: "headed", bypassGrace: true }), null);
     assert.deepEqual(managedLaunchProblem(), { kind: "no_display" });
     assert.equal(started(), before + 1, "nothing is started without a display");
   }
 
   process.env.MA_BROWSER_EXECUTABLE = join(root, "missing");
-  assert.equal(await launchManagedBrowser(0, { mode: "headless" }), null);
+  assert.equal(await launchManagedBrowser(port, { mode: "headless" }), null);
   assert.deepEqual(managedLaunchProblem(), { kind: "no_executable" });
+});
+
+// POSIX only: the stand-in browser is a shell script. Windows runs the same launcher code.
+test("the orange and the default managed browser start without automation flags; only the gray tier may use port 0 and headless", { skip: process.platform === "win32" }, async (t) => {
+  const { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const root = mkdtempSync(join(tmpdir(), "ma-launch-flags-"));
+  const names = ["BB_BROWSER_HOME", "MA_BROWSER_EXECUTABLE", "MA_BROWSER_NO_LAUNCH", "MA_BROWSER_SYSTEMCTL", "TMPDIR", "WAYLAND_DISPLAY", "DISPLAY"];
+  const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  for (const name of names) delete process.env[name];
+  // Records its arguments, then exits without opening a port: nothing real starts.
+  const argvFile = join(root, "argv");
+  writeFileSync(join(root, "browser.sh"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${argvFile}'\nexit 3\n`, { mode: 0o755 });
+  process.env.MA_BROWSER_EXECUTABLE = join(root, "browser.sh");
+  process.env.MA_BROWSER_SYSTEMCTL = join(root, "no-systemctl");
+  process.env.TMPDIR = join(root, "tmp");
+  mkdirSync(process.env.TMPDIR);
+  process.env.DISPLAY = ":999"; // headed, as the orange browser runs; the stand-in never connects
+  const argv = () => readFileSync(argvFile, "utf8").trim().split("\n");
+  const debugPort = (args: string[]) => Number(args.find((a) => a.startsWith("--remote-debugging-port="))?.split("=")[1]);
+
+  // Orange tier, even when a caller asks for port 0: a fixed non-zero port (ORANGE_CDP_PORT, or the next free odd one).
+  process.env.BB_BROWSER_HOME = join(root, "orange");
+  mkdirSync(join(root, "orange", "browser"), { recursive: true });
+  writeFileSync(join(root, "orange", "browser", "orange"), "");
+  assert.equal(await launchManagedBrowser(0, { mode: "headed", bypassGrace: true }), null);
+  const orange = argv();
+  assert.deepEqual(automationFlags(orange), [], orange.join(" "));
+  const port = debugPort(orange);
+  assert.ok(port >= ORANGE_CDP_PORT && port % 2 === 1, `orange port ${port}`);
+  assert.equal(readFileSync(join(root, "orange", "browser", "cdp-port"), "utf8"), String(port));
+  assert.ok(orange.includes("--restore-last-session"), "the orange tier restores its tabs after a restart");
+
+  // The default managed browser (the WIN tray's, on 19825 there) keeps the port it is given.
+  process.env.BB_BROWSER_HOME = join(root, "default");
+  const free = await freePort();
+  assert.equal(await launchManagedBrowser(free, { mode: "headed", bypassGrace: true }), null);
+  assert.deepEqual(automationFlags(argv()), [], argv().join(" "));
+  assert.equal(debugPort(argv()), free);
+  await assert.rejects(launchManagedBrowser(0, { mode: "headed", bypassGrace: true }), RangeError);
+
+  // Gray tier, exempt: a throwaway profile nobody signs in to. Port 0 gives each
+  // instance its own free port; headless keeps it off the user's screen.
+  await assert.rejects(launchIsolatedBrowser());
+  assert.deepEqual(automationFlags(argv()), ["--headless=new", "--remote-debugging-port=0"]);
+  assert.ok(!existsSync(join(root, "default", "browser", "orange")));
 });
