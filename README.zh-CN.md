@@ -83,7 +83,7 @@ Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '
 
 右键 →「发现并接管已有 Chrome」会列出本机所有可调试浏览器（打勾 = 已接管）；点击某一项即可接管，或点「全部接管」。失败时以气泡提示原因。
 
-Agent 可调用 `ma-browser mode status|headed|headless [--focus] --json` 或 MCP `browser_mode`（`mode` 参数同名）。切换不重启 daemon，原有标签页、独占租约与短 tab ID 保持有效。Windows 上默认也不重启浏览器，只是隐藏或显示窗口；Linux 上会重启浏览器，PID 会变，页面重新加载，填了没提交的内容会丢。别人的浏览器不能切换：用 `cdp attach` 接管的，或默认浏览器不是 ma 自己起的，`mode headed` 和 `mode headless` 会报 `unsupported`；只有一种例外，Windows 上用独立配置目录启动的本机浏览器，可以加 `--browser <id>` 隐藏或显示窗口。窗口已经是有头时，`--focus`（MCP 的 `focus: true`）只在 Windows 上生效。
+Agent 可调用 `ma-browser mode status|headed|headless [--focus] --json` 或 MCP `browser_mode`（`mode` 参数同名）。切换不重启 daemon，原有标签页、独占租约与短 tab ID 保持有效。Windows 上默认也不重启浏览器，只是隐藏或显示窗口；Linux 上会重启浏览器，PID 会变，页面重新加载，填了没提交的内容会丢。别人的浏览器不能切换：用 `cdp attach` 接管的，或默认浏览器不是 ma 自己起的，`mode headed` 和 `mode headless` 会报 `unsupported`；只有一种例外，Windows 上用独立配置目录启动的本机浏览器，可以加 `--browser <id>` 隐藏或显示窗口。窗口已经是有头时，`--focus`（MCP 的 `focus: true`）只在 Windows 上生效。`mode restart` 重启受管浏览器；会重启浏览器的切换都先拍标签快照（`tab snapshot`），拍不出就不重启，重启后按快照复原并比对。
 
 手工验证左键流程：托盘处于无头模式时，先运行 `.\scripts\check-windows-tray.ps1 -Mode headed -ExpectForeground -DelaySeconds 10`，再左键点击托盘图标，窗口即时弹出置前后检查通过。用其他程序盖住窗口后以 `-DelaySeconds 10` 重复一次。
 
@@ -187,7 +187,7 @@ ma-browser viewport 390x844 --dpr 3 --mobile --touch   # 按手机尺寸显示�
 
 `upload` 走 CDP `DOM.setFileInputFiles` 并触发 input/change；目标可以是 file input 的 ref、它的 label/外层容器，或隐藏 input 用 `"input[type=file]"` 选择器。路径可相对或绝对（含 Windows `C:\...`）；多文件要求 input 带 `multiple`，不匹配 `accept` 会报错（`--force` 跳过）。自定义上传组件常在 change 后读走文件并清空 input，`uploadedFiles` 可能为空而页面已显示文件——用 `snapshot` 确认。
 
-**在后台干活。** `open` 开的是后台标签，包括截图在内的所有命令都直接在后台标签上执行，不抢前台；`open --front` 会切到前台一次给你看。在 Linux（X11 和 Wayland）上，标签如果仍是浏览器的活动标签，`click`、`download` 这类真实的鼠标点击或触摸会让 Chromium 把窗口拉到前台。要避开，就在离开前把浏览器切到别的标签，或者只在后台标签上操作。Windows 不受影响。这是 Chromium 150 起 Linux 版的行为，没有开关。新标签会进标签组，组名用 `--group <name>` 指定，默认是运行命令时所在的 git 仓库名（不在仓库里就是文件夹名）；只在 ma-browser 自己起的浏览器里有，不会往你接入的浏览器里装扩展。页面自己开的新标签（`target=_blank`、`window.open`）也留在后台，列在 `openedTabs` 里；点击返回之后才开的也在后台，但不在其中，用 `tab list` 找。默认后台拦截下，无特性 `window.open` 会丢失 `window.opener` 和 `postMessage`；需要 OAuth 或支付回调时，给 `click`/`press` 传 `--allow-opener`（MCP 为 `allowOpener: true`）放行（会走浏览器原生打开，可能抢前台）。带窗口特性（宽高或 `popup` 等）的弹窗（多是登录窗口）和少数其他情况仍会到前台，完整列表见 [SKILL.md](skills/ma-browser/SKILL.md)。
+**在后台干活。** `open` 开的是后台标签，包括截图在内的所有命令都直接在后台标签上执行，不抢前台；`open --front` 会切到前台一次给你看。在 Linux（X11 和 Wayland）上，标签如果仍是浏览器的活动标签，`click`、`download` 这类真实的鼠标点击或触摸会让 Chromium 把窗口拉到前台。要避开，就在离开前把浏览器切到别的标签，或者只在后台标签上操作。Windows 不受影响。这是 Chromium 150 起 Linux 版的行为，没有开关。新标签会进标签组，组名用 `--group <name>` 指定，默认是运行命令时所在的 git 仓库名（不在仓库里就是文件夹名）；只在 ma-browser 自己起的浏览器里有，不会往你接入的浏览器里装扩展。`--no-group`（MCP `noGroup: true`）让新标签不进组；重开你自己的标签只用 `tab restore <快照>` 或 `--no-group`。`tab release` 交还的标签移出 agent 的组，会话过期时也不会关。页面自己开的新标签（`target=_blank`、`window.open`）也留在后台，列在 `openedTabs` 里；点击返回之后才开的也在后台，但不在其中，用 `tab list` 找。默认后台拦截下，无特性 `window.open` 会丢失 `window.opener` 和 `postMessage`；需要 OAuth 或支付回调时，给 `click`/`press` 传 `--allow-opener`（MCP 为 `allowOpener: true`）放行（会走浏览器原生打开，可能抢前台）。带窗口特性（宽高或 `popup` 等）的弹窗（多是登录窗口）和少数其他情况仍会到前台，完整列表见 [SKILL.md](skills/ma-browser/SKILL.md)。
 
 **手机版布局。** `viewport <宽>x<高>` 或 `viewport --device <name>`（`viewport devices` 列出全部预设，预设会同时换 UA）只改一个标签，刷新、跳转、daemon 重启后都还在，直到 `viewport reset`。`open <url> --viewport 390x844 --mobile` 在第一次加载前就生效。截图按物理像素。开着触屏模拟加载的页面，重置后 `'ontouchstart' in window` 仍为真，刷新后才消失。
 

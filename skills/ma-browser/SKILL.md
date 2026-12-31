@@ -47,14 +47,16 @@ allowed-tools: Bash(ma-browser:*)
 ma-browser mode status --json             # 查询当前模式和托盘状态
 ma-browser mode headed --focus --json     # 切到有头并置前窗口，供用户交互登录/过验证
 ma-browser mode headless --json           # 切回无头（不显示窗口）
+ma-browser mode restart --json            # 重启受管浏览器：先拍标签快照，重启后按快照复原并比对
 ```
 
-MCP 使用 `browser_mode`，参数 `mode` 为 `status`、`headed` 或 `headless`（默认 `status`，可选 `focus: true` 置前窗口）。切换不重启 daemon，标签页、独占租约和短 tab ID 都保留；只读会话仅可查询。
+MCP 使用 `browser_mode`，参数 `mode` 为 `status`、`headed`、`headless` 或 `restart`（默认 `status`，可选 `focus: true` 置前窗口）。切换不重启 daemon，标签页、独占租约和短 tab ID 都保留；只读会话仅可查询。
 
 - **Windows 上切换默认不重启浏览器**，只是隐藏或显示窗口，页面里没提交的内容也还在。
 - **Linux 上切换会重启浏览器**：PID 会变，页面重新加载，填了没提交的内容会丢。
 - **别人的浏览器不能切换**：用 `cdp attach` 接管的，或默认浏览器不是 ma 自己起的，`mode headed` 和 `mode headless` 会报 `unsupported`，`mode status` 照常能查。只有一种例外：Windows 上用独立配置目录启动的本机浏览器，可以加 `--browser <id>` 隐藏或显示窗口。
 - **窗口已经是有头时，`--focus`（MCP 的 `focus: true`）只在 Windows 上生效**，Linux 上不会把它带到前台。
+- **会重启浏览器的切换（Linux 上的 `headed`/`headless`、`restart`）先拍标签快照**，存进 `~/.bb-browser/backups/<日期>/`；拍不出完整快照就报 `snapshot_failed`，不重启。重启后按快照复原窗口、顺序、分组和组外标签，返回 `snapshotBefore`、`snapshotAfter` 和比对报告。不要用别的办法关掉或重启用户的浏览器。
 
 ## 快速开始
 
@@ -76,12 +78,14 @@ ma-browser close             # 完成后关闭 tab
 ma-browser open <url> --json                  # 默认开在后台；记下 data.tab，之后都带 --tab
 ma-browser open <url> --front                 # 打开时把这个标签切到前台一次，让用户看到在哪里干活
 ma-browser open <url> --group my-app          # 放进名为 my-app 的标签组，同名复用同一个组
+ma-browser open <url> --no-group              # 不进任何组
 ma-browser screenshot shot.png --tab <id>     # 后台标签直接截
 ```
 
 - **会抢前台的只有这几个**，外加下一条的 Linux 例外：`open --front`、`tab new --front`（只在打开时切一次）、`tab select`、`mode headed --focus`。MCP 里对应的是 `browser_open` 和 `browser_tab_new` 的 `front: true`、`browser_tab_select`、`browser_mode` 的 `focus: true`。只在用户要看的时候用，不要为了操作或截图去 `tab select`。
 - **Linux 上的例外**：在 Linux（X11 和 Wayland）上，标签如果仍是浏览器的活动标签，`click`、`download` 这类真实的鼠标点击或触摸会让 Chromium 把窗口拉到前台。要避开，就在离开前把浏览器切到别的标签，或者只在后台标签上操作。Windows 不受影响。这是 Chromium 150 起 Linux 版的行为，没有开关。
-- **标签组**：`open` 和 `tab new` 新开的标签都会进组。不写 `--group` 时，组名是当前目录所在 git 仓库的目录名，不在仓库里就是当前文件夹名（看的是运行 `ma-browser` 命令或 MCP server 的目录）。`open <url> --tab <id>` 不改已有标签的组，除非写了 `--group`。组里最后一个标签关掉，组就消失。
+- **标签组**：`open` 和 `tab new` 新开的标签都会进组。不写 `--group` 时，组名是当前目录所在 git 仓库的目录名，不在仓库里就是当前文件夹名（看的是运行 `ma-browser` 命令或 MCP server 的目录）。`open <url> --tab <id>` 不改已有标签的组，除非写了 `--group`。组里最后一个标签关掉，组就消失。加 `--no-group`（MCP 的 `noGroup: true`）新标签不进任何组，不能和 `--group` 同时用。
+- **重开用户自己的标签时，只能用 `tab restore <快照文件>`，或者 `open --no-group`**。不加 `--no-group` 的 `open` 会把用户原来不在组里的标签归进以目录命名的组。
 - 标签组只在 ma 自己起的浏览器里有（橙档、WIN 托管浏览器、隔离浏览器），靠一个临时加载的小扩展实现，浏览器退出就没了。用 `cdp attach` 接入的用户浏览器不装扩展，也不分组；写了 `--group` 时返回里会有 `groupWarning`，页面照常打开。
 - **页面自己开新标签**（`target=_blank` 链接、`window.open` 按钮）：`click`、`press`、`download` 会把新标签改在后台打开；`click` 和 `press` 返回的 `openedTabs` 里有它的短 ID，直接用 `--tab` 操作。点击返回之后页面才去开的（比如 `setTimeout` 里的 `window.open`）也留在后台，但不在这次的 `openedTabs` 里，用 `tab list` 找。默认后台拦截下，无特性 `window.open` 拿到的是占位句柄，新标签里的 `window.opener` 为 `null`，`postMessage` 回调不会送达父页；OAuth 登录、支付弹窗等需要真实 `window.opener` 和 `postMessage` 时，给 `click` 或 `press` 传 `--allow-opener`（MCP 为 `allowOpener: true`）显式放行（会走浏览器原生打开，可能抢前台）。
 - **拦不住、仍会抢前台的情况**：`window.open` 带窗口特性（宽高或 `popup` 等）的弹窗（多是第三方登录窗口）、`rel=opener` 链接、先开空白窗口再写内容、`blob:`/`data:` 地址、表单提交到新标签、跨站 iframe 里的链接。只是要看那个地址时，不要点，改用 `ma-browser open <链接地址>`（地址用 `get url @N` 读）。
@@ -286,8 +290,15 @@ ma-browser tab close            # 关闭当前 tab（只限本会话打开或认
 ma-browser tab close 3          # 关闭第 3 个 tab（按 index）
 ma-browser tab close --id 123   # 关闭指定 tabId 的 tab
 ma-browser tab claim --id 123 --intent "核对订单"  # 独占 tab（其他 agent 操作会被拒绝）
-ma-browser tab release --id 123                  # 释放独占
+ma-browser tab release --id 123                  # 交还标签：释放独占，移出 agent 的组，会话过期时也不会关它
+ma-browser tab snapshot                          # 拍下窗口、标签、顺序、分组和组外标签，存进 ~/.bb-browser/backups/<日期>/
+ma-browser tab restore <file>                    # 按快照原样复原，再拍一次并比对
+ma-browser tab compare <before> <after>          # 比对两个快照
 ```
+
+- 快照记下每个标签的网址、标题、顺序、所在窗口、是否固定，以及分组名、颜色、是否折叠和哪些标签不在组里。分组靠 ma 自己起的浏览器里的扩展读取，用 `cdp attach` 接入的浏览器拍不了快照，报 `snapshot_failed`。
+- `tab restore` 让浏览器和快照一致：已开着的同网址标签留用，缺的补开，**快照里没有的标签会被关掉**，所以只用当次重启前拍的快照。组外的标签不进任何组，复原出的标签不归任何 agent 会话。比对报告把单页应用里打开的模块、填了一半的表单这类页面内状态单独列出，不算差异。
+- MCP 用 `browser_tab_snapshot`：`command` 为 `save`、`restore`（带 `file`）或 `compare`（带 `files: [before, after]`）。
 
 ### 截图
 
@@ -477,13 +488,13 @@ export BB_SESSION_SCOPE=no-eval          # 可选：read-only / no-eval，只能
 ma-browser open https://example.com --json          # 记下 data.tab
 ma-browser tab claim --id <tab> --intent "填表"      # 长任务先独占，防止别的 agent 误操作
 # ... snapshot / click / fill ...
-ma-browser tab release --id <tab>
-ma-browser tab close --id <tab>
+ma-browser tab close --id <tab>                     # 用完关掉；要把标签留给用户，改用 tab release
 ```
 
 - 独占的 tab 被其他会话操作时返回 `exclusively held by another session`，换一个 tab 即可，不要重试抢占。
 - 独占有 TTL：持有者闲置 30 分钟（`BB_LEASE_TTL_MINUTES`）后自动释放。持有者已经不在时（例如 MCP 重启换了会话 ID）可以 `ma-browser tab release --id <tab> --force` 立即释放。
-- 会话闲置 24 小时（`BB_SESSION_IDLE_HOURS`）后失效：释放它的独占，并关掉它自己 open 的 tab（别人开的 tab、浏览器的最后一个 tab 不关）。
+- 会话闲置 24 小时（`BB_SESSION_IDLE_HOURS`）后失效：释放它的独占，并关掉它自己 open 的 tab（别人开的 tab、已经 `tab release` 交还的 tab、浏览器的最后一个 tab 不关）。
+- `tab release` 把标签完全交还给用户：清掉“谁打开的”记录，把它移出 agent 建的组，组空了就从“已保存的标签组”里消失。用完的标签要么 `tab close`，要么 `tab release`。
 - 不同会话仍共享 Cookie：账号隔离需要另一个 profile/daemon。
 
 ## 并发操作

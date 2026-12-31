@@ -168,7 +168,7 @@ await runBatch4(async (h) => {
         if (args[0] === "screenshot") assert.ok(existsSync(join(h.home, args[1])) && readPng(join(h.home, args[1])).width > 0, line);
       }
     }
-    assert.equal(ran.length, 17, "every example, no more");
+    assert.equal(ran.length, 18, "every example, no more");
     console.log(`  ${ran.length} examples ran:\n    ${ran.join("\n    ")}`);
 
     // Other output that names a tab uses the short ID as well.
