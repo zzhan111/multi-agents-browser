@@ -5,6 +5,13 @@
 > `bb-browser` wording and upstream links (github.com/epiral/bb-browser) for
 > historical accuracy. New entries use the new names.
 
+## [0.14.6](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.5...v0.14.6) (2026-12-31)
+
+
+### Bug Fixes
+
+* **launcher:** start the orange browser on fixed port 19901, never port 0 ([57d2714](https://github.com/zzhan111/multi-agents-browser/commit/57d271461b8dda14dac01e2d3158baad3582f933))
+
 ## [0.14.5](https://github.com/zzhan111/multi-agents-browser/compare/v0.14.4...v0.14.5) (2026-12-30)
 
 
