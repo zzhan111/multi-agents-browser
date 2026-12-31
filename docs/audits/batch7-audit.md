@@ -6,7 +6,7 @@ Chromium sets `navigator.webdriver=true` when it starts with `--remote-debugging
 
 ## How to measure
 
-`docs/audits/measure.sh` from batch 6, unchanged, on omega without display variables. It prints each metric with the command that produced it. Unit tests run with `BB_BROWSER_HOME` pointing at a throwaway directory on omega (see "Unit tests read the real home" below); CI has no real home, so it needs nothing.
+`docs/audits/measure.sh` from batch 6, unchanged, on omega without display variables. It prints each metric with the command that produced it. Every unit-test process now gets a throwaway `BB_BROWSER_HOME` by itself (see "Unit tests read the real home" below), so nothing needs to be set around the command.
 
 ## Baseline (before, 368cc81)
 
@@ -60,33 +60,52 @@ All in `packages/shared/src/browser-launcher.ts` unless noted.
 - The orange tier no longer adopts a debuggable browser it finds on its port unless it is its own (the `debugger-url` it recorded). Before, port 0 skipped that probe; with a fixed port, a test daemon in the orange tier would otherwise drive the user's real orange once that holds 19901.
 - A taken port is logged with its holder: `port 19901 is occupied (by another process)` or `(by a debuggable browser that is not this managed browser); using 19903 instead`.
 - The orange tier restores its last session on every start (`--restore-last-session`), not only once `mode.json` exists. omega's orange has no `mode.json`, so a restart used to open `about:blank` and lose its tabs, which item 5 forbids.
+- The argument list moved into `managedBrowserArgs()`, a pure function with the platform as a parameter, so one test checks the Linux and the Windows stealth arguments on any machine (item 6).
+
+## Side effect of restoring the session
+
+After the browser is killed hard (SIGKILL), `--restore-last-session` also brings back the page that hung it, so every restart hangs again on that page. No new mechanism for it in this batch. The way out is to start the daemon once with `MA_BROWSER_RESTORE_SESSION=0`, which opens `about:blank` instead of the old tabs; on omega `systemctl --user set-environment MA_BROWSER_RESTORE_SESSION=0`, `systemctl --user restart ma-browser-daemon`, and `systemctl --user unset-environment MA_BROWSER_RESTORE_SESSION` afterwards. SKILL.md has the same steps under 故障排查, as something the agent tells the user to do.
 
 Why the additions cannot be dropped: the constant is the change itself; without the ownership check the fixed port makes tests and second daemons attach to the user's browser; without the restore default the upgrade restart loses tabs; the log reason is item 4.
 
 ## Unit tests read the real home (found and fixed)
 
-`MA_BROWSER_NO_LAUNCH=1 makes launchManagedBrowser a no-op` ran without its own `BB_BROWSER_HOME`. On omega the real `~/.bb-browser/browser/orange` marker made it an orange launch, which with this batch's first draft started the real Chromium on the real orange profile (12-30 20:06 EST). Chromium handed the command line to the running orange (pid 28538) and exited; the launcher had already written `cdp-port`/`browser-pid` into the real directory and created `chrome-config/`. Those three were restored or removed at once (cdp-port 36539, browser-pid 28538); 28538 kept running and the daemon stayed connected. The handover probably opened one `chrome://newtab` tab in the real orange, which was left for the user to close. The test now uses a temp home, and the local unit runs in this batch set `BB_BROWSER_HOME` to a throwaway directory.
+`MA_BROWSER_NO_LAUNCH=1 makes launchManagedBrowser a no-op` ran without its own `BB_BROWSER_HOME`. On omega the real `~/.bb-browser/browser/orange` marker made it an orange launch, which with this batch's first draft started the real Chromium on the real orange profile (12-30 20:06 EST). Chromium handed the command line to the running orange (pid 28538) and exited; the launcher had already written `cdp-port`/`browser-pid` into the real directory and created `chrome-config/`. Those three were restored or removed at once (cdp-port 36539, browser-pid 28538); 28538 kept running and the daemon stayed connected. The handover probably opened one `chrome://newtab` tab in the real orange, which was left for the user to close.
+
+Setting `BB_BROWSER_HOME` around `pnpm test` did not protect anything afterwards: `turbo.json` runs tasks in strict env mode, which drops `BB_BROWSER_HOME`, `TMPDIR`, `XDG_CONFIG_HOME` and `MA_BROWSER_NO_LAUNCH` before the tests start. Two fixes:
+
+- `turbo.json` passes these four through to the `test` task (`passThroughEnv`; they do not change the cache key).
+- `scripts/lib/test-home.mjs` is preloaded into every unit-test process (`tsx --import` in each package's `test` script). Without `BB_BROWSER_HOME` the run gets a fresh temporary home, removed when the runner exits; `BB_BROWSER_HOME` set to the real `~/.bb-browser` fails before any test starts (`unit tests refuse BB_BROWSER_HOME=/home/omega/.bb-browser: that is the real ma-browser home`). Test files inherit the runner's home, and `DAEMON_DIR`, the fallback when a test deletes the variable, is read from it at import time, so no test can reach the real home.
+
+Check: the full unit suite run twice on omega, once with an outer `BB_BROWSER_HOME` and once with none, left `~/.bb-browser/browser/` the same (file list, and the hashes of `browser-pid`, `cdp-port`, `debugger-url` and `orange`; `profile/` belongs to the running browser and is not compared). A passing run leaves no `ma-test-home-*` on omega or WIN. A run that turbo stops part-way (one package fails, the others are killed) skips their exit handlers and can leave an empty `ma-test-home-*` and a test daemon behind; that happened once on WIN in the negative check above and was cleaned by hand.
+
+The test that started it now also uses a temporary home of its own.
 
 ## The new check (item 6)
 
-`packages/shared/src/__tests__/browser-launcher.test.ts`, "the orange and the default managed browser start without automation flags; only the gray tier may use port 0 and headless". A stand-in browser records its arguments:
+Two tests in `packages/shared/src/__tests__/browser-launcher.test.ts`:
+
+- "the managed browser's command line has a fixed port and no automation flags, on Linux and in each Windows mode" runs on every platform. It builds the argument list with `managedBrowserArgs()` for linux, win32 and darwin, headed and headless, with and without session restore, and fails on port 0, a pipe, `--enable-automation` or headless; native headless must add exactly `--headless=new`. It covers the Windows stealth branch on Linux CI too, which the launcher itself only takes on win32.
+- "the orange and the default managed browser start without automation flags; only the gray tier may use port 0 and headless" runs the real launcher against a stand-in browser that records its arguments:
 
 - orange, called with port 0: no `--remote-debugging-port=0`, pipe, `--enable-automation` or headless; the port is 19901 (or the next free odd one) and equals `cdp-port`; it restores its session.
 - the default managed browser (the WIN tray's): no automation flags; keeps the port it is given; port 0 is refused.
 - gray, exempt by name: exactly `--headless=new` and `--remote-debugging-port=0`. It is a throwaway profile nobody signs in to; port 0 gives each instance its own free port and headless keeps it off the user's screen.
 
-Counterexample: changing the argument back to `"--remote-debugging-port=0"` fails the test with `+ actual - expected  + [ '--remote-debugging-port=0' ]  - []`. The orange e2e (`scripts/e2e-batch3-tiers.mjs`) also checks the live command line: fixed odd port ≥ 19901, no `=0`, pipe or `--enable-automation`.
+Skipped on Windows: the launcher test above, 1 of the 2 new tests, because its stand-in browser is a shell script and Windows cannot spawn a script as an executable; the argument list it would check is covered there by the first test. The WIN unit run (`cmd /c pnpm.cmd test`) skips 5 tests in all, every one in `@ma-browser/shared` and every one for the same reason, a shell-script stand-in or a POSIX-only path: this launcher test, "a browser that ends before its port opens …", "both launchers have Local State in place …", "without a display the user manager is asked again …" and "bin/ma-browser runs the CLI next to it …" (#66). The first four existed before this batch.
+
+Counterexamples: changing the port argument back to `"--remote-debugging-port=0"` fails both tests on Linux (`+ [ '--remote-debugging-port=0' ]  - []`). Putting `"--remote-debugging-port=0"` into the Windows stealth branch only fails the first test on Linux (`win32 headed restore=false: …  + [ '--remote-debugging-port=0' ]`) and fails the WIN unit run too (`@ma-browser/shared:test: ✖ the managed browser's command line has a fixed port and no automation flags … win32 headed restore=false: … + [ '--remote-debugging-port=0' ]`, `ℹ fail 1`, exit 1). CI's `windows` job runs the same unit tests (`turbo run test --concurrency=1` on windows-latest), and the Linux `check` job now fails on it too; neither was triggered with the broken code, since the branch is not pushed before review. The orange e2e (`scripts/e2e-batch3-tiers.mjs`) also checks the live command line: fixed odd port ≥ 19901, no `=0`, pipe or `--enable-automation`.
 
 ## Before / after
 
-Both columns from `docs/audits/measure.sh` on omega. Timings are from one back-to-back pair (base worktree, then branch); a lone run varied between 42 s and 76 s on this machine, the pair within 0.3 s. The baseline re-measured at 68.2 s against 68.5 s first, within the contract's 10 %.
+Both columns from `docs/audits/measure.sh` on omega. Timings are from one back-to-back pair (base worktree, then branch); a lone run varied between 42 s and 76 s on this machine, the pair within 0.3 s. The baseline re-measured at 68.2 s against 68.5 s first, within the contract's 10 %. Timings are from 57d2714; the later commit only adds a test that takes under 3 ms and the test-home preload.
 
 | metric | before (368cc81) | after (batch 7 code) | change |
 | --- | --- | --- | --- |
-| TS source lines | 23280 | 23295 | +15 (fixed port, ownership check, port-0 guard, log reason, restore default; minus the port-0 branch) |
-| TS test lines | 10623 | 10698 | +75 (the item 6 check and a free-port helper) |
-| scripts and bin lines | 10051 | 10055 | +4 (orange e2e asserts the port) |
-| unit tests | 408, 0 fail | 409, 0 fail (omega and WIN) | +1 |
+| TS source lines | 23280 | 23315 | +35 (fixed port, ownership check, port-0 guard, log reason, restore default, the argument builder's signature; minus the port-0 branch) |
+| TS test lines | 10623 | 10718 | +95 (the two item 6 tests and a free-port helper) |
+| scripts and bin lines | 10051 | 10075 | +24 (orange e2e asserts the port; `scripts/lib/test-home.mjs`) |
+| unit tests | 408, 0 fail | 410, 0 fail (omega 9 skipped, WIN 5 skipped) | +2 |
 | unit test time | 68.2 s | 68.5 s | +0.3 s |
 | build | 6.0 s | 6.4 s | +0.4 s |
 | dependencies, CLI commands, MCP tools, tool tokens | 32, 40, 48, 7464 | 32, 40, 48, 7464 | 0 |
