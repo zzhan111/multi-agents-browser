@@ -23,7 +23,7 @@ import { uploadCommand } from "./commands/upload.js";
 import { downloadCommand } from "./commands/download.js";
 import { remoteCommand } from "./commands/remote.js";
 import { evalCommand } from "./commands/eval.js";
-import { tabCommand } from "./commands/tab.js";
+import { snapshotReportLines, tabCommand } from "./commands/tab.js";
 import { cdpCommand } from "./commands/cdp.js";
 import { isolatedCommand } from "./commands/isolated.js";
 import { frameCommand, frameMainCommand } from "./commands/frame.js";
@@ -75,8 +75,9 @@ ma-browser - AI Agent 浏览器自动化工具
 
 浏览器操作：
   mode [status|headed|headless] 查询或切换有头/无头模式（支持 --browser <id|all>）
+  mode restart                 重启受管浏览器：先拍标签快照（拍不出就不重启），重启后按快照复原并比对
   open <url> [--tab <id>]      打开 URL（默认开在后台新标签，不影响用户正在看的内容）
-                               --front 打开时切到前台一次；--group <name> 放进标签组
+                               --front 打开时切到前台一次；--group <name> 放进标签组，--no-group 不进组
                                --viewport 390x844 [--dpr 3] [--mobile] [--touch] 或
                                --device <name>：第一次加载就按手机尺寸
   snapshot [-i] [-c] [-d <n>]  获取页面快照（--highlight 画出编号框）
@@ -108,7 +109,10 @@ ma-browser - AI Agent 浏览器自动化工具
 标签页：
   tab [list|new|close|<n>]     管理标签页（tab new 的选项同 open）
   tab select <id>              把标签切到前台，会打断用户，只在用户要看时用
-  tab claim|release [--id]     独占/释放标签页（多 agent 互不干扰）
+  tab claim|release [--id]     独占/释放标签页（多 agent 互不干扰）；release 后标签归用户，移出 ma 建的组
+  tab snapshot                 拍下窗口、标签、顺序、分组和组外标签，存进 ~/.bb-browser/backups/<日期>/
+  tab restore <file>           按快照原样复原：组外的标签不进任何组，组名和颜色照旧，快照里没有的标签会关掉
+  tab compare <before> <after> 比对两个快照，页面内状态单独列出
   status                       查看 daemon 与已接管浏览器状态
 
 浏览器（多实例并行）：
@@ -146,6 +150,7 @@ ma-browser - AI Agent 浏览器自动化工具
   --tab <tabId>        指定操作的标签页 ID（标签在后台也能操作，不用先切过去）
   --group <name>       标签组名，同名复用（open、tab new）。不写时用当前目录所在 git 仓库的
                        目录名，不在仓库里用当前目录名
+  --no-group           新标签不进任何组（open、tab new）。重开用户自己的标签时必须用它，或用 tab restore
   --remote <name>      命令发给登记过的远程 daemon（也可设 MA_BROWSER_REMOTE）
   --browser <id>       未指定 --tab 时把命令/新标签页路由到该浏览器（cdp list 的 ID）
   --mcp                启动 MCP server（用于 Claude Code / Cursor 等 AI 工具）
@@ -193,7 +198,7 @@ const COMMAND_OPTIONS = new Set([
   "--interactive", "--compact", "--depth", "--selector", "--highlight", "--days", "--id", "--out", "--ssh", "--daemon-json",
   ...VALUE_OPTIONS, "--intent", "--allow-opener", "--method", "--body", "--body-file", "--headers", "--headers-file", "--output",
   "--status", "--with-body", "--abort", "--clear", "--force", "--front", "--focus", "--native", "--shared", "--headed", "--all",
-  "--allow-remote", "--mobile", "--touch",
+  "--allow-remote", "--mobile", "--touch", "--no-group",
 ]);
 const SHORT_OPTIONS: Record<string, string> = { "-h": "--help", "-v": "--version", "-i": "--interactive", "-c": "--compact", "-d": "--depth", "-s": "--selector" };
 
@@ -437,8 +442,8 @@ async function main(): Promise<void> {
     switch (parsed.command) {
       case "mode": {
         const action = parsed.args[0] ?? "status";
-        if (!["status", "headed", "headless"].includes(action) || parsed.args.length > 1) {
-          throw usageError("Invalid mode arguments", ["用法：ma-browser mode [status|headed|headless] [--browser <id|all>] [--focus]"]);
+        if (!["status", "headed", "headless", "restart"].includes(action) || parsed.args.length > 1) {
+          throw usageError("Invalid mode arguments", ["用法：ma-browser mode [status|headed|headless|restart] [--browser <id|all>] [--focus]"]);
         }
         const focus = process.argv.includes("--focus");
         const nativeHeadless = process.argv.includes("--native");
@@ -469,9 +474,11 @@ async function main(): Promise<void> {
             if (result.action) console.log(`下一步：${result.action}`);
           } else {
             const detail = result.changed
-              ? (result.restarted ? "已重启浏览器完成切换：标签页已保留，页面重新加载，没提交的内容会丢" : "已无损切换，标签页与页面状态已保留")
+              ? (result.restarted ? "已重启浏览器：标签页按重启前的快照复原，页面重新加载，没提交的内容会丢" : "已无损切换，标签页与页面状态已保留")
               : "当前已是该模式";
             console.log(`浏览器模式：${label}（${detail}）；托盘：${result.trayRunning ? "运行中" : "未运行"}`);
+            if (result.snapshotBefore) console.log(`重启前的快照：${result.snapshotBefore}\n重启后的快照：${result.snapshotAfter}`);
+            if (result.restartReport) for (const line of snapshotReportLines(result.restartReport)) console.log(line);
           }
           if (detailResult.browserModes && detailResult.browserModes.length > 0) {
             for (const b of detailResult.browserModes) {
@@ -492,7 +499,7 @@ async function main(): Promise<void> {
       case "open": {
         const url = parsed.args[0];
         if (!url) {
-          throw usageError("Missing argument: url", ["用法：ma-browser open <url> [--tab current|<tabId>] [--group <name>] [--front] [--viewport <宽>x<高> [--dpr <n>] [--mobile] [--touch] | --device <name>]"]);
+          throw usageError("Missing argument: url", ["用法：ma-browser open <url> [--tab current|<tabId>] [--group <name> | --no-group] [--front] [--viewport <宽>x<高> [--dpr <n>] [--mobile] [--touch] | --device <name>]"]);
         }
         // 解析 --tab 参数
         const tabIndex = process.argv.findIndex(a => a === "--tab");

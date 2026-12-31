@@ -15,6 +15,7 @@
 import path from "node:path";
 import {
   browserIdFor,
+  compareTabSnapshots,
   errorResponse,
   currentManagedBrowserDir,
   isManagedDebugger,
@@ -38,6 +39,7 @@ import {
   readPersistedBrowserMode,
   resolveInitialBrowserMode,
   sameUserDataDir,
+  saveTabSnapshot,
   windowsStealth,
   writePersistedBrowserMode,
   type BrowserDisplayMode,
@@ -50,6 +52,8 @@ import {
   type Request,
   type Response,
   type ResponseData,
+  type TabSnapshot,
+  type TabSnapshotReport,
   type ViewportSettings,
   type WindowModeDriver,
 } from "@ma-browser/shared";
@@ -66,7 +70,7 @@ import type { AgentSession, SessionManager } from "./session-state.js";
 import type { StateStore } from "./state-store.js";
 import { launchProblemError } from "./launch-problem.js";
 import { NewTabGuard } from "./new-tab-guard.js";
-import { TabGroups } from "./tab-groups.js";
+import { TabGroups, type ReconcileResult } from "./tab-groups.js";
 import { READ_PAGE_SIZE, READ_PAGE_VIEWPORT, ViewportStore, applyViewport, clearViewport, viewportTookEffect, type TabViewport } from "./viewport-emulation.js";
 
 /** Attached browsers, re-attached on the next daemon start (e.g. after a tray mode switch). */
@@ -636,6 +640,69 @@ export class BrowserPool {
     const tab = this.tabManager.getTab(targetId);
     if (tab) tab.group = name;
     return null;
+  }
+
+  /**
+   * An agent is done with the tab (tab release): take it out of the group the
+   * daemon put it in, so the group goes away with its last agent tab instead
+   * of staying among Chrome's saved tab groups. Groups the user made keep
+   * their tabs. Best effort: the release itself never fails on it.
+   */
+  async ungroupReleasedTab(targetId: string): Promise<void> {
+    const tab = this.tabManager.getTab(targetId);
+    if (!tab?.group) return;
+    try {
+      const conn = await this.connFor(targetId);
+      if (await this.mayExtend(conn)) await this.tabGroups.ungroupOwn(conn, targetId);
+      tab.group = undefined;
+    } catch (err) {
+      if (err instanceof CommandCancelledError) throw err;
+      console.warn(`[Daemon] Could not take released tab ${tab.shortId} out of group "${tab.group}": ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tab snapshots (see packages/shared/src/tab-snapshot.ts)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Record what the browser shows and save it under backups/<date>/. Throws a
+   * HintedError when it cannot be complete (no extension, or tabs it did not
+   * see), so a caller about to restart the browser stops instead.
+   */
+  async saveTabSnapshot(label: string, browser?: string): Promise<{ snapshot: TabSnapshot; file: string }> {
+    const conn = browser ? this.find(browser) : this.main;
+    if (!conn?.connected) {
+      throw new HintedError("snapshot_failed", `Browser ${browser ?? this.main.browserId} is not connected`, "浏览器没连上，拍不了标签快照。", "ma-browser status");
+    }
+    if (!(await this.mayExtend(conn))) {
+      throw new HintedError("snapshot_failed", `Browser ${conn.browserId} was not started by ma-browser`, "只有 ma-browser 自己起的浏览器能拍标签快照（要装标签组扩展），这个浏览器不能。", "ma-browser cdp list");
+    }
+    let raw: Pick<TabSnapshot, "windows" | "groups">;
+    try {
+      raw = await this.tabGroups.snapshot(conn);
+    } catch (err) {
+      if (err instanceof CommandCancelledError) throw err;
+      throw new HintedError("snapshot_failed", `Could not read the tabs: ${err instanceof Error ? err.message : String(err)}`, "读不到浏览器的标签和分组，没拍成快照。", "ma-browser status");
+    }
+    const seen = new Set(raw.windows.flatMap((w) => w.tabs.map((t) => t.targetId)));
+    const unseen = (await conn.getTargets()).filter((t) => t.type === "page" && !/^(devtools|chrome-extension):/.test(t.url) && !seen.has(t.id));
+    if (unseen.length) {
+      throw new HintedError("snapshot_failed", `The snapshot misses ${unseen.length} tab(s): ${unseen.map((t) => t.url).join(", ")}`, "快照里少了标签，不完整，不能拿来复原。", "ma-browser tab list");
+    }
+    const snapshot: TabSnapshot = { version: 1, takenAt: new Date().toISOString(), browser: conn.browserId, ...raw };
+    return { snapshot, file: saveTabSnapshot(snapshot, label) };
+  }
+
+  /** Make the browser show `snapshot` again, then record and compare what it shows. */
+  async restoreTabSnapshot(snapshot: TabSnapshot, browser?: string): Promise<{ result: ReconcileResult; after: string; report: TabSnapshotReport }> {
+    const conn = browser ? this.find(browser) : this.main;
+    if (!conn?.connected || !(await this.mayExtend(conn))) {
+      throw new HintedError("snapshot_failed", `Browser ${browser ?? this.main.browserId} cannot be restored`, "只有已连上、由 ma-browser 自己起的浏览器能按快照复原。", "ma-browser cdp list");
+    }
+    const result = await this.tabGroups.reconcile(conn, snapshot);
+    const after = await this.saveTabSnapshot("after-restore", browser);
+    return { result, after: after.file, report: compareTabSnapshots(snapshot, after.snapshot) };
   }
 
   // ---------------------------------------------------------------------------
@@ -1566,7 +1633,7 @@ export class BrowserPool {
   }
 
   private async switchManagedMain(
-    action: BrowserDisplayMode,
+    action: BrowserDisplayMode | "restart",
     wantNative: boolean,
     focus: boolean,
     sessions?: SessionManager,
@@ -1575,6 +1642,8 @@ export class BrowserPool {
     if (!current.connected || current.mode === null) {
       throw new HintedError("mode_busy", "Mode switch cancelled: the managed browser connection changed", "受管浏览器的连接刚刚变了，等几秒再切换。", "ma-browser mode status");
     }
+    // Restart in the mode it is in, through the same snapshot-first path as a switch.
+    if (action === "restart") return this.hotSwapMainBrowser(current.mode, current.backend === "native" && current.mode === "headless", focus, sessions);
     const canStealth = this.platform === "win32" && current.backend === "stealth" && !(wantNative || this.platform !== "win32");
     if (canStealth) {
       const pid = await this.resolveManagedPid();
@@ -1630,8 +1699,8 @@ export class BrowserPool {
       return ok(request.id, { browserMode: mainStatus, browserModes: modes });
     }
 
-    if (action !== "headed" && action !== "headless") {
-      return errorResponse(request.id, "bad_request", `Invalid browser mode: ${String(action)}`, "浏览器模式只能是 headed 或 headless。", "ma-browser mode status");
+    if (action !== "headed" && action !== "headless" && action !== "restart") {
+      return errorResponse(request.id, "bad_request", `Invalid browser mode: ${String(action)}`, "浏览器模式只能是 headed 或 headless（或 restart 重启）。", "ma-browser mode status");
     }
     if (this.modeSwitchInFlight) {
       return errorResponse(request.id, "mode_busy", "Another browser mode switch is in progress", "已有一次模式切换在执行，等它结束后再试。", "ma-browser mode status");
@@ -1654,6 +1723,10 @@ export class BrowserPool {
         );
         const { modes } = await this.inspectAllBrowserModes(browserMode.trayRunning);
         return ok(request.id, { browserMode, browserModes: modes });
+      }
+
+      if (action === "restart") {
+        return errorResponse(request.id, "unsupported", "Only the managed browser restarts", "mode restart 只重启 ma-browser 受管浏览器，不带 --browser。", "ma-browser mode restart");
       }
 
       if (targetRef === "all") {
@@ -1758,9 +1831,13 @@ export class BrowserPool {
   }
 
   /**
-   * Restart ONLY the managed browser under the live daemon, snapshotting open
-   * page URLs, backfilling any tabs dropped by Chrome session restore, and
-   * rebinding pre-existing `shortId`s & session cursors to the new targets.
+   * Restart ONLY the managed browser under the live daemon. The only path
+   * that closes it: a complete tab snapshot is saved first, and without one
+   * the browser is not touched (scripts/check-restart-guard.mjs keeps it the
+   * only path). After the restart the browser is made to match the snapshot
+   * (windows, order, groups, pinned tabs, tabs in no group), short IDs and
+   * session cursors move to the new targets, and a second snapshot is
+   * compared with the first.
    */
   private async hotSwapMainBrowser(
     targetMode: BrowserDisplayMode,
@@ -1789,9 +1866,15 @@ export class BrowserPool {
         throw new HintedError("mode_busy", "Mode switch cancelled: browser requests were still pending", "仍有浏览器请求在执行，已取消模式切换。等它们结束后再切换。", "ma-browser mode status");
       }
 
-      // 2. Snapshot all live page tabs of `main` so none can be lost.
-      const beforePages = (await this.main.getTargets().catch(() => [])).filter((t) => t.type === "page");
-      const snapshots = beforePages.map((t) => ({ oldTargetId: t.id, url: t.url, viewport: this.viewports.get(t.id) }));
+      // 2. A complete snapshot first: when it cannot be taken this throws and
+      //    nothing below runs, so the browser keeps running as it is.
+      const before = await this.saveTabSnapshot("before-restart");
+      const oldIds = before.snapshot.windows.map((w) => w.tabs.map((t) => t.targetId));
+      const viewports = new Map<string, TabViewport>();
+      for (const id of oldIds.flat()) {
+        const viewport = id ? this.viewports.get(id) : undefined;
+        if (id && viewport) viewports.set(id, viewport);
+      }
       const oldPid = await this.resolveManagedPid();
       const previousPort = this.main.port;
 
@@ -1833,79 +1916,47 @@ export class BrowserPool {
       this.main.repoint(launched.host, launched.port);
       await this.main.connect();
 
-      // 5. Reconcile restored targets against pre-switch snapshot & rebind shortIds.
-      const afterPages = (await this.main.getTargets().catch(() => [])).filter((t) => t.type === "page");
-      const unclaimed = [...afterPages];
-      const reboundOldIds = new Map<string, string>();
-
-      const bindPair = (oldId: string, newId: string) => {
-        const rebound = this.tabManager.rebindTab(oldId, newId);
-        if (rebound) {
-          rebound.browserId = this.main.browserId;
-        }
-        sessions?.remapTarget(oldId, newId);
-        reboundOldIds.set(oldId, newId);
-      };
-
-      const isBlankLike = (u: string) => !u || u === "about:blank" || u.startsWith("chrome://newtab");
-
-      // Pass 1: exact URL match for non-blank pages.
-      const remainingSnaps: typeof snapshots = [];
-      for (const snap of snapshots) {
-        if (!isBlankLike(snap.url)) {
-          const idx = unclaimed.findIndex((t) => t.url === snap.url);
-          if (idx >= 0) {
-            const [matched] = unclaimed.splice(idx, 1);
-            bindPair(snap.oldTargetId, matched.id);
-            continue;
+      // 5. Chrome restores its own session first (it keeps each tab's history);
+      //    wait for it to settle, then make the browser match the snapshot.
+      let count = -1;
+      for (let stable = 0, i = 0; stable < 4 && i < 40; i++) {
+        const now = (await this.main.getTargets().catch(() => [])).filter((t) => t.type === "page").length;
+        stable = now === count ? stable + 1 : 0;
+        count = now;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      const restored = await this.restoreTabSnapshot(before.snapshot).catch((err) => {
+        if (err instanceof CommandCancelledError) throw err;
+        throw new HintedError(
+          "restore_failed",
+          `The browser restarted but was not put back as the snapshot shows: ${err instanceof Error ? err.message : String(err)}`,
+          `浏览器已经重启，但没能按重启前的快照复原。快照在 ${before.file}，可以再按它复原一次。`,
+          `ma-browser tab restore ${shellArg(before.file)}`,
+        );
+      });
+      const reboundOldIds = new Set<string>();
+      for (const [i, row] of oldIds.entries()) {
+        for (const [j, oldId] of row.entries()) {
+          const newId = restored.result.targets[i]?.[j];
+          if (!oldId || !newId) continue;
+          const rebound = this.tabManager.rebindTab(oldId, newId);
+          if (rebound) rebound.browserId = this.main.browserId;
+          sessions?.remapTarget(oldId, newId);
+          reboundOldIds.add(oldId);
+          const viewport = viewports.get(oldId);
+          if (viewport) {
+            await this.setViewport(newId, viewport.settings, viewport.owner).catch((err) => {
+              console.warn(`[Daemon] Could not restore the viewport of tab ${this.tabManager.getShortId(newId) ?? newId}: ${err instanceof Error ? err.message : String(err)}`);
+            });
           }
         }
-        remainingSnaps.push(snap);
       }
-
-      // Pass 2: backfill any non-blank page that Chrome's session restore missed.
-      const blankSnaps: typeof snapshots = [];
-      for (const snap of remainingSnaps) {
-        if (!isBlankLike(snap.url)) {
-          const created = await this.main.browserCommand<{ targetId: string }>("Target.createTarget", {
-            url: snap.url,
-            background: true,
-          });
-          await this.main.attachAndEnable(created.targetId);
-          bindPair(snap.oldTargetId, created.targetId);
-        } else {
-          blankSnaps.push(snap);
-        }
-      }
-
-      // Pass 3: restore every blank/newtab, without assigning its logical ID or
-      // lease to an unrelated page that happened to be restored by Chrome.
-      const blankKey = (url: string) => (url || "about:blank").replace(/\/$/, "");
-      for (const snap of blankSnaps) {
-        const idx = unclaimed.findIndex((t) => isBlankLike(t.url) && blankKey(t.url) === blankKey(snap.url));
-        if (idx >= 0) {
-          const [matched] = unclaimed.splice(idx, 1);
-          bindPair(snap.oldTargetId, matched.id);
-        } else {
-          const created = await this.main.browserCommand<{ targetId: string }>("Target.createTarget", {
-            url: snap.url || "about:blank",
-            background: true,
-          });
-          await this.main.attachAndEnable(created.targetId);
-          bindPair(snap.oldTargetId, created.targetId);
-        }
-      }
-
-      // Drop any un-rebound stale entries from the previous browser instance.
-      for (const snap of snapshots) {
-        const newId = reboundOldIds.get(snap.oldTargetId);
-        if (!newId) {
-          this.tabManager.removeTab(snap.oldTargetId);
-        } else if (snap.viewport) {
-          await this.setViewport(newId, snap.viewport.settings, snap.viewport.owner).catch((err) => {
-            console.warn(`[Daemon] Could not restore the viewport of tab ${this.tabManager.getShortId(newId) ?? newId}: ${err instanceof Error ? err.message : String(err)}`);
-          });
-        }
+      // Drop any un-rebound stale entries from the previous browser instance, and
+      // the tabs reconcile closed (their targetDestroyed was held back during the swap).
+      for (const id of oldIds.flat()) if (id && !reboundOldIds.has(id)) this.tabManager.removeTab(id);
+      const live = new Set((await this.main.getTargets().catch(() => [])).map((t) => t.id));
+      for (const tab of this.tabManager.allTabs()) {
+        if (tab.browserId === this.main.browserId && !live.has(tab.targetId)) this.tabManager.removeTab(tab.targetId);
       }
 
       // 6. Apply Windows stealth/foreground state if applicable.
@@ -1943,6 +1994,9 @@ export class BrowserPool {
         changed: true,
         restarted: true,
         ...(windowFocused !== undefined ? { windowFocused } : {}),
+        snapshotBefore: before.file,
+        snapshotAfter: restored.after,
+        restartReport: restored.report,
       };
     } finally {
       this.main.preservingTabsForSwap = false;

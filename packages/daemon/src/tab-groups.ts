@@ -10,12 +10,27 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { TabSnapshot } from "@ma-browser/shared";
 import { CommandCancelledError, type CdpConnection } from "./cdp-connection.js";
 
 const LOAD_TIMEOUT_MS = 10_000;
 const CALL_TIMEOUT_MS = 3_000;
-/** How long to keep trying to put a tab into its group. */
-const ADD_TIMEOUT_MS = 5_000;
+const SNAPSHOT_TIMEOUT_MS = 10_000;
+/** Rebuilding a browser full of tabs opens each of them. */
+const RECONCILE_TIMEOUT_MS = 120_000;
+/** How long to keep trying to reach the extension's worker. */
+const WORKER_TIMEOUT_MS = 5_000;
+
+/** What reconcile in extension/sw.js reports: each snapshot tab's target ID, window by window, and what it changed. */
+export interface ReconcileResult {
+  targets: Array<Array<string | null>>;
+  created: number;
+  closed: number;
+  windowsCreated: number;
+  grouped: number;
+  ungrouped: number;
+  moved: number;
+}
 
 /** Chrome's group colors, without grey (its default) and red (reads as an error). */
 const COLORS = ["blue", "green", "purple", "cyan", "orange", "pink", "yellow"];
@@ -43,8 +58,9 @@ export function extensionDir(): string {
 export class TabGroups {
   /** Extension ID per connection, for the browser process it was loaded into. */
   private readonly loaded = new WeakMap<CdpConnection, { debuggerUrl: string | null; id: Promise<string> }>();
-  /** One call at a time per browser: two tabs opened at once must not both create the group. */
   private readonly queues = new WeakMap<CdpConnection, Promise<unknown>>();
+  /** Groups the daemon made, per browser process (a group ID lasts as long as the browser). */
+  private readonly created = new WeakMap<CdpConnection, Set<number>>();
 
   /** Load the extension into a freshly connected browser. */
   load(conn: CdpConnection): Promise<string> {
@@ -60,32 +76,66 @@ export class TabGroups {
 
   /** Put the tab into the group called `name`. Rejects with the technical reason when it cannot. */
   async add(conn: CdpConnection, targetId: string, name: string): Promise<void> {
-    const previous = this.queues.get(conn) ?? Promise.resolve();
-    const run = previous.catch(() => {}).then(() => this.addNow(conn, targetId, name));
-    this.queues.set(conn, run.catch(() => {}));
-    return run;
+    const { groupId, reused } = await this.queued(conn, () =>
+      this.call<{ groupId: number; reused: boolean }>(conn, "add", [targetId, name, groupColor(name)], CALL_TIMEOUT_MS, targetId));
+    if (!reused) this.ownGroups(conn).add(groupId);
   }
 
-  private async addNow(conn: CdpConnection, targetId: string, name: string): Promise<void> {
+  /**
+   * Take the tab out of its group when the daemon made that group, so a group
+   * an agent is done with goes away (and out of Chrome's saved tab groups)
+   * with its last tab. Groups the user made are left alone. Returns whether it ungrouped.
+   */
+  async ungroupOwn(conn: CdpConnection, targetId: string): Promise<boolean> {
+    const own = [...this.ownGroups(conn)];
+    if (!own.length) return false;
+    return this.queued(conn, () => this.call<boolean>(conn, "ungroup", [targetId, own], CALL_TIMEOUT_MS, targetId));
+  }
+
+  /** What the browser shows, in the TabSnapshot format (without version, time and browser). */
+  snapshot(conn: CdpConnection): Promise<Pick<TabSnapshot, "windows" | "groups">> {
+    return this.queued(conn, () => this.call(conn, "snapshot", [], SNAPSHOT_TIMEOUT_MS));
+  }
+
+  /** Make the browser show `snapshot` (see reconcile in extension/sw.js). */
+  reconcile(conn: CdpConnection, snapshot: TabSnapshot): Promise<ReconcileResult> {
+    return this.queued(conn, () => this.call(conn, "reconcile", [snapshot], RECONCILE_TIMEOUT_MS));
+  }
+
+  private ownGroups(conn: CdpConnection): Set<number> {
+    let own = this.created.get(conn);
+    if (!own) this.created.set(conn, (own = new Set()));
+    return own;
+  }
+
+  /** One call at a time per browser: two tabs opened at once must not both create the group. */
+  private queued<T>(conn: CdpConnection, run: () => Promise<T>): Promise<T> {
+    const previous = this.queues.get(conn) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(run);
+    this.queues.set(conn, next.catch(() => {}));
+    return next;
+  }
+
+  /** Call maTabGroups[method](...args) in the extension's worker, starting it if Chrome stopped it. */
+  private async call<T>(conn: CdpConnection, method: string, args: unknown[], timeoutMs: number, targetId?: string): Promise<T> {
     const known = this.loaded.get(conn);
     let id = await (known && known.debuggerUrl === conn.debuggerUrl ? known.id : this.load(conn));
-    const deadline = Date.now() + ADD_TIMEOUT_MS;
+    const deadline = Date.now() + WORKER_TIMEOUT_MS;
     // A worker is listed before its script has run, so wait for the function too.
     const call = `(async () => {
       for (let i = 0; i < 40 && !globalThis.maTabGroups; i++) await new Promise((r) => setTimeout(r, 25));
-      return maTabGroups.add(${JSON.stringify(targetId)}, ${JSON.stringify(name)}, ${JSON.stringify(groupColor(name))});
+      return maTabGroups[${JSON.stringify(method)}](...${JSON.stringify(args)});
     })()`;
     let missing = 0;
     let failed: unknown = new Error("the tab-group extension's service worker did not start");
     while (Date.now() < deadline) {
       const targets = await conn.getTargets();
       // Closed meanwhile: trying on would hold up the next tab's grouping.
-      if (!targets.some((t) => t.id === targetId)) throw new Error("the tab was closed");
+      if (targetId && !targets.some((t) => t.id === targetId)) throw new Error("the tab was closed");
       const worker = targets.find((t) => t.type === "service_worker" && t.url.startsWith(`chrome-extension://${id}/`));
       if (worker) {
         try {
-          await conn.evaluateInTarget(worker.id, call, CALL_TIMEOUT_MS);
-          return;
+          return (await conn.evaluateInTarget(worker.id, call, timeoutMs)) as T;
         } catch (err) {
           if (err instanceof CommandCancelledError) throw err;
           // Most likely a worker on its way out: loading the extension again

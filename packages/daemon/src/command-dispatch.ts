@@ -53,7 +53,10 @@ import {
   resolveViewport,
   DAEMON_DIR,
   shellArg,
+  compareTabSnapshots,
+  loadTabSnapshot,
   type SiteAdapter,
+  type TabSnapshot,
 } from "@ma-browser/shared";
 
 const autoHealer = createAutoHealer();
@@ -1459,6 +1462,38 @@ function newTabSettings(request: Request): { viewport?: ViewportSettings; group?
   return { viewport: hasViewportSpec(request.viewport) ? resolveViewport(request.viewport) : undefined, group: group || undefined };
 }
 
+/** Read a snapshot file named on the command line; a bad one is the caller's mistake. */
+function snapshotFile(file: string | undefined, usage: string): TabSnapshot {
+  if (!file) throw new HintedError("bad_request", "Missing argument: snapshot file", `要给快照文件路径，快照存在 ~/.bb-browser/backups/<日期>/ 下。用法：${usage}`, "ma-browser tab snapshot");
+  try {
+    return loadTabSnapshot(file);
+  } catch (err) {
+    throw new HintedError("bad_request", `Cannot read snapshot ${file}: ${err instanceof Error ? err.message : String(err)}`, "这不是一个能读的标签快照文件。快照存在 ~/.bb-browser/backups/<日期>/ 下。", "ma-browser tab snapshot");
+  }
+}
+
+/** tab_snapshot: save what the browser shows, put it back as a snapshot shows, or compare two snapshots. */
+async function tabSnapshot(cdp: BrowserPool, request: Request): Promise<Response> {
+  const command = request.snapshotCommand ?? "save";
+  if (command === "compare") {
+    const usage = "ma-browser tab compare <重启前的快照> <重启后的快照>";
+    const before = snapshotFile(request.files?.[0], usage);
+    const after = snapshotFile(request.files?.[1], usage);
+    return ok(request.id, { snapshotReport: compareTabSnapshots(before, after) });
+  }
+  if (command === "restore") {
+    const snapshot = snapshotFile(request.path, "ma-browser tab restore <快照文件>");
+    const { result, after, report } = await cdp.restoreTabSnapshot(snapshot, request.browser);
+    const { targets: _targets, ...restored } = result;
+    return ok(request.id, { snapshotFile: request.path, snapshotAfterFile: after, restored, snapshotReport: report });
+  }
+  const { snapshot, file } = await cdp.saveTabSnapshot("manual", request.browser);
+  return ok(request.id, {
+    snapshotFile: file,
+    snapshotCounts: { windows: snapshot.windows.length, tabs: snapshot.windows.reduce((n, w) => n + w.tabs.length, 0), groups: snapshot.groups.length },
+  });
+}
+
 /** Group a tab and bring it to the front, as `open` was asked to. A failed grouping is reported, not fatal. */
 async function placeTab(cdp: BrowserPool, targetId: string, request: Request, group: string | undefined): Promise<ExtResponseData> {
   if (request.front) await cdp.activateTarget(targetId);
@@ -1536,6 +1571,8 @@ async function dispatchUnchecked(
       activeIndex: tabs.findIndex((t) => t.active),
     });
   }
+
+  if (request.action === "tab_snapshot") return tabSnapshot(cdp, request);
 
   if (request.action === "tab_new") {
     const url = request.url ?? "about:blank";
@@ -2258,6 +2295,10 @@ async function dispatchUnchecked(
       if (tab.leaseOwner || cdp.viewportOf(target.id)?.owner === (session?.id ?? "")) await cdp.dropViewport(target.id);
       tab.leaseOwner = undefined;
       tab.leaseMode = "shared";
+      // A released tab is the user's now: no agent owns it, so session expiry never
+      // closes it, and the group the daemon put it in does not outlive the agent's use.
+      tab.openedBy = undefined;
+      await cdp.ungroupReleasedTab(target.id);
       bindingStore?.remove(tab.bbTabId);
       return ok(request.id, { tab: shortId, released: true });
     }

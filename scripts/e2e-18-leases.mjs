@@ -98,9 +98,12 @@ await h.run(async () => {
     const kept = (await cli({ BB_SESSION_ID: "keeper" }, ["tab", "new", `${origin}/keeper`])).data.tab;
     const own1 = (await cli({ BB_SESSION_ID: "leaver" }, ["tab", "new", `${origin}/leaver-1`])).data.tab;
     const own2 = (await cli({ BB_SESSION_ID: "leaver" }, ["tab", "new", `${origin}/leaver-2`])).data.tab;
+    // Handed back to the user: no longer the session's, so its expiry leaves it open.
+    const released = (await cli({ BB_SESSION_ID: "leaver" }, ["tab", "new", `${origin}/leaver-released`])).data.tab;
+    assert.equal((await cli({ BB_SESSION_ID: "leaver" }, ["tab", "release", "--id", released])).data.released, true);
     await cli({ BB_SESSION_ID: "leaver" }, ["get", "url", "--tab", kept]); // uses, but did not open, the keeper's tab
     const before = await tabs();
-    assert.ok([kept, own1, own2].every((t) => before.includes(t)));
+    assert.ok([kept, own1, own2, released].every((t) => before.includes(t)));
     const t0 = Date.now();
     while (Date.now() - t0 < 14_000) {
       await cli({ BB_SESSION_ID: "keeper" }, ["get", "url", "--tab", kept]); // keeper stays active
@@ -109,6 +112,7 @@ await h.run(async () => {
     const after = await tabs();
     assert.ok(!after.includes(own1) && !after.includes(own2), `the expired session's own tabs are closed: ${after}`);
     assert.ok(after.includes(kept), "a tab it only used stays open");
+    assert.ok(after.includes(released), "a tab it opened and released stays open");
     assert.ok(before.filter((t) => t !== own1 && t !== own2).every((t) => after.includes(t)), "every other tab stays open");
     assert.match(h.daemonLog(), new RegExp(`Closed tab ${own1}: opened by expired session leaver`));
   });

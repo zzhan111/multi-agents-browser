@@ -9,9 +9,12 @@
  *   ma-browser tab close --id <id>    关闭指定 tabId 的标签页
  *   ma-browser tab claim [--id <id>] [--shared] [--intent <text>]  占用标签页（默认独占）
  *   ma-browser tab release [--id <id>] [--force]                   释放占用（--force 释放别的会话的独占）
+ *   ma-browser tab snapshot           拍下浏览器的窗口、标签、顺序、分组，存进 ~/.bb-browser/backups/<日期>/
+ *   ma-browser tab restore <file>     按快照原样复原（组外的标签不进任何组），再比对
+ *   ma-browser tab compare <a> <b>    比对两个快照
  */
 
-import { hintedError } from "@ma-browser/shared";
+import { hintedError, shellArg, type TabSnapshotReport } from "@ma-browser/shared";
 import { generateId, type Request, type Response, type TabInfo } from "@ma-browser/shared";
 import { printResponse, sendCommand } from "../client.js";
 import { ensureDaemonRunning } from "../daemon-manager.js";
@@ -28,7 +31,10 @@ export interface TabOptions {
  * @returns 解析后的子命令和参数
  */
 function parseTabSubcommand(args: string[], rawArgv?: string[]): {
-  action: "tab_list" | "tab_new" | "tab_select" | "tab_close" | "tab_claim" | "tab_release";
+  action: "tab_list" | "tab_new" | "tab_select" | "tab_close" | "tab_claim" | "tab_release" | "tab_snapshot";
+  snapshotCommand?: "save" | "restore" | "compare";
+  path?: string;
+  files?: string[];
   url?: string;
   index?: number;
   tabId?: string;
@@ -99,6 +105,11 @@ function parseTabSubcommand(args: string[], rawArgv?: string[]): {
     return { action: "tab_release", tabId, force: rawArgv?.includes("--force") || undefined };
   }
 
+  // tab snapshot | tab restore <file> | tab compare <before> <after>
+  if (first === "snapshot") return { action: "tab_snapshot", snapshotCommand: "save" };
+  if (first === "restore") return { action: "tab_snapshot", snapshotCommand: "restore", path: args[1] };
+  if (first === "compare") return { action: "tab_snapshot", snapshotCommand: "compare", files: args.slice(1, 3) };
+
   // tab <n|tabId> - 切换到第 n 个或指定 ID 的标签页
   return { action: "tab_select", tabId: first };
 }
@@ -140,6 +151,9 @@ export async function tabCommand(
     leaseMode: parsed.leaseMode,
     intent: parsed.intent,
     force: parsed.force,
+    snapshotCommand: parsed.snapshotCommand,
+    path: parsed.path,
+    files: parsed.files,
     ...(parsed.action === "tab_new" ? newTabOptions() : {}),
   };
 
@@ -185,10 +199,38 @@ export async function tabCommand(
           console.log(`已释放标签页 ${response.data?.tab}`);
           break;
         }
+        case "tab_snapshot": {
+          const d = response.data;
+          if (d?.snapshotCounts) {
+            console.log(`已拍快照: ${d.snapshotFile}`);
+            console.log(`  ${d.snapshotCounts.windows} 个窗口，${d.snapshotCounts.tabs} 个标签，${d.snapshotCounts.groups} 个标签组`);
+            console.log(`💡 重开时用 ma-browser tab restore ${shellArg(d.snapshotFile ?? "")}`);
+          }
+          if (d?.restored) {
+            const r = d.restored;
+            console.log(`已按快照复原: ${d.snapshotFile}`);
+            console.log(`  新开 ${r.created} 个标签（${r.windowsCreated} 个窗口），关掉 ${r.closed} 个，挪窗口 ${r.moved} 个，建组 ${r.grouped} 个，移出组 ${r.ungrouped} 个`);
+            console.log(`  复原后的快照: ${d.snapshotAfterFile}`);
+          }
+          if (d?.snapshotReport) for (const line of snapshotReportLines(d.snapshotReport)) console.log(line);
+          break;
+        }
       }
     } else {
       console.error(`错误: ${response.error}`);
       process.exit(1);
     }
   }
+}
+
+/** A comparison for a person: the verdict, each difference, then page state apart. */
+export function snapshotReportLines(report: TabSnapshotReport): string[] {
+  const [w, t, g] = [report.counts.windows, report.counts.tabs, report.counts.groups];
+  return [
+    report.identical ? "比对：没有差异" : `比对：${report.differences.length} 处差异`,
+    `  窗口 ${w[0]} → ${w[1]}，标签 ${t[0]} → ${t[1]}，标签组 ${g[0]} → ${g[1]}`,
+    ...report.differences.map((d) => `  - ${d}`),
+    "页面内状态（单独列出，不算差异）：",
+    ...report.pageState.map((p) => `  - ${p}`),
+  ];
 }

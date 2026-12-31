@@ -4,7 +4,8 @@
 // name is the git repository's (or the folder's) the caller runs in; a group
 // goes away with its last tab. Only in browsers the daemon started, the managed
 // one and an isolated one: an attached browser gets no extension and no group,
-// wherever its profile is. CLI and MCP.
+// wherever its profile is. Batch 8 item 6: --no-group / noGroup groups nothing.
+// CLI and MCP.
 // E2E_WINDOW_SHOT=<file> with E2E_HEADED=1 keeps a picture of the whole window.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-08-groups.mjs [dist]
 import { execFileSync } from "node:child_process";
@@ -48,6 +49,11 @@ await runBatch4(async (h) => {
       assert.deepEqual([a, b, c, d, e, f].map((r) => r.group), ["my-app", "my-app", "other", "my-repo", "plain-folder", "my-repo"], "each response names the group");
       const groups = await names();
       assert.deepEqual(groups, { "my-app": 2, other: 1, "my-repo": 2, "plain-folder": 1 });
+      // Batch 8 item 6: --no-group (MCP noGroup) puts the tab in no group, default group included.
+      const loose = [await s.call("open", { url: url("g"), noGroup: true }), await s.call("tab_new", { url: url("h"), noGroup: true })];
+      assert.deepEqual(loose.map((r) => r.group), [undefined, undefined], "no group is named");
+      assert.deepEqual(await names(), groups, "and none was joined or made");
+      for (const r of loose) await s.call("close", { tab: r.tab });
       assert.equal(await h.spy.active(), front, "grouping does not bring a tab forward");
       if (HEADED && process.env.E2E_WINDOW_SHOT && kind === "CLI") {
         await sleep(500);

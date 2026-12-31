@@ -4,7 +4,7 @@ import { daemonStartRecovery, hintedError } from "./errors.js";
 import { generateId, type BrowserModeInfo, type BrowserWindowModeInfo, type Request, type Response } from "./protocol.js";
 import { windowsStealth } from "./windows-stealth.js";
 
-export type BrowserModeAction = "status" | "headed" | "headless";
+export type BrowserModeAction = "status" | "headed" | "headless" | "restart";
 
 export type BrowserModeStatus = BrowserModeInfo;
 

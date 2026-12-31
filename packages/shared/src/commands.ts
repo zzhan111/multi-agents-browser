@@ -48,6 +48,7 @@ export const COMMANDS: CommandDef[] = [
       tab: z.string().optional().describe("Tab short ID to navigate in (omit to open in a new tab)"),
       browser: z.string().optional().describe("Browser ID (CDP port, or host:port) from browser_cdp_list; defaults to the current tab's browser"),
       group: z.string().optional().describe("Tab group to put the new tab in; the same name reuses the group. Default: the name of the git repository this server runs in, or its folder name outside a repository"),
+      noGroup: z.boolean().optional().describe("Put the new tab in no tab group. Always when reopening the user's own tabs (or use browser_tab_restore)"),
       front: z.boolean().optional().describe("Bring the tab to the front once, when it opens (default false: it stays in the background). Everything else works in the background, so use it only to show the user where you are working"),
       viewport: z.string().optional().describe("Phone viewport as WIDTHxHEIGHT in CSS pixels, e.g. \"390x844\", in effect before the page first loads"),
       device: z.string().optional().describe("Device preset instead of viewport, e.g. \"iphone-15\" (browser_viewport command \"devices\" lists them); also switches the user agent"),
@@ -385,6 +386,7 @@ export const COMMANDS: CommandDef[] = [
       url: z.string().optional().describe("URL to open in the new tab (defaults to about:blank)"),
       browser: z.string().optional().describe("Browser ID (CDP port, or host:port) from browser_cdp_list; defaults to the current tab's browser"),
       group: z.string().optional().describe("Tab group to put the new tab in; the same name reuses the group. Default: the name of the git repository this server runs in, or its folder name outside a repository"),
+      noGroup: z.boolean().optional().describe("Put the new tab in no tab group. Always when reopening the user's own tabs (or use browser_tab_restore)"),
       front: z.boolean().optional().describe("Bring the tab to the front once, when it opens (default false: it stays in the background). Everything else works in the background, so use it only to show the user where you are working"),
       viewport: z.string().optional().describe("Phone viewport as WIDTHxHEIGHT in CSS pixels, e.g. \"390x844\", in effect before the page first loads"),
       device: z.string().optional().describe("Device preset instead of viewport, e.g. \"iphone-15\" (browser_viewport command \"devices\" lists them); also switches the user agent"),
@@ -427,11 +429,23 @@ export const COMMANDS: CommandDef[] = [
   {
     name: "tab_release",
     action: "tab_release",
-    description: "Release a previously claimed tab, making it available to other sessions. An exclusive claim also lapses by itself once its holder has been idle for 30 minutes (BB_LEASE_TTL_MINUTES).",
+    description: "Release a tab you are done with: it becomes the user's, so it is no longer this session's own (its expiry will not close it) and it leaves the tab group ma-browser put it in. An exclusive claim also lapses by itself once its holder has been idle for 30 minutes (BB_LEASE_TTL_MINUTES).",
     category: "tab",
     args: z.object({
       tab: z.string().optional().describe("Tab short ID (defaults to current tab)"),
       force: z.boolean().optional().describe("Release a claim held by another session (e.g. one left by a restarted agent)"),
+    }),
+  },
+  {
+    name: "tab_snapshot",
+    action: "tab_snapshot",
+    description: "The user's tabs as they are: save records windows, tab order, URLs, titles, pinned tabs, tab groups (name, color, collapsed) and the tabs in no group under ~/.bb-browser/backups/<date>/; restore puts the browser back as a snapshot file shows (tabs in no group stay in none, tabs the snapshot lacks are closed) and compares; compare lists the differences between two snapshot files, with page state apart. Reopen the user's tabs only with restore, or browser_open with noGroup: true",
+    category: "tab",
+    args: z.object({
+      command: z.enum(["save", "restore", "compare"]).optional().describe("save (default), restore or compare"),
+      file: z.string().optional().describe("restore: the snapshot file"),
+      files: z.array(z.string()).optional().describe("compare: the snapshot before and the snapshot after"),
+      browser: z.string().optional().describe("Browser ID from browser_cdp_list; defaults to the managed browser"),
     }),
   },
   {

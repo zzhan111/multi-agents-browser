@@ -34,13 +34,16 @@ await runBatch4(async (h) => {
       assert.deepEqual([released, taken], [desktop, desktop], "released: width, touch and user agent are the browser's own");
       assert.equal(st.emulated, false);
 
-      // Taken over without a release: the same.
+      // Taken over without a release: the same. A released `mine` to the user, so it uses a new tab of its own.
       await b.call("tab_release", { tab: mine.tab });
-      await a.call("viewport", { tab: mine.tab, size: "390x844", touch: true });
-      await b.call("tab_claim", { tab: mine.tab });
-      assert.deepEqual(await h.spy.view(mine.tabId), desktop, "claimed by another session: nothing left");
+      const again = await a.call("open", { url: `${h.origin}/page` });
+      await a.call("viewport", { tab: again.tab, size: "390x844", touch: true });
+      await b.call("tab_claim", { tab: again.tab });
+      assert.deepEqual(await h.spy.view(again.tabId), desktop, "claimed by another session: nothing left");
       console.log(`  ${a.name}: A 390, B ${desktop.innerWidth} throughout; after release ${released.innerWidth}, after takeover ${taken.innerWidth}, user agent ${taken.ua === desktop.ua ? "restored" : taken.ua}`);
+      await b.call("tab_claim", { tab: mine.tab });
       await b.call("close", { tab: mine.tab });
+      await b.call("close", { tab: again.tab });
       await b.call("close", { tab: next.tab });
       await b.call("close", { tab: theirs.tab });
     });

@@ -236,7 +236,10 @@ try {
   });
 
   await check("network: captured requests keep their response bodies", async () => {
+    // agent-a released tabA above, which hands it to the user (batch 8 item 10); it claims it again to read bodies.
+    await cli("agent-a", ["tab", "claim", "--id", tabA, "--intent", "e2e bodies"]);
     const net = await cli("agent-a", ["network", "requests", "whoami", "--with-body", "--tab", tabA]);
+    await cli("agent-a", ["tab", "release", "--id", tabA]);
     const hit = net.data.networkRequests.find((r) => r.url.endsWith("/whoami"));
     assert.match(hit.responseBody, /sid=agent-ok/);
     assert.ok(!JSON.stringify([hit.requestHeaders, hit.responseHeaders]).includes("agent-ok"), "cookie headers are redacted");

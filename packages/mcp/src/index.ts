@@ -552,7 +552,7 @@ Tab management:
 - Omit tab to target your current tab: the last one you opened or selected
 - Everything works on a background tab, screenshots included, and nothing interrupts the user. Only these take the foreground: browser_open and browser_tab_new with front: true (once, to show the user where you work), browser_tab_select, browser_mode with mode headed and focus: true, and the Linux case below. Never select a tab just to use or capture it
 - ${ACTIVE_TAB_CLICK_NOTE}
-- New tabs go into a tab group named after the project this server runs in; pass group for another name
+- New tabs go into a tab group named after the project this server runs in; pass group for another name, or noGroup: true for none (always when reopening the user's own tabs)
 - A tab the page opens by itself on browser_click or browser_press (target=_blank, window.open) opens in the background, listed as openedTabs; one opened after the call has returned (from a timer) is in the background too, but only browser_tab_list shows it. In this default background mode, a featureless window.open gets a stub handle and the new tab has window.opener === null (postMessage to the opener does not work); pass allowOpener: true on browser_click or browser_press when OAuth or payment pages need a real window.opener and postMessage (lets the browser open normally, which may take the foreground)
 - Still coming to the front, because they cannot be held back: pop-up windows (window.open with a size, "popup" or any other window feature; mostly sign-in dialogs), rel=opener links, a blank window the page fills in afterwards, blob: and data: addresses, forms submitted to a new tab, links inside a cross-site iframe. When only the address matters, browser_open it
 
@@ -665,8 +665,8 @@ function withViewportSpec(args: Record<string, unknown>): Record<string, unknown
 
 /** open and tab_new: viewport arguments, and the project this server runs in as the default tab group. */
 function newTabArguments(args: Record<string, unknown>): Record<string, unknown> {
-  const mapped = withViewportSpec(args);
-  if (mapped.group !== undefined) return mapped;
+  const { noGroup, ...mapped } = withViewportSpec(args);
+  if (mapped.group !== undefined || noGroup === true) return mapped;
   const group = defaultGroupName();
   return group ? { ...mapped, group, groupIsDefault: true } : mapped;
 }
@@ -757,6 +757,13 @@ const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
     const { viewport, ...others } = withViewportSpec({ ...rest, ...(size !== undefined ? { viewport: size } : {}) });
     const viewportCommand = command ?? (viewport ? "set" : "status");
     const resp = await runCommand(buildRequest(cmd, { ...others, viewportCommand, ...(viewport ? { viewport } : {}) }));
+    if (!resp.success) return responseError(resp);
+    return textResult(resp.data || "Done");
+  },
+
+  tab_snapshot: (cmd) => async (args) => {
+    const { command, file, ...rest } = args;
+    const resp = await runCommand(buildRequest(cmd, { ...rest, snapshotCommand: command ?? "save", ...(file !== undefined ? { path: file } : {}) }));
     if (!resp.success) return responseError(resp);
     return textResult(resp.data || "Done");
   },
@@ -900,7 +907,7 @@ tool(
   "browser_mode",
   "Query or switch the managed browser mode between headed (visible window for interactive login or verification) and headless (hidden in background). Keeps open tabs and short tab IDs, and does not restart the daemon. On Windows the browser normally keeps running and in-page state is kept too. On Linux a switch restarts the browser: its PID changes and the pages load again, losing what was typed in but not submitted. Only a default browser that ma-browser started itself can be switched: with somebody else's, headed and headless fail with unsupported, while status still works.",
   {
-    mode: z.enum(["status", "headed", "headless"]).optional().describe("status (default) to query current mode, headed to show the browser window, or headless to hide the window in the background"),
+    mode: z.enum(["status", "headed", "headless", "restart"]).optional().describe("status (default) to query current mode, headed to show the browser window, headless to hide the window in the background, or restart to restart the managed browser (a tab snapshot is saved first and it refuses without one; afterwards the tabs are put back and compared)"),
     focus: z.boolean().optional().describe("When mode is headed, bring the browser window to the foreground (default: false). When the window is already headed, this works on Windows only"),
   },
   async ({ mode, focus }) => {

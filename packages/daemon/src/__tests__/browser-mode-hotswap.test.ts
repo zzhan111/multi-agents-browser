@@ -12,9 +12,10 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type WebSocket from "ws";
 import { WebSocketServer } from "ws";
 import type { WindowModeDriver } from "@ma-browser/shared";
 import { BrowserPool } from "../browser-pool.js";
@@ -36,18 +37,59 @@ interface FakeCdpHandle {
   port: number;
   targets: FakeTarget[];
   createdUrls: string[];
+  closedUrls: string[];
   browserClosedCount: number;
   requests: Array<{ method: string; expression?: string; targetId?: string }>;
   close: () => Promise<void>;
 }
 
+const EXTENSION_WORKER = "chrome-extension://fakeext/sw.js";
+
+/**
+ * A browser on the debugging port. Unless `extension` is false it also plays
+ * the tab-group extension (extension/sw.js) the daemon loads: one window
+ * holding the page targets, snapshot and reconcile as the real one does them,
+ * without groups.
+ */
 function startFakeBrowser(opts: {
   userAgent: string;
   initialTargets: FakeTarget[];
+  extension?: boolean;
 }): Promise<FakeCdpHandle> {
   return new Promise((resolve) => {
     const targets: FakeTarget[] = opts.initialTargets.map((t) => ({ ...t }));
     const createdUrls: string[] = [];
+    const closedUrls: string[] = [];
+    let socket: WebSocket | undefined;
+    const pages = () => targets.filter((t) => t.type === "page");
+    const create = (url: string) => {
+      const targetId = `CREATED_${nextTargetSeq++}_${Math.random().toString(16).slice(2, 6).toUpperCase()}`;
+      createdUrls.push(url);
+      targets.push({ targetId, type: "page", title: url, url });
+      return targetId;
+    };
+    const extensionCall = (method: string, args: Json[]): unknown => {
+      if (method === "snapshot") {
+        return { windows: [{ type: "normal", state: "normal", focused: true, tabs: pages().map((t) => ({ url: t.url, title: t.title, pinned: false, active: false, group: null, targetId: t.targetId })) }], groups: [] };
+      }
+      if (method === "reconcile") {
+        const snap = args[0] as { windows: Array<{ tabs: Array<{ url: string }> }> };
+        const taken = new Set<string>();
+        const ids = snap.windows.map((w) => w.tabs.map((st) => {
+          const id = pages().find((t) => !taken.has(t.targetId) && t.url === st.url)?.targetId ?? create(st.url);
+          taken.add(id);
+          return id;
+        }));
+        const extra = pages().filter((t) => !taken.has(t.targetId));
+        for (const t of extra) {
+          closedUrls.push(t.url);
+          targets.splice(targets.indexOf(t), 1);
+          socket?.send(JSON.stringify({ method: "Target.targetDestroyed", params: { targetId: t.targetId } }));
+        }
+        return { targets: ids, created: 0, closed: extra.length, windowsCreated: 0, grouped: 0, ungrouped: 0, moved: 0 };
+      }
+      return { groupId: 1, reused: false };
+    };
     const requests: FakeCdpHandle["requests"] = [];
     const sessions = new Map<string, string>();
     let browserClosedCount = 0;
@@ -68,6 +110,7 @@ function startFakeBrowser(opts: {
 
     const wss = new WebSocketServer({ server });
     wss.on("connection", (ws) => {
+      socket = ws;
       ws.on("message", (raw) => {
         const msg = JSON.parse(raw.toString()) as Json;
         requests.push({
@@ -92,12 +135,14 @@ function startFakeBrowser(opts: {
             sessions.set(sessionId, String((msg.params as Json).targetId));
             return reply({ sessionId });
           }
-          case "Target.createTarget": {
-            const url = String((msg.params as Json)?.url ?? "about:blank");
-            const targetId = `CREATED_${nextTargetSeq++}_${Math.random().toString(16).slice(2, 6).toUpperCase()}`;
-            createdUrls.push(url);
-            targets.push({ targetId, type: "page", title: url, url });
-            return reply({ targetId });
+          case "Target.createTarget":
+            return reply({ targetId: create(String((msg.params as Json)?.url ?? "about:blank")) });
+          case "Extensions.loadUnpacked": {
+            if (opts.extension === false) {
+              return ws.send(JSON.stringify({ id: msg.id, error: { code: -32000, message: "Method not available." } }));
+            }
+            if (!targets.some((t) => t.url === EXTENSION_WORKER)) targets.push({ targetId: "SW_EXT", type: "service_worker", title: "sw", url: EXTENSION_WORKER });
+            return reply({ id: "fakeext" });
           }
           case "Browser.close": {
             browserClosedCount += 1;
@@ -114,6 +159,8 @@ function startFakeBrowser(opts: {
           case "Runtime.evaluate": {
             const expr = String((msg.params as Json)?.expression ?? "");
             const target = targets.find((t) => t.targetId === sessions.get(String(msg.sessionId)));
+            const call = target?.url === EXTENSION_WORKER ? /maTabGroups\["(\w+)"\]\(\.\.\.(.*)\);\n/s.exec(expr) : null;
+            if (call) return reply({ result: { type: "object", value: extensionCall(call[1], JSON.parse(call[2]) as Json[]) } });
             return reply({ result: { type: "string", value: expr === "location.href" ? target?.url : `eval:${expr}` } });
           }
           default:
@@ -136,6 +183,7 @@ function startFakeBrowser(opts: {
         port: (server.address() as AddressInfo).port,
         get targets() { return targets; },
         get createdUrls() { return createdUrls; },
+        get closedUrls() { return closedUrls; },
         get browserClosedCount() { return browserClosedCount; },
         requests,
         close,
@@ -190,6 +238,7 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
   });
 
   async function fixture(opts: {
+    extension?: boolean;
     targets?: FakeTarget[];
     restored?: FakeTarget[];
     forceManaged?: boolean;
@@ -203,6 +252,7 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
     const oldBrowser = await startFakeBrowser({
       userAgent: opts.native ? "HeadlessChrome/131" : "Chrome/131",
       initialTargets: original,
+      extension: opts.extension,
     });
     writeFileSync(join(browserDir, "browser-pid"), String(process.pid));
     writeFileSync(join(browserDir, "cdp-port"), String(oldBrowser.port));
@@ -435,8 +485,48 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       }
       assert.equal(targetIds.size, 4, "duplicate blank pages must remain distinct logical tabs");
       assert.deepEqual(f.replacements[0].createdUrls.sort(), ["about:blank", "about:blank", "chrome://newtab"].sort());
-      assert.ok(f.replacements[0].targets.some((t) => t.targetId === "NEW_9002" && t.url === "https://unrelated.example.com/"));
-      assert.equal(f.tabManager.allTabs().length, 5, "unrelated restored page must not be consumed as an old blank tab");
+      // A page Chrome restored that the snapshot does not have (an old session) is closed, not bound to a blank tab.
+      assert.deepEqual(f.replacements[0].closedUrls, ["https://unrelated.example.com/"]);
+      assert.equal(f.tabManager.allTabs().length, 4);
+    } finally {
+      await f.close();
+    }
+  });
+
+  // Batch 8 item 3: no restart without a snapshot taken right then.
+  for (const action of ["restart", "headed"] as const) {
+    it(`mode ${action} refuses to restart when no tab snapshot can be taken, and leaves the browser running`, async () => {
+      const f = await fixture({ native: true, extension: false });
+      try {
+        const refused = await f.post({ action: "browser_mode", modeAction: action }) as { success: boolean; code?: string; error?: string; hint?: string };
+        assert.equal(refused.success, false, JSON.stringify(refused));
+        assert.equal(refused.code, "snapshot_failed", JSON.stringify(refused));
+        assert.match(refused.hint ?? "", /快照/);
+        assert.equal(f.oldBrowser.browserClosedCount, 0, "Browser.close never sent");
+        assert.equal(f.replacements.length, 0, "nothing launched");
+        assert.equal((await f.post({ action: "eval", script: "still-here", tabId: "a111" })).success, true);
+      } finally {
+        await f.close();
+      }
+    });
+  }
+
+  it("mode restart restarts in the same mode, puts the tabs back and keeps their short IDs", async () => {
+    const f = await fixture({
+      native: true,
+      targets: [page("OLD_A111", "https://app.example.com/a"), page("OLD_B222", "https://app.example.com/b")],
+      restored: [page("NEW_9001", "https://app.example.com/b")],
+    });
+    try {
+      const restarted = await f.post({ action: "browser_mode", modeAction: "restart" });
+      assert.equal(restarted.success, true, JSON.stringify(restarted));
+      const mode = restarted.data?.browserMode as Json;
+      assert.deepEqual([mode.mode, mode.restarted, f.oldBrowser.browserClosedCount], ["headless", true, 1]);
+      assert.deepEqual(f.replacements[0].createdUrls, ["https://app.example.com/a"], "only the tab Chrome did not restore is opened");
+      for (const [shortId, url] of [["a111", "https://app.example.com/a"], ["b222", "https://app.example.com/b"]]) {
+        const read = await f.post({ action: "eval", script: "location.href", tabId: shortId });
+        assert.equal(read.data?.result, url, JSON.stringify(read));
+      }
     } finally {
       await f.close();
     }
@@ -655,7 +745,8 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       const [switchRes, midRes] = await Promise.all([switchPromise, midSwapEval]);
 
       assert.equal(switchRes.success, true);
-      assert.deepEqual(switchRes.data?.browserMode, {
+      const { snapshotBefore, snapshotAfter, restartReport, ...switched } = switchRes.data?.browserMode as Json;
+      assert.deepEqual(switched, {
         mode: "headed",
         backend: "stealth",
         connected: true,
@@ -664,6 +755,12 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
         restarted: true,
         windowFocused: true,
       });
+      // Saved before the restart, and the browser matches it afterwards.
+      const saved = JSON.parse(readFileSync(String(snapshotBefore), "utf8")) as { windows: Array<{ tabs: Array<{ url: string }> }> };
+      assert.deepEqual(saved.windows[0].tabs.map((t) => t.url), ["https://app.example.com/dashboard", "https://app.example.com/background-task"]);
+      assert.ok(String(snapshotBefore).startsWith(join(process.env.BB_BROWSER_HOME!, "backups")), String(snapshotBefore));
+      assert.ok(existsSync(String(snapshotAfter)));
+      assert.equal((restartReport as { identical: boolean }).identical, true, JSON.stringify(restartReport));
 
       // Mid-swap command waited on the swap barrier and succeeded on rebound shortId "b222"!
       assert.equal(midRes.success, true, `mid-swap eval failed: ${midRes.error}`);

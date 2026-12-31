@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { CommandTimeoutInfo } from "./command-timeouts.js";
+import type { TabSnapshotReport } from "./tab-snapshot.js";
 import type { ViewportSettings, ViewportSpec } from "./viewport.js";
 
 /**
@@ -36,6 +37,7 @@ export type ActionType =
   | "tab_close"
   | "tab_claim"
   | "tab_release"
+  | "tab_snapshot"
   | "task_update"
   | "resume"
   | "frame"
@@ -175,8 +177,10 @@ export interface Request {
   allowOpener?: boolean;
   /** isolated_start：开有头窗口（默认无头） */
   headed?: boolean;
+  /** tab_snapshot：save 拍下浏览器现在的标签（默认），restore 按快照文件 path 复原，compare 比对 files 里的两个快照 */
+  snapshotCommand?: "save" | "restore" | "compare";
   /** browser_mode：查询或切换受管浏览器模式 */
-  modeAction?: "status" | "headed" | "headless";
+  modeAction?: "status" | "headed" | "headless" | "restart";
   /** browser_mode：切换/确保有头模式时将窗口置于前台 */
   focus?: boolean;
   /** 手机视口：viewport 命令要设置的值；open/tab_new 带上时在页面第一次加载前生效 */
@@ -229,6 +233,12 @@ export interface BrowserModeInfo {
   changed?: boolean;
   restarted?: boolean;
   windowFocused?: boolean;
+  /** 重启时：重启前拍的标签快照文件（拍不出就不重启） */
+  snapshotBefore?: string;
+  /** 重启时：重启并按快照复原后拍的快照文件 */
+  snapshotAfter?: string;
+  /** 重启时：前后快照的比对 */
+  restartReport?: TabSnapshotReport;
   /** 浏览器连着但命令持续超时：此时 connected 为 false，reason/hint/action 说明怎么恢复 */
   health?: "degraded" | "stalled";
   /** 查不到模式时的原因（后台没在监听、后台不回应） */
@@ -437,6 +447,15 @@ export interface ResponseData {
   group?: string;
   /** open/tab_new：写了 --group 但没能放进标签组的原因（页面已照常打开） */
   groupWarning?: string;
+  /** tab_snapshot：快照文件（save 存下的；restore 前后各一个） */
+  snapshotFile?: string;
+  snapshotAfterFile?: string;
+  /** tab_snapshot：快照里的窗口、标签、组数 */
+  snapshotCounts?: { windows: number; tabs: number; groups: number };
+  /** tab_snapshot restore/compare：比对报告 */
+  snapshotReport?: TabSnapshotReport;
+  /** tab_snapshot restore：复原时做了什么 */
+  restored?: { created: number; closed: number; windowsCreated: number; grouped: number; ungrouped: number; moved: number };
   /** click/press：页面自己要开新标签，已改为在后台打开的标签 */
   openedTabs?: Array<{ tab: string; tabId: string; url: string }>;
   /** 租约模式（tab_claim 命令返回） */

@@ -35,7 +35,12 @@ export function viewportSpec(size: string | undefined, argv: string[] = process.
 export function newTabOptions(argv: string[] = process.argv): Pick<Request, "viewport" | "group" | "groupIsDefault" | "front"> {
   const viewport = viewportSpec(optionValue("--viewport", argv), argv);
   const group = optionValue("--group", argv);
-  const defaultGroup = group === undefined ? defaultGroupName() : undefined;
+  const noGroup = argv.includes("--no-group");
+  if (group !== undefined && noGroup) {
+    throw hintedError("bad_request", "--group and --no-group contradict each other", "`--group` 和 `--no-group` 只能写一个。", "ma-browser --help");
+  }
+  // --no-group: the tab goes into no group, as when reopening the user's own ungrouped tabs.
+  const defaultGroup = group === undefined && !noGroup ? defaultGroupName() : undefined;
   return {
     ...(Object.keys(viewport).length ? { viewport } : {}),
     ...(group !== undefined ? { group } : defaultGroup ? { group: defaultGroup, groupIsDefault: true } : {}),

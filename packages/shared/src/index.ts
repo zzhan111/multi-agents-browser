@@ -247,4 +247,14 @@ export {
   viewportLabel,
 } from "./viewport.js";
 export { MAX_GROUP_NAME, defaultGroupName, projectNameFor } from "./project-name.js";
+export {
+  compareTabSnapshots,
+  loadTabSnapshot,
+  saveTabSnapshot,
+  type SnapshotGroup,
+  type SnapshotTab,
+  type SnapshotWindow,
+  type TabSnapshot,
+  type TabSnapshotReport,
+} from "./tab-snapshot.js";
 export { ensureGraphicalSession, parseSystemdEnvironment } from "./graphical-session.js";

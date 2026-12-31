@@ -182,8 +182,8 @@ function cliSurface(h, env, cwd) {
     return `@${hit[0]}`;
   };
   const argv = {
-    open: (a) => ["open", a.url, ...flags(a, ["tab", ...NEW_TAB])],
-    tab_new: (a) => ["tab", "new", a.url, ...flags(a, NEW_TAB)],
+    open: (a) => ["open", a.url, ...flags(a, ["tab", ...NEW_TAB]), ...(a.noGroup ? ["--no-group"] : [])],
+    tab_new: (a) => ["tab", "new", a.url, ...flags(a, NEW_TAB), ...(a.noGroup ? ["--no-group"] : [])],
     viewport: (a) => ["viewport", ...[a.command, a.size].filter(Boolean), ...flags(a, ["tab", "device", "dpr", "mobile", "touch"])],
     screenshot: (a) => ["screenshot", a.path, ...flags(a, ["tab"])],
     eval: (a) => ["eval", a.script, ...flags(a, ["tab"])],
