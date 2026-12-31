@@ -215,14 +215,6 @@ await h.run(async () => {
     } finally {
       if (daemon) { daemon.kill("SIGTERM"); await new Promise((r) => (daemon.exitCode !== null ? r() : daemon.once("exit", r))); }
       const pid = Number(readFileSync(join(home, "browser", "browser-pid"), "utf8").trim() || 0);
-      // Close it the way a user would.
-      try {
-        const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${readFileSync(join(home, "browser", "cdp-port"), "utf8").trim()}/json/version`)).json();
-        const ws = new WebSocket(webSocketDebuggerUrl);
-        await new Promise((r, j) => { ws.once("open", r); ws.once("error", j); });
-        ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
-        for (let i = 0; i < 50 && pid && alive(pid); i++) await sleep(100);
-      } catch {}
       if (pid && alive(pid)) { try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch {} } }
       if (decoy) { decoy.kill(); await new Promise((r) => (decoy.exitCode !== null || decoy.signalCode !== null ? r() : decoy.once("exit", r))); }
       for (let i = 0; i < 50 && pid && alive(pid); i++) await sleep(100);

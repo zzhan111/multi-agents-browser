@@ -664,8 +664,13 @@ function killTree(pid: number, signal: NodeJS.Signals): void {
     return;
   }
   // Detached children lead their own process group: take renderers and GPU along.
-  // ma-guard: allow — killTree ends isolated (gray) browsers only, started by this daemon on a temp profile
-  try { process.kill(-pid, signal); } catch { try { process.kill(pid, signal); } catch {} }
+  try {
+    // ma-guard: allow — killTree ends isolated (gray) browsers only, started by this daemon on a temp profile
+    process.kill(-pid, signal);
+  } catch {
+    // ma-guard: allow — the same isolated browser, when it does not lead its own process group
+    try { process.kill(pid, signal); } catch {}
+  }
 }
 
 /** Stop an isolated instance and delete its temp directory. */
