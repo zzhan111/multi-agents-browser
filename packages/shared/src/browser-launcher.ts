@@ -659,10 +659,12 @@ export async function launchIsolatedBrowser(options: { headed?: boolean } = {}):
 function killTree(pid: number, signal: NodeJS.Signals): void {
   if (pid <= 0) return;
   if (process.platform === "win32") {
+    // ma-guard: allow — killTree ends isolated (gray) browsers only, started by this daemon on a temp profile
     spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     return;
   }
   // Detached children lead their own process group: take renderers and GPU along.
+  // ma-guard: allow — killTree ends isolated (gray) browsers only, started by this daemon on a temp profile
   try { process.kill(-pid, signal); } catch { try { process.kill(pid, signal); } catch {} }
 }
 

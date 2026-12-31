@@ -1,3 +1,4 @@
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 2 items 7 + 20: a ref taken before its browser was detached never
 // clicks a different element after re-attach. The page changes while the
 // daemon is detached (same document, no navigation):

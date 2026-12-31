@@ -746,6 +746,7 @@ export class WindowsWindowController implements WindowModeDriver {
         this.child.stdin.end();
       } catch {}
       try {
+        // ma-guard: allow — ends its own PowerShell worker, not a browser
         this.child.kill();
       } catch {}
       this.child = null;

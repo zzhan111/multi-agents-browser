@@ -1,3 +1,4 @@
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 2 item 11: ma-browser does not answer dialogs on the user's tabs.
 // A tab the user opened shows a confirm while an agent works on its own tab:
 // the confirm stays open; the agent's own tab follows the old rules (dismiss

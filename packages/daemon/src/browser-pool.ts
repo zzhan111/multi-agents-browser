@@ -786,6 +786,7 @@ export class BrowserPool {
    */
   async closeTarget(targetId: string): Promise<void> {
     const conn = await this.connFor(targetId);
+    // ma-guard: allow — closes one tab the caller owns (tab close, close); never the last one of the browser
     await conn.browserCommand("Target.closeTarget", { targetId });
     for (let i = 0; i < 60; i++) {
       const listed = await conn.getTargets().then((ts) => ts.some((t) => t.id === targetId), () => false);
@@ -1833,7 +1834,7 @@ export class BrowserPool {
   /**
    * Restart ONLY the managed browser under the live daemon. The only path
    * that closes it: a complete tab snapshot is saved first, and without one
-   * the browser is not touched (scripts/check-restart-guard.mjs keeps it the
+   * the browser is not touched (scripts/check-repo.sh, through scripts/restart-guard.mjs, keeps it the
    * only path). After the restart the browser is made to match the snapshot
    * (windows, order, groups, pinned tabs, tabs in no group), short IDs and
    * session cursors move to the new targets, and a second snapshot is

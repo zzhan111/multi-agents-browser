@@ -62,6 +62,7 @@ export function sourceRepo(from = dirname(fileURLToPath(import.meta.url))): stri
 export function restartCommand(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
   if (platform === "linux") {
     const unit = join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "systemd", "user", `${SYSTEMD_UNIT}.service`);
+    // ma-guard: allow — suggests restarting the daemon only; the managed browser runs on in its own process
     if (existsSync(unit)) return `systemctl --user restart ${SYSTEMD_UNIT}`;
   }
   return "ma-browser daemon shutdown";

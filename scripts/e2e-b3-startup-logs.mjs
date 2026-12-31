@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 3 items 1, 2, 3 and 8 (startup and logs):
 //   1  scripts/install-linux.sh gives ma-browser its own node and wrappers that work
 //      without mise or any node on PATH; old mise npm links go, the MCP path stays

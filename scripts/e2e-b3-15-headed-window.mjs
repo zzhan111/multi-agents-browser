@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 3 item 15: the window of a disposable browser (`isolated start --headed`).
 //   - it opens, has the class ma-browser-gray, and is gone after `isolated stop`;
 //   - with the window minimised or off the screen, a screenshot either works or

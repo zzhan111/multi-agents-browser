@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // End-to-end check of the core contract through the real CLI, in an isolated
 // Chromium + daemon + BB_BROWSER_HOME (never touches ~/.bb-browser):
 //   browser control, per-agent sessions and tab leases, site adapters,

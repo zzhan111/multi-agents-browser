@@ -1,3 +1,4 @@
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 2 item 10: a new session that never opened a tab does not land on the
 // user's tabs. snapshot and click report no_current_tab ("open first"); the
 // first tab and the user's tab are untouched. An explicit index still works.

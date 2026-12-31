@@ -351,6 +351,7 @@ function sshFailure(remote: RemoteConfig, stderr: string, code: number | null): 
 export function dropMaster(remote: RemoteConfig): void {
   const pid = masterPid(remote);
   // The master may be stuck on a dead network: signal it rather than ask it.
+  // ma-guard: allow — ends the ssh ControlMaster of a remote, not a browser
   if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }
 }
 
@@ -382,6 +383,7 @@ function removeHungMaster(remote: RemoteConfig, sparePid?: number): void {
         let fds: string[];
         try { fds = readdirSync(`/proc/${pid}/fd`); } catch { continue; }
         if (fds.some((fd) => { try { return inodes.has(/^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${pid}/fd/${fd}`))?.[1] ?? ""); } catch { return false; } })) {
+          // ma-guard: allow — ends stale ssh mux processes holding the remote's control socket, not a browser
           try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ }
         }
       }
@@ -431,6 +433,7 @@ function sshRun(remote: RemoteConfig, command: string[], timeoutMs = 15_000): Pr
     const err: Buffer[] = [];
     child.stdout.on("data", (c: Buffer) => out.push(c));
     child.stderr.on("data", (c: Buffer) => err.push(c));
+    // ma-guard: allow — ends its own ssh child after its timeout
     const timer = setTimeout(() => child.kill(), timeoutMs);
     child.on("error", (e) => { clearTimeout(timer); reject(sshFailure(remote, e.message, null)); });
     child.on("close", (code) => {
@@ -534,6 +537,7 @@ export function remoteSocket(remote: RemoteConfig): Duplex {
     write(chunk, _encoding, callback) { child.stdin.write(chunk, () => callback()); },
     final(callback) { child.stdin.end(); callback(); },
     destroy(error, callback) {
+      // ma-guard: allow — ends its own ssh child when the stream is destroyed
       if (child.exitCode === null && child.signalCode === null) child.kill();
       callback(error);
     },

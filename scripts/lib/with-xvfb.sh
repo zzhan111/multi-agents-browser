@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 # Run a command on a private X server (Xvfb) with a window manager and one plain
 # window in front, which stands for whatever the user is working in. Lets the
 # headed e2e checks run anywhere without touching a real desktop:

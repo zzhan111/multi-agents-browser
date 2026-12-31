@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 3, browser tiers (items 11 and 12). Everything here is headless. Windows
 // are checked on a private X server, never on a desktop somebody uses: the gray
 // one (item 15) by e2e-b3-15, the class of the orange one by e2e-b4-08.

@@ -191,6 +191,7 @@ PY
 fi
 
 say "== next steps (in this order)"
+# ma-guard: allow — prints advice to restart the daemon; the daemon starts the browser, it does not end it
 say "  systemctl --user restart ma-browser-daemon   # the daemon starts the orange browser"
 say "  ma-browser status                     # default browser managed, not 19825"
 say "  magpie daemon restart                 # the router restarts ma-browser-mcp without MA_BROWSER_NO_LAUNCH"

@@ -146,6 +146,7 @@ async function resolveDaemonHost(host: string): Promise<string> {
 
 export function isProcessAlive(pid: number): boolean {
   try {
+    // ma-guard: allow — signal 0 only checks whether a process is alive
     process.kill(pid, 0);
     return true;
   } catch {

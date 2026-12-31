@@ -44,6 +44,7 @@ main() {
   unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/ma-browser-daemon.service"
   if [ -f "$unit" ]; then
     read -r -a systemctl <<< "${MA_BROWSER_SYSTEMCTL:-systemctl}"
+    # ma-guard: allow — restarts the daemon only; the managed browser runs on in its own process
     "${systemctl[@]}" --user restart ma-browser-daemon
     echo "restarted: ma-browser-daemon"
   else

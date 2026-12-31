@@ -1,3 +1,4 @@
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 2 item 13: every error carries error, hint and action; a lost CDP
 // connection is reported as disconnected (not a wedged tab) and Linux is never
 // sent to the Windows tray.

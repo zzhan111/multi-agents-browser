@@ -1,3 +1,4 @@
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 3 item 17: time MCP calls through the entry agents use on WIN
 // (`node dist/mcp.js` over stdio, MA_BROWSER_CONNECT_ONLY=1, as magpie's library.json sets it).
 // Read-only: it only calls browser_tab_list, so no tab is opened, closed or changed.

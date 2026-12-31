@@ -1,4 +1,5 @@
-﻿param(
+﻿# ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
+param(
   # A scratch directory this run owns. The repo this script lives in must already be built
   # (dist\ and node_modules\ws); the real tray, daemon and browsers are never touched.
   [Parameter(Mandatory = $true)][string]$TestDir,

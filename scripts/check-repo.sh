@@ -23,23 +23,10 @@ else
 fi
 
 # Restarting the user's browser goes through one path, which saves a tab snapshot first
-# and refuses without one (batch 8 item 7): BrowserPool.hotSwapMainBrowser, reached by
-# `ma-browser mode restart` and mode switches. Nothing else closes the managed browser.
-closes="$(git grep -nE "['\"]Browser\.close['\"]" -- 'packages/*/src/*.ts' 'packages/*/src/**/*.ts' ':!**/__tests__/**' || true)"
-guarded="$(awk '/private async hotSwapMainBrowser\(/ { f = 1 } f && /await this\.saveTabSnapshot\(/ { s = 1 }
-  f && /"Browser\.close"/ { print (s ? "ok" : "unguarded"); exit }' packages/daemon/src/browser-pool.ts)"
-scripted="$(git grep -niIE 'Browser\.close|browser-pid|pkill|killall|taskkill|(stop|kill|restart)[^#]*chrom|chrom[^#]*(stop|kill|restart)' -- \
-  bin 'scripts/deploy-*' 'scripts/install*' 'scripts/windows-tray.ps1' 'scripts/windows-mode.ps1' 'scripts/windows-autostart.ps1' 'scripts/windows-deploy-cleanup.ps1' \
-  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//)' || true)"
-if [ "$(printf '%s' "$closes" | grep -c .)" != 1 ] || [ "${closes%%:*}" != packages/daemon/src/browser-pool.ts ] || [ "$guarded" != ok ] || [ -n "$scripted" ]; then
-  echo "check-repo: the managed browser must be restarted only by hotSwapMainBrowser, after saveTabSnapshot (ma-browser mode restart):"
-  [ "$guarded" = ok ] || echo "  hotSwapMainBrowser sends Browser.close without saving a tab snapshot first"
-  printf '%s\n' "$closes" | sed 's/^/  Browser.close: /'
-  [ -z "$scripted" ] || printf '%s\n' "$scripted" | sed 's/^/  script stops the browser: /'
-  fail=1
-else
-  echo "check-repo: the browser restarts only after a tab snapshot (hotSwapMainBrowser)"
-fi
+# and refuses without one (batch 8 item 7). scripts/restart-guard.mjs says what it scans,
+# what it refuses and what it cannot see; its self-test runs every known way around it.
+node scripts/restart-guard.mjs --self-test || fail=1
+node scripts/restart-guard.mjs || fail=1
 
 # Reopening the user's tabs with a plain `open` put them all into the folder's group
 # (v0.14.6 deploy). SKILL.md must keep the rule: restore or --no-group, nothing else.

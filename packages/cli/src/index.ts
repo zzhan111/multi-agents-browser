@@ -686,6 +686,7 @@ async function main(): Promise<void> {
         });
         child.on("exit", (code, signal) => {
           if (signal) {
+            // ma-guard: allow — re-raises the signal its own child process ended with, on itself
             process.kill(process.pid, signal);
             return;
           }

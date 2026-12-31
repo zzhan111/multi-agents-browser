@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 5 end-to-end verification across real Chrome, daemon, CLI, and MCP:
 //   - Item 1 (#60): child tabs opened from mobile-emulated parents inherit viewport before first script
 //   - Item 2 (#61): --allow-opener / allowOpener preserves window.opener & postMessage while default stays background

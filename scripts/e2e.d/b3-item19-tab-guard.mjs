@@ -1,3 +1,4 @@
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 3 item 19: a wrong argument name or a missing tab never switches to or
 // closes someone else's tab. Two "other people's" tabs are opened the way the
 // user would (raw CDP), then one agent session (MCP and CLI, same session ID)

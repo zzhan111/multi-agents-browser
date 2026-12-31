@@ -1,3 +1,4 @@
+// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Shared harness for the session/tab e2e checks (scripts/e2e-18..20-*.mjs):
 // an isolated Chromium + --strict-cdp daemon + BB_BROWSER_HOME, a fixture
 // site, and a CLI runner whose session comes only from the env it is given.
