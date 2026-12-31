@@ -663,6 +663,12 @@ function withViewportSpec(args: Record<string, unknown>): Record<string, unknown
   return Object.keys(spec).length ? { ...rest, viewport: spec } : rest;
 }
 
+/** open and tab_new refuse group with noGroup, as the CLI refuses --group with --no-group. */
+function groupConflict(args: Record<string, unknown>) {
+  if (args.group === undefined || args.noGroup !== true) return undefined;
+  return errorResult(hintedError("bad_request", "group and noGroup contradict each other", "`group` 和 `noGroup` 只能写一个，这次什么也没做。", ""));
+}
+
 /** open and tab_new: viewport arguments, and the project this server runs in as the default tab group. */
 function newTabArguments(args: Record<string, unknown>): Record<string, unknown> {
   const { noGroup, ...mapped } = withViewportSpec(args);
@@ -744,6 +750,8 @@ const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
   },
 
   open: (cmd) => async (args) => {
+    const conflict = groupConflict(args);
+    if (conflict) return conflict;
     const resp = await runCommand(buildRequest(cmd, newTabArguments(args)));
     if (!resp.success) return responseError(resp);
     if (args.tab === undefined) {
@@ -769,6 +777,8 @@ const specialHandlers: Record<string, (cmd: CommandDef) => ToolHandler> = {
   },
 
   tab_new: (cmd) => async (args) => {
+    const conflict = groupConflict(args);
+    if (conflict) return conflict;
     const resp = await runCommand(buildRequest(cmd, newTabArguments(args)));
     if (!resp.success) return responseError(resp);
     rememberSessionTabFromResponse(resp.data);

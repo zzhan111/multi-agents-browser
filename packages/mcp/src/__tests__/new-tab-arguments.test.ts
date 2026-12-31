@@ -54,6 +54,15 @@ test("browser_open, browser_tab_new and browser_viewport send viewport, group an
       assert.deepEqual(await call(tool, { url, viewport: "390x844", dpr: 3, mobile: true, touch: true, group: "other", front: true }),
         { action, url, viewport: { size: "390x844", dpr: 3, mobile: true, touch: true }, group: "other", front: true });
       assert.deepEqual(await call(tool, { url, device: "iphone-15" }), { action, url, viewport: { device: "iphone-15" }, ...project_ });
+      assert.deepEqual(await call(tool, { url, noGroup: true }), { action, url }, `${tool} with noGroup names no group`);
+      // Batch 8: group with noGroup is refused, as the CLI refuses --group with --no-group, and nothing is sent.
+      commands.length = 0;
+      const both = await client.callTool({ name: tool, arguments: { url, group: "other", noGroup: true } });
+      assert.equal(both.isError, true, `${tool}: ${JSON.stringify(both.content)}`);
+      const info = JSON.parse((both.content as Array<{ text: string }>)[0].text) as Record<string, string>;
+      assert.deepEqual([info.code, info.error], ["bad_request", "group and noGroup contradict each other"]);
+      assert.deepEqual(commands, [], `${tool} sent nothing`);
+      assert.deepEqual(await call(tool, { url, group: "other", noGroup: false }), { action, url, group: "other" }, "noGroup: false is no conflict");
     }
 
     const viewport = (args: Record<string, unknown>) => call("browser_viewport", { tab: "abcd", ...args });
