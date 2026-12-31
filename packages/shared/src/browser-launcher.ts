@@ -22,7 +22,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { seedNewProfileLocalState } from "./chrome-local-state.mjs";
+import { clearCrashedExitType, seedNewProfileLocalState } from "./chrome-local-state.mjs";
 import { DAEMON_DIR, isProcessAlive } from "./daemon-client.js";
 import { shellArg } from "./errors.js";
 import { ensureGraphicalSession } from "./graphical-session.js";
@@ -427,6 +427,8 @@ export async function launchManagedBrowser(
   try { chmodSync(profileDir, 0o700); } catch {}
   // A first launch on Windows would otherwise try a blank-password logon (see chrome-local-state.mjs).
   seedNewProfileLocalState(profileDir);
+  // Otherwise one unclean end stops session saving for good (see clearCrashedExitType).
+  if (clearCrashedExitType(profileDir)) console.error("[browser-launcher] the profile's last session ended uncleanly; marked it ended so Chromium saves this session");
 
   const useWinStealth = process.platform === "win32" && !nativeHeadless;
   const restoreSession =

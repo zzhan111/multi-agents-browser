@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { DEFAULT_CDP_PORT, launchIsolatedBrowser, launchManagedBrowser } from "../browser-launcher.js";
-import { seedNewProfileLocalState } from "../chrome-local-state.mjs";
+import { clearCrashedExitType, seedNewProfileLocalState } from "../chrome-local-state.mjs";
 
 // Chromium reads os_password_last_changed only as a string; a JSON number would not stop the check.
 const EXPECTED = '{"password_manager":{"os_password_blank":false,"os_password_last_changed":"9223372036854775807"}}';
@@ -77,7 +77,9 @@ const fs = require("node:fs"), path = require("node:path");
 const dir = process.argv.find((a) => a.startsWith("--user-data-dir=")).slice("--user-data-dir=".length);
 let state = null;
 try { state = fs.readFileSync(path.join(dir, "Local State"), "utf8"); } catch {}
-fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ dir, state }) + "\\n");
+let prefs = null;
+try { prefs = fs.readFileSync(path.join(dir, "Default", "Preferences"), "utf8"); } catch {}
+fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ dir, state, prefs }) + "\\n");
 `);
   chmodSync(fake, 0o755);
   process.env.MA_BROWSER_EXECUTABLE = fake;
@@ -85,7 +87,7 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ dir, state }) + "\
   process.env.TMPDIR = path.join(root, "tmp");
   delete process.env.MA_BROWSER_NO_LAUNCH;
   mkdirSync(process.env.TMPDIR);
-  const seen = () => readFileSync(record, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { dir: string; state: string | null });
+  const seen = () => readFileSync(record, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { dir: string; state: string | null; prefs: string | null });
 
   // Gray tier: the fake never opens a debugging port, so the launch fails after it exits.
   await assert.rejects(launchIsolatedBrowser());
@@ -102,4 +104,51 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ dir, state }) + "\
   writeFileSync(path.join(managed.dir, "Local State"), '{"browser":{"enabled_labs_experiments":[]}}');
   assert.equal(await launchManagedBrowser(DEFAULT_CDP_PORT, { mode: "headless", bypassGrace: true }), null);
   assert.equal(seen()[2].state, '{"browser":{"enabled_labs_experiments":[]}}');
+
+  // A profile whose last session ended uncleanly starts marked ended, so Chromium saves the session again.
+  mkdirSync(path.join(managed.dir, "Default"));
+  writeFileSync(path.join(managed.dir, "Default", "Preferences"), CRASHED);
+  assert.equal(await launchManagedBrowser(DEFAULT_CDP_PORT, { mode: "headless", bypassGrace: true }), null);
+  assert.equal(seen()[3].prefs, CRASHED.replace('"exit_type":"Crashed"', '"exit_type":"Normal"'));
+});
+
+// As Chromium writes it: compact, with doubles and int64 strings that a JSON round trip could reformat.
+const CRASHED = '{"profile":{"exit_type":"Crashed","last_engagement_time":"13443152466941778","zoom":1.10000000000000009},"session":{"restore_on_startup":1}}';
+
+test("clearCrashedExitType changes only the crash mark, and only of a profile no browser holds", { skip: process.platform === "win32" }, (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "ma-exit-type-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const prefsOf = (dir: string) => readFileSync(path.join(dir, "Default", "Preferences"), "utf8");
+  const profile = (name: string, prefs: string) => {
+    const dir = path.join(root, name);
+    mkdirSync(path.join(dir, "Default"), { recursive: true });
+    writeFileSync(path.join(dir, "Default", "Preferences"), prefs);
+    return dir;
+  };
+
+  const crashed = profile("crashed", CRASHED);
+  assert.equal(clearCrashedExitType(crashed), true);
+  assert.equal(prefsOf(crashed), CRASHED.replace('"exit_type":"Crashed"', '"exit_type":"Normal"'));
+  assert.equal(clearCrashedExitType(crashed), false, "already clean");
+
+  for (const kept of ['{"profile":{"exit_type":"SessionEnded"}}', '{"profile":{"exit_type":"Normal"}}', '{"profile":{"exit_type":"Crashed"', '{"profile":{"name":"exit_type\\":\\"Crashed"}}']) {
+    const dir = profile(`kept-${kept.length}`, kept);
+    assert.equal(clearCrashedExitType(dir), false, kept);
+    assert.equal(prefsOf(dir), kept);
+  }
+  assert.equal(clearCrashedExitType(path.join(root, "missing")), false);
+
+  // A running browser holds the lock (host-pid, as Chromium writes it): its profile is never written.
+  const running = profile("running", CRASHED);
+  symlinkSync(`${os.hostname()}-${process.pid}`, path.join(running, "SingletonLock"));
+  assert.equal(clearCrashedExitType(running), false);
+  assert.equal(prefsOf(running), CRASHED);
+  // A lock from another machine sharing the directory: same.
+  const remote = profile("remote", CRASHED);
+  symlinkSync(`not-${os.hostname()}-${process.pid}`, path.join(remote, "SingletonLock"));
+  assert.equal(clearCrashedExitType(remote), false);
+  // A lock left by a browser that is gone (the SIGKILL case itself) does not hold the profile.
+  const stale = profile("stale", CRASHED);
+  symlinkSync(`${os.hostname()}-2147483646`, path.join(stale, "SingletonLock"));
+  assert.equal(clearCrashedExitType(stale), true);
 });

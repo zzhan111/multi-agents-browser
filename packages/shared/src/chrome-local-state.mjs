@@ -1,6 +1,8 @@
 // Plain JavaScript (with chrome-local-state.d.mts for TypeScript) so the test and
 // e2e scripts under scripts/ can import the same function as the daemon.
-import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readlinkSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import os from "node:os";
+import process from "node:process";
 import path from "node:path";
 
 /**
@@ -37,5 +39,67 @@ export function seedNewProfileLocalState(profileDir) {
   } finally {
     closeSync(fd);
   }
+  return true;
+}
+
+/** Whether a Chromium process holds the profile lock of `profileDir`. */
+function profileInUse(profileDir) {
+  if (process.platform === "win32") {
+    // Chromium keeps "lockfile" open without sharing while it runs.
+    try {
+      closeSync(openSync(path.join(profileDir, "lockfile"), "r+"));
+      return false;
+    } catch (err) {
+      return !!err && err.code !== "ENOENT";
+    }
+  }
+  let target;
+  try {
+    target = readlinkSync(path.join(profileDir, "SingletonLock"));
+  } catch {
+    return false;
+  }
+  const dash = target.lastIndexOf("-");
+  const pid = Number(target.slice(dash + 1));
+  if (target.slice(0, dash) !== os.hostname() || !Number.isInteger(pid) || pid <= 0) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return !!err && err.code === "EPERM";
+  }
+}
+
+/**
+ * Mark the last session of `profileDir` as ended normally when Chromium
+ * recorded a crash, before Chromium starts on it. After an unclean end
+ * (SIGKILL, power loss) Chromium stops saving the session until the user
+ * acknowledges the crash, by the crash bubble or a window opened outside
+ * startup (ExitTypeService, chrome/browser/sessions/exit_type_service.cc).
+ * The managed browser hides that bubble and opens every tab in its startup
+ * window, so the acknowledgement never comes: no Session_ file is written
+ * and the crash mark survives every later restart (docs/audits/batch8-audit.md).
+ * Only that one value changes; the file is otherwise left byte for byte.
+ * Returns true when it changed the file.
+ */
+export function clearCrashedExitType(profileDir) {
+  const file = path.join(profileDir, "Default", "Preferences");
+  let raw;
+  try {
+    raw = readFileSync(file, "utf8");
+  } catch {
+    return false;
+  }
+  const crashed = '"exit_type":"Crashed"';
+  let prefs;
+  try {
+    prefs = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (prefs?.profile?.exit_type !== "Crashed" || raw.split(crashed).length !== 2 || profileInUse(profileDir)) return false;
+  const tmp = `${file}.ma-browser.tmp`;
+  writeFileSync(tmp, raw.replace(crashed, '"exit_type":"Normal"'), { mode: 0o600 });
+  renameSync(tmp, file);
   return true;
 }
