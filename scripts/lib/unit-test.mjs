@@ -3,25 +3,48 @@
 // this run that is removed afterwards. Without it every run leaves directories in
 // the real temporary folder: PowerShell Add-Type compiles in %TEMP% on Windows, and
 // tsx keeps its cache there (WIN had hundreds of them).
+// On SIGINT, SIGTERM or SIGHUP the signal goes on to the test run, and the directory
+// is removed once it has ended. SIGKILL cannot be caught: a run killed that way
+// leaves its ma-unit-* directory behind.
 // Usage, from a package directory: node ../../scripts/lib/unit-test.mjs <test files or globs>
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const dir = mkdtempSync(join(tmpdir(), "ma-unit-"));
 const tsx = createRequire(join(process.cwd(), "package.json")).resolve("tsx/cli");
 const home = pathToFileURL(fileURLToPath(new URL("./test-home.mjs", import.meta.url))).href;
-const run = spawnSync(process.execPath, [tsx, "--import", home, "--test", ...process.argv.slice(2)], {
+const child = spawn(process.execPath, [tsx, "--import", home, "--test", ...process.argv.slice(2)], {
   stdio: "inherit",
   env: { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir },
 });
-try {
-  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-} catch (err) {
-  console.error(`unit-test: could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+
+function cleanup() {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (err) {
+    console.error(`unit-test: could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
-if (run.error) console.error(`unit-test: ${run.error.message}`);
-process.exit(run.status ?? 1);
+
+let received = null;
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    received ??= signal;
+    // ma-guard: allow — passes the signal on to its own test run, so it ends before the cleanup
+    child.kill(signal);
+  });
+}
+child.on("error", (err) => {
+  console.error(`unit-test: ${err.message}`);
+  cleanup();
+  process.exit(1);
+});
+child.on("close", (code, signal) => {
+  cleanup();
+  const by = received ?? signal;
+  process.exit(by ? 128 + (constants.signals[by] ?? 0) : (code ?? 1));
+});
