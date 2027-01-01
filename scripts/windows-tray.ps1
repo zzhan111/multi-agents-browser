@@ -618,7 +618,8 @@ if ($Command -eq 'stop') {
   function Get-TrayIdentity($p) { try { "$($p.ProcessName)`t$($p.Path)`t$($p.StartTime.ToFileTimeUtc())" } catch { "$($p.ProcessName)`t?`t?" } }
   $mismatch = $false
   $trays = @()
-  $fields = if (Test-Path -LiteralPath $trayPidFile) { @(([IO.File]::ReadAllText($trayPidFile)).Trim() -split "`t") } else { @() }
+  # @() around the whole if: PowerShell unrolls its output, and one field would become a string.
+  $fields = @(if (Test-Path -LiteralPath $trayPidFile) { ([IO.File]::ReadAllText($trayPidFile)).Trim() -split "`t" })
   $trayPid = 0
   if ($fields.Count -ge 1) { [int]::TryParse($fields[0], [ref]$trayPid) | Out-Null }
   $p = if ($trayPid) { Get-Process -Id $trayPid -ErrorAction SilentlyContinue }
