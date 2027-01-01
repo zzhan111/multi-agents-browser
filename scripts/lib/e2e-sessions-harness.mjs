@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { seedNewProfileLocalState } from "../../packages/shared/src/chrome-local-state.mjs";
+import { endInJob } from "./win-job.mjs";
 
 /** The longest Unix socket path (sun_path holds 108 bytes with its NUL). */
 const SOCKET_PATH_MAX = 107;
@@ -65,18 +66,35 @@ export function alive(pid) {
 }
 
 /**
- * Ends, without waiting for the event loop, every other process whose environment or command line
- * names `dir`. Scans again after each round: a CLI may have started a daemon meanwhile.
+ * Ends, without waiting for the event loop, every other process of the run and returns
+ * { ended, left }. Linux: each process whose environment or command line names `dir`, scanning
+ * again after each round (a CLI may have started a daemon meanwhile). Windows: only the members
+ * of the test's Job Object (scripts/lib/win-job.mjs), which proves each is the test's; a process
+ * outside it that names `dir` is listed in `left` and never ended. Without a job, nothing is ended.
  */
 export function endProcessesOf(dir) {
+  if (process.platform === "win32") {
+    const ended = [];
+    for (let round = 0; round < 5; round++) {
+      const r = endInJob(null);
+      ended.push(...r.ended);
+      if (!r.ended.length) break;
+    }
+    const left = processesNaming(dir);
+    if (ended.length || left.length) console.error(`cleanup: ended ${JSON.stringify(ended)} (members of the test's Job Object)${left.length ? `; left, outside it: ${JSON.stringify(left)}` : ""}`);
+    return { ended, left };
+  }
   const wait = new Int32Array(new SharedArrayBuffer(4));
+  const ended = [];
   for (let round = 0; round < 5; round++) {
-    const pids = processesOf(dir);
-    if (!pids.length) return;
+    const pids = existsSync("/proc") ? processesWith([`TMPDIR=${dir}`, `MA_E2E_TMPDIR=${dir}`], dir) : [];
+    if (!pids.length) break;
     for (const pid of pids) try { process.kill(pid, "SIGTERM"); } catch {}
     for (let i = 0; i < 30 && pids.some(alive); i++) Atomics.wait(wait, 0, 0, 100);
     for (const pid of pids.filter(alive)) try { process.kill(pid, "SIGKILL"); } catch {}
+    ended.push(...pids);
   }
+  return { ended, left: [] };
 }
 
 /** Pids (Linux) whose environment holds one of `vars` exactly, or whose command line names `text`. */
@@ -91,28 +109,12 @@ export function processesWith(vars, text = "") {
   return pids;
 }
 
-function processesOf(dir) {
-  if (process.platform !== "win32") return existsSync("/proc") ? processesWith([`TMPDIR=${dir}`, `MA_E2E_TMPDIR=${dir}`], dir) : [];
-  // Windows: the command line names it, or the process descends from this one or from one of those.
-  const script = "foreach ($p in ([wmisearcher]'SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + [string]$p['ParentProcessId'] + \"`t\" + [string]$p['CommandLine']) }";
+/** Pids (Windows) of other processes whose command line names `dir`: to report, never to end. */
+export function processesNaming(dir) {
+  const script = "foreach ($p in ([wmisearcher]'SELECT ProcessId, CommandLine FROM Win32_Process').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + [string]$p['CommandLine']) }";
   let out = "";
   try { out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 }); } catch {}
-  const rows = out.split(/\r?\n/).map((l) => l.split("\t")).filter(([pid]) => Number(pid)).map(([pid, parent, cmd = ""]) => ({ pid: Number(pid), parent: Number(parent), cmd }));
-  const ours = new Set(rows.filter((r) => r.cmd.toLowerCase().includes(dir.toLowerCase())).map((r) => r.pid));
-  // What a connection sampler (e2e-b8-restart-behavior.mjs) saw descend from the run, a detached
-  // daemon too; the parent must still match, or Windows gave the pid to another program's process.
-  try {
-    for (const l of readFileSync(join(dir, "tracked-pids"), "utf8").split(/\r?\n/)) {
-      const [pid, parent] = l.split("\t").map(Number);
-      if (rows.some((r) => r.pid === pid && r.parent === parent)) ours.add(pid);
-    }
-  } catch {}
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const r of rows) if (!ours.has(r.pid) && (ours.has(r.parent) || r.parent === process.pid)) { ours.add(r.pid); grew = true; }
-  }
-  ours.delete(process.pid);
-  return [...ours];
+  return out.split(/\r?\n/).map((l) => l.split("\t")).filter(([pid, cmd = ""]) => Number(pid) && Number(pid) !== process.pid && cmd.toLowerCase().includes(dir.toLowerCase())).map(([pid]) => Number(pid));
 }
 
 const GUARD = fileURLToPath(new URL("./test-guard.mjs", import.meta.url));

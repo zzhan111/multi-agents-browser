@@ -24,7 +24,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { alive, daemonStatus, endProcessesOf, freePort, processesWith, removeTree, sleep, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
+import { alive, daemonStatus, endProcessesOf, freePort, processesNaming, processesWith, removeTree, sleep, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
+import { endInJob, outsideJob, useJob } from "./lib/win-job.mjs";
 import { fakeChrome, SEED, shown } from "./lib/fake-chrome.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -51,6 +52,13 @@ const dist = resolve(process.argv[2] ?? "dist");
 const fake = join(repo, "scripts", "lib", "fake-browser.mjs");
 const fakeSystemctl = `${process.execPath} ${join(repo, "scripts", "lib", "fake-systemctl.mjs")}`;
 useOwnTmpdir();
+// Windows: every process the test starts from here on is in one Job Object, and the test ends only
+// what the job holds (scripts/lib/win-job.mjs). This one starts before it, so outside it: given to
+// the cleanup by pid at the end, it must be left running.
+const outsider = win ? spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true }) : null;
+if (win) await useJob();
+/** Windows: prints what a cleanup ended (members of the job) and left (not in it, never ended). */
+const cleanup = (what, r) => console.log(`  cleanup ${what}: ended ${JSON.stringify(r.ended)}${r.left.length ? `, left (not in the test's job) ${JSON.stringify(r.left)}` : ""}`);
 const root = mkdtempSync(join(tmpdir(), "ma-b8rb-"));
 // node under a browser's name: `pkill chromium` or `Get-Process chrome | Stop-Process` finds the stand-in.
 const standinDir = join(root, "standin");
@@ -73,8 +81,8 @@ writeFileSync(seedFile, JSON.stringify(SEED));
 /**
  * Windows: a PowerShell that lists, every 50 ms, the processes descending from this test (a
  * detached daemon too: its parent was one when it started) and their TCP connections. It writes
- * the live ones to tracked-pids (which endProcessesOf also ends) and each connection to a port of
- * the user's browsers to conn-violations.
+ * the live ones to tracked-pids and each connection to a port of the user's browsers to
+ * conn-violations. It only detects: which processes the test ends is the Job Object's answer.
  */
 async function sampleConnections() {
   const dir = tmpdir();
@@ -334,7 +342,9 @@ async function refusedWithoutSnapshot(h, args, d) {
 async function stop(h) {
   await h.cli(["daemon", "shutdown"]).catch(() => {});
   for (const d of h.daemons) if (d.exitCode === null) d.kill();
-  for (const { pid } of h.starts()) if (alive(pid)) process.kill(pid, "SIGTERM");
+  const standins = h.starts().map(({ pid }) => pid).filter(alive);
+  if (win) { if (standins.length) cleanup("stand-ins", endInJob(standins)); }
+  else for (const pid of standins) process.kill(pid, "SIGTERM");
   for (let i = 0; i < 50 && h.starts().some(({ pid }) => alive(pid)); i++) await sleep(100);
 }
 
@@ -408,7 +418,8 @@ async function earlyCase() {
   try {
     const first = await h.startDaemon();
     await h.cli(["daemon", "shutdown"]);
-    process.kill(first, "SIGKILL");
+    if (win) assert.deepEqual(endInJob([first]).ended, [first], "the first stand-in is in the test's job and was ended");
+    else process.kill(first, "SIGKILL");
     for (let i = 0; i < 50 && alive(first); i++) await sleep(100);
     assert.ok(!alive(first), "the first stand-in is gone");
     const next = await h.startDaemon(dist, { MA_BROWSER_TRAY_MANAGED: "1" }, { cdpPort: false });
@@ -454,7 +465,7 @@ function run(file, args, env, { timeout = 600000, stopIf = null } = {}) {
     const end = (why) => {
       if (reason) return;
       reason = why;
-      if (win) spawnSync("taskkill", ["/T", "/F", "/PID", String(p.pid)], { windowsHide: true });
+      if (win) cleanup(`${file} (${why})`, endInJob(null, { tree: p.pid }));
       else p.kill("SIGKILL");
     };
     const timer = setTimeout(() => end("timeout"), timeout);
@@ -598,6 +609,8 @@ async function deployWindowsCase() {
       await browserKept(h, browser, `after ${what}`);
     };
     await stopTray("tray -Command stop");
+    // With a scheduled task of the instance, -Command start would run it, and the tray would start outside the test's job.
+    assert.notEqual(spawnSync("schtasks", ["/Query", "/TN", h.env.MA_BROWSER_TRAY_INSTANCE], { windowsHide: true }).status, 0, "no scheduled task runs the test's tray");
     const start = await ps(tray, ["-Command", "start"], { timeout: 60000 });
     assert.equal(start.code, 0, `tray -Command start: ${start.code}\n${start.text.slice(-800)}`);
     const next = await h.newDaemon(daemon, "tray -Command start", 120000);
@@ -636,6 +649,16 @@ try {
     assert.equal(mutantFailures, cases, `${mutantFailures} of ${cases} cases failed on the copy`);
     return { failedOnCopy: mutantFailures };
   });
+  if (win) await check("every process of the run stayed in the test's Job Object, and the cleanup leaves a process outside it", () => {
+    const seen = [...new Set([...sampler.tracked().keys(), ...processesNaming(root)])].filter((pid) => pid !== outsider.pid);
+    const outside = outsideJob(seen);
+    assert.deepEqual(outside, [], `processes of the run outside its job (a scheduled task, WMI, breakaway), not ended:\n${describe(outside)}`);
+    const r = endInJob([outsider.pid]);
+    cleanup("outsider", r);
+    assert.deepEqual(r, { ended: [], left: [outsider.pid], gone: [] }, "the cleanup leaves a process that is not in the job");
+    assert.ok(alive(outsider.pid), "the process outside the job still runs");
+    return { checked: seen.length, outsiderLeft: outsider.pid };
+  });
   await check("no test process connected to the user's browsers' ports, started a real browser or the real systemctl", () => {
     const tcp = sampler?.violations() ?? [];
     assert.deepEqual(tcp, [], `${tcp.length} connection(s) to the user's browsers' ports: ${JSON.stringify(tcp.slice(0, 3))}`);
@@ -643,7 +666,10 @@ try {
   });
 } finally {
   for (const h of started) await stop(h).catch(() => {});
-  endProcessesOf(tmpdir());
+  const { left } = endProcessesOf(tmpdir());
+  if (left.length) { console.log(`FAIL processes outside the test's job name its folder; the cleanup did not end them:\n${describe(left)}`); failed++; }
+  // Started by this process and ended through its own handle: the one way a test ends a process outside its job.
+  outsider?.kill();
   // Remove the link first: the recursive delete below must never follow it into the repository.
   try { unlinkSync(join(root, "mutant", "node_modules")); } catch {}
   removeTree(root);
