@@ -11,8 +11,9 @@
 //              refused and the browser keeps running
 //   early      a stand-in that is gone: a tray-managed daemon starts another one on the test's
 //              port, never one on the user's
-//   deploy     scripts/deploy-linux.sh without a unit, then install-linux.sh (systemd=1, twice) and
-//              deploy-linux.sh with the unit, under scripts/lib/fake-systemctl.mjs and its KillMode;
+//   deploy     scripts/deploy-linux.sh without a unit, then install-linux.sh (systemd=1, twice; the
+//              unit's daemon launches the browser) and deploy-linux.sh with the unit, under
+//              scripts/lib/fake-systemctl.mjs and its KillMode;
 //              on Windows deploy-windows.ps1 with the real tray and `-Command stop`. The browser
 //              keeps running, and the new daemon takes it over
 //   self-check the modes and refused cases on a copy of dist/ whose hotSwapMainBrowser skips the
@@ -323,7 +324,9 @@ async function deploySystemdCase() {
     // As anyone installs: dependencies first (deploy-linux.sh does this itself).
     const deps = await run("pnpm", ["-C", clone, "install", "--frozen-lockfile"], env);
     assert.equal(deps.code, 0, deps.text.slice(-800));
-    const browser = await h.startDaemon();
+    // No daemon yet: the unit's daemon launches the browser, so it is in the unit's cgroup as on omega.
+    started.push(h);
+    let browser = null;
     const prefix = join(h.dir, "prefix");
     // What the unit's daemon needs of this test: its homes, ports, stand-in and guard.
     const keep = ["BB_BROWSER_HOME", "BB_DAEMON_PORT", "BB_BROWSER_CDP_URL", "MA_BROWSER_MANAGED_PORT", "MA_BROWSER_ORANGE_PORT", "BB_CDP_ONLY_PORTS",
@@ -347,6 +350,8 @@ async function deploySystemdCase() {
         throw new Error(`${err.message}\n  systemctl calls:\n    ${tail("calls.log")}\n  unit output:\n    ${tail("ma-browser-daemon.log")}\n  ${what} output:\n${r.text.slice(-600)}`);
       });
       assert.equal(Number(readFileSync(join(state, "ma-browser-daemon.pid"), "utf8")), next, `${what}: the unit's daemon serves`);
+      browser ??= h.starts()[0]?.pid;
+      assert.ok(browser, `${what}: the unit's daemon launched the browser`);
       await browserKept(h, browser, what);
       steps.push({ what, daemon: next });
       daemon = next;

@@ -20,11 +20,15 @@
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { fakeChrome } from "./fake-chrome.mjs";
 
+// Node names its main thread "node-MainThread"; take the browser's name back, so `pkill chromium` finds it.
+if (process.platform === "linux" && !/^node(\.exe)?$/.test(basename(process.argv0))) {
+  try { writeFileSync("/proc/self/comm", basename(process.argv0).slice(0, 15)); } catch {}
+}
 const { WebSocketServer } = createRequire(fileURLToPath(new URL("../../packages/daemon/package.json", import.meta.url)))("ws");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const port = Number(arg("remote-debugging-port"));
