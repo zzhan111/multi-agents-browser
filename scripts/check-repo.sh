@@ -25,18 +25,38 @@ fi
 # Restarting the user's browser goes through one path, which saves a tab snapshot first
 # and refuses without one (batch 8 item 7). The real check is the behavior test
 # scripts/e2e-b8-restart-behavior.mjs; this grep only catches the obvious mistakes early:
-# a second Browser.close sender, or a Windows, deploy or install script that kills a browser.
-closes="$(git grep -nE "['\"]Browser\.close['\"]" -- packages bin ':!**/__tests__/**' ':!packages/daemon/src/browser-pool.ts' || true)"
-kills="$(git grep -niIE '\b(pkill|killall|taskkill|stop-process|kill)\b[^#]*(chrom|msedge|browser)' -- \
-  '*.ps1' '*.psm1' '*.cmd' '*.bat' bin 'scripts/deploy-*' 'scripts/install*' ':!scripts/*e2e*' \
-  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|rem )' || true)"
+# a second Browser.close sender, or a script that ends a browser: a kill verb and a browser
+# name in either order, on one line or up to two lines apart. Comment lines and lines that
+# only print text (echo, Write-Output, ...) do not count.
+closes="$(git grep -nE "['\"\`]Browser\.close['\"\`]" -- packages bin ':!**/__tests__/**' ':!packages/daemon/src/browser-pool.ts' \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)"
+kill_files="$(git ls-files -- '*.ps1' '*.psm1' '*.cmd' '*.bat' '*.sh' 'bin/*' 'scripts/deploy-*' 'scripts/install*' \
+  ':!scripts/windows-tray-e2e.ps1' ':!scripts/lib/with-xvfb.sh' ':!scripts/check-repo.sh' | sort -u)"
+kills="$(printf '%s\n' "$kill_files" | while IFS= read -r f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 -r awk '
+  function flush(   i, j, lo, hi) {
+    for (i = 1; i <= n; i++) if (k[i]) {
+      lo = i > 2 ? i - 2 : 1; hi = i + 2 < n ? i + 2 : n
+      for (j = lo; j <= hi; j++) if (b[j]) { print "  " file ":" ln[i] ": " txt[i]; break }
+    }
+    n = 0
+  }
+  FNR == 1 { if (NR > 1) flush(); file = FILENAME }
+  {
+    line = tolower($0)
+    if (line ~ /^[[:space:]]*(#|\/\/|rem[[:space:]]|::|<#)/) next
+    if (line ~ /^[[:space:]]*(echo|printf|write-(output|host|warning|error|verbose|information)|throw)([[:space:]]|$)/) next
+    n++; ln[n] = FNR; txt[n] = $0
+    k[n] = line ~ /(^|[^a-z0-9_-])(pkill|killall|taskkill|kill|stop-process|terminate|terminateprocess)([^a-z0-9_-]|$)/ || line ~ /fuser[^|;]*-k/
+    b[n] = line ~ /chrom|msedge|brave|browser/
+  }
+  END { flush() }' || true)"
 if [ -n "$closes$kills" ]; then
   echo "check-repo: only hotSwapMainBrowser (after saveTabSnapshot) may end the managed browser:"
   [ -z "$closes" ] || printf '%s\n' "$closes" | sed 's/^/  Browser.close: /'
-  [ -z "$kills" ] || printf '%s\n' "$kills" | sed 's/^/  script kills a browser: /'
+  [ -z "$kills" ] || printf '%s\n' "$kills" | sed 's/^/  script ends a browser:/'
   fail=1
 else
-  echo "check-repo: no Browser.close outside browser-pool.ts, no script kills a browser"
+  echo "check-repo: no Browser.close outside browser-pool.ts, no script ends a browser"
 fi
 
 # Reopening the user's tabs with a plain `open` put them all into the folder's group

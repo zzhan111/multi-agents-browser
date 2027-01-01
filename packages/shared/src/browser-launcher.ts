@@ -33,7 +33,9 @@ import {
 } from "./windows-stealth.js";
 
 /** Default CDP debugging port (odd chain start). */
-export const DEFAULT_CDP_PORT = 19825;
+// MA_BROWSER_MANAGED_PORT gives a test its own port: a test daemon whose stand-in browser is
+// gone then starts another stand-in there, instead of taking the user's browser on 19825.
+export const DEFAULT_CDP_PORT = Number(process.env.MA_BROWSER_MANAGED_PORT) || 19825;
 
 /**
  * Fixed debugging port of the orange tier's login browser. Port 0 (and a pipe,
@@ -530,9 +532,10 @@ function spawnAnnouncingBrowser(executable: string, args: string[], options: { w
   let announcedUrl = "";
   let childExited = false;
   // A .mjs MA_BROWSER_EXECUTABLE is a stand-in browser (scripts/lib/fake-browser.mjs): run it with
-  // this node, which also works on Windows, and without a window.
+  // this node, which also works on Windows, and without a window. MA_BROWSER_STANDIN_NODE is a node
+  // named like a browser (chrome, chromium), so the stand-in shows under that process name.
   const script = /\.m?js$/i.test(executable);
-  const child = spawn(script ? process.execPath : executable, script ? [executable, ...args] : args, {
+  const child = spawn(script ? process.env.MA_BROWSER_STANDIN_NODE || process.execPath : executable, script ? [executable, ...args] : args, {
     detached: true,
     stdio: ["ignore", "ignore", "pipe"],
     windowsHide: options.windowsHide || script,

@@ -307,8 +307,11 @@ export interface DiscoverOptions {
 
 /** Every controllable loopback CDP endpoint on this machine, sorted by port. */
 export async function discoverCdpEndpoints(options: DiscoverOptions = {}): Promise<CdpEndpoint[]> {
+  // BB_CDP_ONLY_PORTS (tests): probe only these ports, so a test never reaches the user's browsers.
+  // Processes are still read (no connection), for the listed ports' pid and profile.
+  const only = new Set(parsePortList(process.env.BB_CDP_ONLY_PORTS ?? ""));
   const useProcesses = options.processes !== false;
-  const hints = useProcesses ? await processHints(options.thorough ?? false) : [];
+  const hints = (useProcesses ? await processHints(options.thorough ?? false) : []).filter((h) => !only.size || only.has(h.port));
   const mPort = readManagedPort();
   const ports = new Set<number>(options.ports ?? defaultScanPorts());
   if (mPort && useProcesses) ports.add(mPort);
@@ -317,6 +320,8 @@ export async function discoverCdpEndpoints(options: DiscoverOptions = {}): Promi
     const p = readDevToolsActivePort(dir);
     if (p) ports.add(p);
   }
+  if (only.size) for (const p of ports) if (!only.has(p)) ports.delete(p);
+  for (const p of only) ports.add(p);
 
   const found = (await Promise.all([...ports].map((p) => inspectCdp("127.0.0.1", p)))).filter(
     (e): e is CdpEndpoint => e !== null,

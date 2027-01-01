@@ -1,25 +1,110 @@
 // Shared harness for the session/tab e2e checks (scripts/e2e-18..20-*.mjs):
 // an isolated Chromium + --strict-cdp daemon + BB_BROWSER_HOME, a fixture
 // site, and a CLI runner whose session comes only from the env it is given.
-import { execFile, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { seedNewProfileLocalState } from "../../packages/shared/src/chrome-local-state.mjs";
+
+/** The longest Unix socket path (sun_path holds 108 bytes with its NUL). */
+const SOCKET_PATH_MAX = 107;
+/** What Chromium adds under TMPDIR for its singleton socket. */
+const CHROMIUM_SOCKET = "/org.chromium.Chromium.XXXXXX/SingletonSocket";
 
 /**
  * Chromium keeps its singleton socket under TMPDIR (org.chromium.Chromium.*) and leaves it
  * there when a signal ends it. Points TMPDIR, TMP and TEMP of this process, and so of every
- * browser and daemon it starts, at a directory of its own, removed when the process exits.
+ * browser and daemon it starts, at a directory of its own (<TMPDIR>/ma-t-XXXXXX), removed when
+ * the process exits. On SIGINT, SIGTERM, SIGHUP or SIGBREAK it first ends every process of the
+ * run (their environment or command line names the directory). A run started by another one
+ * (e2e-all.mjs) uses its parent's directory. Throws when Chromium's socket path would not fit.
  */
-export function useOwnTmpdir(prefix) {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  process.env.TMPDIR = process.env.TMP = process.env.TEMP = dir;
+export function useOwnTmpdir() {
+  const parent = process.env.MA_E2E_TMPDIR;
+  if (parent && resolve(tmpdir()) === resolve(parent)) return parent;
+  const outer = tmpdir();
+  const socket = `${outer}/ma-t-XXXXXX${CHROMIUM_SOCKET}`;
+  if (process.platform !== "win32" && socket.length > SOCKET_PATH_MAX) {
+    throw new Error(`TMPDIR is too long for Chromium (${outer.length} characters): its socket ${socket} would be ${socket.length} characters, over the ${SOCKET_PATH_MAX} a Unix socket path can hold ("Socket path too long"). Use a TMPDIR of at most ${outer.length - (socket.length - SOCKET_PATH_MAX)} characters, such as /tmp.`);
+  }
+  const dir = mkdtempSync(join(outer, "ma-t-"));
+  const vars = { TMPDIR: dir, TMP: dir, TEMP: dir, MA_E2E_TMPDIR: dir };
+  Object.assign(process.env, vars);
   // baseEnv was copied from process.env when this module loaded; the daemons take it.
-  Object.assign(baseEnv, { TMPDIR: dir, TMP: dir, TEMP: dir });
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  Object.assign(baseEnv, vars);
+  const remove = () => removeTree(dir);
+  process.on("exit", remove);
+  for (const [signal, n] of [["SIGINT", 2], ["SIGTERM", 15], ["SIGHUP", 1], ["SIGBREAK", 21]]) {
+    process.on(signal, () => {
+      console.error(`\n${signal}: ending this run's processes and removing ${dir}`);
+      endProcessesOf(dir);
+      process.exit(128 + n);
+    });
+  }
   return dir;
+}
+
+/** Deletes `dir` and all in it, read-only entries too (install-linux.sh's skill copy), never following a link. */
+export function removeTree(dir) {
+  try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); return; } catch {}
+  const writable = (d) => {
+    try { chmodSync(d, 0o700); } catch {}
+    for (const f of readdirSync(d, { withFileTypes: true })) if (f.isDirectory()) writable(join(d, f.name));
+  };
+  try { writable(dir); } catch {}
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+
+/** Ends, without waiting for the event loop, every other process whose environment or command line names `dir`. */
+function endProcessesOf(dir) {
+  const pids = [];
+  if (process.platform === "win32") {
+    const script = "foreach ($p in ([wmisearcher]'SELECT ProcessId, CommandLine FROM Win32_Process').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + [string]$p['CommandLine']) }";
+    let out = "";
+    try { out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 }); } catch {}
+    for (const line of out.split(/\r?\n/)) {
+      const [pid, cmd = ""] = line.split("\t");
+      if (Number(pid) && Number(pid) !== process.pid && cmd.toLowerCase().includes(dir.toLowerCase())) pids.push(Number(pid));
+    }
+  } else if (existsSync("/proc")) {
+    const named = new RegExp(`(^|\\0)(TMPDIR|MA_E2E_TMPDIR)=${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/|\\0|$)`);
+    for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map(Number)) {
+      if (pid === process.pid) continue;
+      try {
+        if (named.test(readFileSync(`/proc/${pid}/environ`, "utf8")) || readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(dir)) pids.push(pid);
+      } catch {}
+    }
+  }
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+  for (const pid of pids) try { process.kill(pid, "SIGTERM"); } catch {}
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; i < 30 && pids.some(alive); i++) Atomics.wait(wait, 0, 0, 100);
+  for (const pid of pids.filter(alive)) try { process.kill(pid, "SIGKILL"); } catch {}
+}
+
+const GUARD = fileURLToPath(new URL("./test-guard.mjs", import.meta.url));
+/**
+ * Loads scripts/lib/test-guard.mjs into this process and every node process it starts: no
+ * connection to the user's browsers' ports, and with `blockBrowsers` no real browser start
+ * (`allow`: a directory whose programs may run anyway). Returns a reader of its log:
+ * `violations` (each refused attempt) and `loaded` (the pids it ran in).
+ * Call it after useOwnTmpdir(), which then removes the log with the rest.
+ */
+export async function useTestGuard({ blockBrowsers = false, allow = "" } = {}) {
+  const log = join(tmpdir(), `ma-test-guard-${process.pid}.log`);
+  const flag = `--import=${pathToFileURL(GUARD).href}`;
+  const options = (process.env.NODE_OPTIONS ?? "").split(" ").filter((o) => o && o !== flag);
+  const vars = { NODE_OPTIONS: [...options, flag].join(" "), MA_TEST_GUARD_LOG: log, MA_TEST_GUARD_BROWSERS: blockBrowsers ? "block" : "", MA_TEST_GUARD_ALLOW: allow };
+  Object.assign(process.env, vars);
+  Object.assign(baseEnv, vars);
+  await import(pathToFileURL(GUARD).href);
+  return () => {
+    const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+    return { violations: lines.filter((l) => l.violation), loaded: new Set(lines.filter((l) => l.loaded).map((l) => l.pid)) };
+  };
 }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Picked below Linux's ephemeral range (32768+), so Chrome's outgoing sockets

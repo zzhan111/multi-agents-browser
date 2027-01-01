@@ -1833,8 +1833,8 @@ export class BrowserPool {
   /**
    * Restart ONLY the managed browser under the live daemon. The only path
    * that closes it: a complete tab snapshot is saved first, and without one
-   * the browser is not touched (scripts/check-repo.sh, through scripts/restart-guard.mjs, keeps it the
-   * only path). After the restart the browser is made to match the snapshot
+   * the browser is not touched (scripts/e2e-b8-restart-behavior.mjs tests every mode switch for
+   * it). After the restart the browser is made to match the snapshot
    * (windows, order, groups, pinned tabs, tabs in no group), short IDs and
    * session cursors move to the new targets, and a second snapshot is
    * compared with the first.

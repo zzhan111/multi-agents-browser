@@ -18,6 +18,7 @@ import path from "node:path";
 import {
   DAEMON_PORT,
   DAEMON_HOST,
+  DEFAULT_CDP_PORT,
   cdpDiscoveryMode,
   discoverCdpEndpoints,
   envCdpAddresses,
@@ -52,7 +53,6 @@ const DAEMON_DIR = process.env.BB_BROWSER_HOME || path.join(os.homedir(), ".bb-b
 const DAEMON_JSON = path.join(DAEMON_DIR, "daemon.json");
 /** Bare token file — simpler than daemon.json; WSL agent reads this first. */
 const TOKEN_FILE = path.join(DAEMON_DIR, "token");
-const DEFAULT_CDP_PORT = 19825;
 
 // ---------------------------------------------------------------------------
 // CLI argument parsing

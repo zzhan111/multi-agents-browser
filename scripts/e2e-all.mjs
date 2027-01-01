@@ -13,7 +13,7 @@ import { useOwnTmpdir } from "./lib/e2e-sessions-harness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Every suite, and every browser it starts, keeps its temporary files in this run's own directory.
-useOwnTmpdir("ma-e2e-all-");
+useOwnTmpdir();
 const all = [
   "e2e.mjs",
   ...readdirSync(here).filter((f) => /^e2e-.+\.mjs$/.test(f) && f !== "e2e-all.mjs").sort(),

@@ -8,7 +8,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { freePort, useOwnTmpdir } from "./lib/e2e-sessions-harness.mjs";
+import { freePort, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -16,10 +16,15 @@ import assert from "node:assert/strict";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const dist = resolve(process.argv[2] ?? "dist");
-useOwnTmpdir("ma-e2e-tmp-");
+useOwnTmpdir();
 const home = mkdtempSync(join(tmpdir(), "ma-e2e-"));
 const CDP_PORT = await freePort();
 const HTTP_PORT = await freePort();
+const USER_PORT = await freePort();
+// Discovery (`cdp list`) probes only this run's browsers; the guard refuses and records any
+// connection to the user's browsers' ports, and the last check fails on one.
+process.env.BB_CDP_ONLY_PORTS = `${CDP_PORT},${USER_PORT}`;
+const guardLog = await useTestGuard();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const site = createServer((req, res) => {
@@ -360,7 +365,6 @@ try {
     }
   });
   await check("browsers: discover, attach and drive a second Chrome in parallel; detach", async () => {
-    const USER_PORT = await freePort();
     const U = String(USER_PORT);
     const M = String(CDP_PORT);
     await startUserBrowser(USER_PORT);
@@ -523,6 +527,10 @@ try {
     // A file URL: Windows paths (D:\...) are not valid import specifiers.
     await (await import(pathToFileURL(join(extraDir, file)).href)).default({ check, cli, ref, sleep, freePort, origin, home, dist, HTTP_PORT, CDP_PORT });
   }
+  await check("no process of this run connected to the user's browsers' ports (scripts/lib/test-guard.mjs)", async () => {
+    const { violations } = guardLog();
+    assert.deepEqual(violations, [], `${violations.length} refused`);
+  });
   console.log(results.join("\n"));
 } catch (error) {
   console.log(results.join("\n"));

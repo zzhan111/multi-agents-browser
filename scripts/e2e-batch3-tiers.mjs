@@ -20,11 +20,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { freePort, sleep, startHarness, useOwnTmpdir } from "./lib/e2e-sessions-harness.mjs";
+import { freePort, sleep, startHarness, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
-useOwnTmpdir("ma-e2e-tmp-");
+useOwnTmpdir();
+// Refuses and records any connection to the user's browsers' ports; the last check fails on one.
+const guardLog = await useTestGuard();
 const h = await startHarness();
 const { cli, origin, check } = h;
 const me = { BB_SESSION_ID: "tiers" };
@@ -242,7 +244,8 @@ await h.run(async () => {
     const [httpPort, mainPort, xPort] = [await freePort(), await freePort(), await freePort()];
     const X = String(xPort);
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !["BB_BROWSER_CDP_URL", "BB_BROWSER_CDP_URLS", "BB_CDP_DISCOVERY", "BB_SESSION_ID"].includes(k)));
-    Object.assign(env, { BB_BROWSER_HOME: home, MA_BROWSER_NO_LAUNCH: "1" });
+    // `cdp list` probes only this case's two browsers, never the user's (19901 on omega).
+    Object.assign(env, { BB_BROWSER_HOME: home, MA_BROWSER_NO_LAUNCH: "1", BB_CDP_ONLY_PORTS: `${mainPort},${xPort}` });
     const exec = (args) => new Promise((r) => execFile(process.execPath, [join(h.dist, "cli.js"), ...args], { env, timeout: 60000 }, (_e, so) => r(so)));
     const run = async (args) => { const so = await exec([...args, "--json"]); try { return JSON.parse(so); } catch { throw new Error(`${args.join(" ")}: ${so}`); } };
     const chrome = (port) => {
@@ -291,5 +294,9 @@ await h.run(async () => {
       await sleep(300);
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
+  });
+  await check("no process of this run connected to the user's browsers' ports (scripts/lib/test-guard.mjs)", async () => {
+    const { violations } = guardLog();
+    assert.deepEqual(violations, [], `${violations.length} refused`);
   });
 });
