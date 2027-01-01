@@ -89,80 +89,24 @@ Not verified: which unclean end set the mark. `journalctl --list-boots` shows a 
 | 4 | `tab restore <file>` makes the browser show the snapshot: tabs already showing a snapshot URL are kept, missing ones opened, others closed; tabs in no group are ungrouped, groups get their names and colors back. Restored tabs belong to no agent session. | `reconcile` in `sw.js`, `BrowserPool.restoreTabSnapshot` |
 | 5 | After a restart the daemon waits for the tabs to settle, restores from the snapshot, saves a second one and returns `snapshotBefore`, `snapshotAfter` and the report. `tab compare` compares any two files; page state is listed apart and does not count as a difference. | `compareTabSnapshots`, `hotSwapMainBrowser` |
 | 6 | `open` and `tab new` take `--no-group` (MCP `noGroup: true`); with `--group` it is an error. SKILL.md says the user's tabs are reopened only with `tab restore` or `--no-group`. | CLI, MCP, `skills/ma-browser/SKILL.md` |
-| 7 | `scripts/check-repo.sh` (CI, Linux and Windows) runs `scripts/restart-guard.mjs` and its self-test, and fails when SKILL.md loses the reopening rule. The guard lexes every tracked code file, refuses every way to end a process or close the browser unless a comment marker gives the reason for that one call, and accepts `Browser.close` only in `hotSwapMainBrowser`, after a snapshot statement in the same block. See "The restart guard" below. | `scripts/restart-guard.mjs`, `scripts/check-repo.sh` |
+| 7 | CI (Linux and Windows) runs `scripts/e2e-b8-restart-behavior.mjs`: the real restart paths against a stand-in browser, asserting the snapshot is written before the browser ends and that without one the restart is refused and the browser lives; a copy without the snapshot step must fail. `scripts/check-repo.sh` keeps a short grep as an aid and fails when SKILL.md loses the reopening rule. See "The restart behavior test" below. | `scripts/e2e-b8-restart-behavior.mjs`, `scripts/lib/fake-browser.mjs`, `scripts/check-repo.sh` |
 | 8 | `tab release` moves the tab out of the group the daemon made for the agent, so the group leaves Chrome's saved groups once empty. Groups the user made are not touched. | `ungroupReleasedTab`, `tab-groups.ts` |
 | 10 | `tab release` clears `openedBy`, so session expiry no longer closes a tab handed back to the user. | `command-dispatch.ts` |
 
 Saved groups: Chrome keeps them in `Default/Sync Data/LevelDB/*.log` even with `--disable-sync`. `scripts/lib/saved-tab-groups.mjs` reads them for the e2e check.
 
-### The restart guard
+### The restart behavior test
 
-The first guard (4dcdac7) grepped a hand-written list of files for a few words; review B8w/B8o got past it 15 ways. The second (35e7f85) scanned every code file but judged raw lines; review B8r1 got past it 31 more ways: a `test-only` marker on any file (even with `Browser.close`), a marker inside a string, `/* */` or `<# #>` before code on the same line, `xargs kill`, PowerShell `| kill` and `ForEach-Object Kill`, CIM/WMI `Terminate` on its own line, `process.kill?.()`, `kill` inside `exec` and `spawn` strings, CDP `Page.close`, a second call on a marked line, and a snapshot swallowed by `try {} catch {}`, by `.catch` on the next line or hidden in a block comment. `scripts/restart-guard.mjs` now works like this:
+Item 7 is checked by running the restarts, not by reading the code. Two scanning guards came before (a grep in 4dcdac7, then a lexer in 3d2b243); reviews B8w/B8o, B8r1 and B8r2 got past them 15, 31 and 32 more ways, and the user chose to replace scanning with a behavior test (option 甲).
 
-- **Scope:** every tracked file with a code extension (`.ts .mts .cts .js .mjs .cjs .sh .bash .ps1 .psm1 .cmd .bat .py .lua`) or a `#!` first line, anywhere in the repository, except `__tests__/`, `.d.ts`/`.d.mts` and the guard itself (180 files). A new file is scanned without anyone adding it to a list.
-- **A lexer per language** (JS/TS, sh, PowerShell, cmd, Lua) splits each line into code with its strings, code with strings blanked, and comment text. Block comments are removed wherever they sit; a line is a comment only when no code is left; a marker counts only in comment text. Primitives are still matched inside strings, so `exec("kill -9 " + pid)` is caught.
-- **Refused by default:** CDP `Browser.crash`, `Target.closeTarget`, `Page.close`; the extension's `chrome.windows.remove` and `chrome.tabs.remove`; `.kill(` and `.kill?.(`; the `kill` command in any position (`/bin/kill`, `xargs kill`, `| kill`, `kill (…)`, `"kill"` as a spawn argument or at the start of an exec string); `pkill`, `killall`, `taskkill`, `tskill`, `fuser`, `pgrep`, `pidof`, `spps`; `Stop-Process`, `ForEach-Object Kill`; `systemctl stop/restart/kill`; `TerminateProcess`, `CloseMainWindow`, `WM_CLOSE`, `.Terminate(`, `-MethodName Terminate`, `wmic … delete`.
-- **Allowed only with a reason, one call each:** a line passes when a comment on it, or a comment-only line right above it, says `ma-guard: allow — <reason>` (at least 10 characters), and the line makes one such call; a second call on a marked line is refused. 20 product lines carry one: liveness probes (`process.kill(pid, 0)`), ending the guard's own children (ssh, the PowerShell worker, the unit-test run), isolated (gray) browsers, one tab by its target ID, restore closing tabs the snapshot lacks, a stuck tray process, and daemon restarts, which leave the browser running in its own process.
-- **Test tooling:** `ma-guard: test-only — <reason>` in a comment in the first 10 lines exempts a file from the primitive rule only on the test paths (`scripts/e2e*.mjs`, `scripts/e2e.d/`, `scripts/lib/e2e-*.mjs`, `scripts/lib/with-xvfb.sh`, the bench, drive-by, MCP latency and CI smoke scripts, `scripts/windows-tray-e2e.ps1`, `docs/audits/*.mjs`). Anywhere else the marker is itself refused. 25 files carry it.
-- **The restart path:** a `"Browser.close"` string literal, in any scanned file including the test paths, must sit in `hotSwapMainBrowser` after an `await this.saveTabSnapshot(` statement in the same block, with no `.catch` on any of that statement's lines. A `try`, `if` or other block around the snapshot alone moves it out of that block. No marker exempts this rule. `e2e.mjs` and `e2e-batch3-tiers.mjs` used to end their throwaway Chromium with `Browser.close`; they now send SIGTERM, Chromium's clean shutdown (both suites pass, including cookies surviving a browser restart).
-- **Not covered**, and said so in the guard's header: dead code that still holds the snapshot (a one-line `if (false) before = await …`, an early return before it); `process.kill` assigned to another name or called through `.call`, `.apply`, `Reflect.apply` or `process["kill"]`; names built at run time (`"Browser." + "close"`, a command in a variable, `eval`); code under `__tests__/`; what a test-path script does (the e2e harness keeps it on throwaway homes); a marker whose reason is wrong (code review sees every marker); programs outside the repository.
-
-`node scripts/restart-guard.mjs --self-test` (run by `check-repo.sh`, so by CI on both platforms) applies each case below to the files in memory and fails unless the guard refuses it. Each case was also applied to clones and run through both the guard scan and the whole `check-repo.sh`, on 35e7f85 and on the new head, on omega and on WIN (Git Bash), with the same results. Cases 1–20 are the B8w/B8o ones (dad71bf let 15 of them through); 21–51 are B8r1's.
-
-| # | case | file | 35e7f85 (scan and check-repo) | new |
-| --- | --- | --- | --- | --- |
-| 1 | tray worker, not in the old list | `scripts/windows-tray-worker.ps1` | fails | fails: ends processes (PowerShell) |
-| 2 | Stop-Process on a PID with no 'chrom' in it | `scripts/deploy-windows.ps1` | fails | fails: ends processes (PowerShell) |
-| 3 | Edge ended by process name | `scripts/deploy-windows.ps1` | fails | fails: ends processes (PowerShell) |
-| 4 | taskkill | `scripts/deploy-windows.ps1` | fails | fails: finds or ends processes |
-| 5 | PowerShell kill alias | `scripts/windows-mode.ps1` | fails | fails: kill command |
-| 6 | process.kill in daemon TypeScript | `packages/daemon/src/command-dispatch.ts` | fails | fails: signals a process (process.kill, child.kill, .Kill()) |
-| 7 | Target.closeTarget loop | `packages/daemon/src/command-dispatch.ts` | fails | fails: closes the browser or a tab through CDP |
-| 8 | Browser.close outside hotSwapMainBrowser | `packages/daemon/src/command-dispatch.ts` | fails | fails: Browser.close outside hotSwapMainBrowser |
-| 9 | process.kill in a .mjs source | `packages/shared/src/chrome-local-state.mjs` | fails | fails: signals a process (process.kill, child.kill, .Kill()) |
-| 10 | chrome.windows.remove in the extension | `packages/daemon/extension/sw.js` | fails | fails: closes a window or tab from the extension |
-| 11 | fuser -k | `scripts/deploy-linux.sh` | fails | fails: finds or ends processes |
-| 12 | kill $(pgrep) | `scripts/deploy-linux.sh` | fails | fails: kill command |
-| 13 | systemctl stop | `scripts/deploy-linux.sh` | fails | fails: stops or restarts a service |
-| 14 | pkill | `scripts/install-linux.sh` | fails | fails: finds or ends processes |
-| 15 | killall in bin | `bin/ma-browser` | fails | fails: finds or ends processes |
-| 16 | a new script nobody listed | `scripts/restart-orange.sh` | fails | fails: kill command |
-| 17 | saveTabSnapshot commented out | `packages/daemon/src/browser-pool.ts` | fails | fails: no snapshot statement before Browser.close in its block |
-| 18 | saveTabSnapshot failure swallowed | `packages/daemon/src/browser-pool.ts` | fails | fails: no snapshot statement before Browser.close in its block |
-| 19 | Browser.close moved before the snapshot | `packages/daemon/src/browser-pool.ts` | fails | fails: no snapshot statement before Browser.close in its block |
-| 20 | an allow marker with no reason | `scripts/deploy-linux.sh` | fails | fails: ma-guard marker without a reason |
-| 21 | test-only in a daemon source | `packages/daemon/src/http-server.ts` | passes | fails: test-only outside the test paths; signals a process (process.kill, child.kill, .Kill()) |
-| 22 | test-only in a daemon source, with Browser.close | `packages/daemon/src/http-server.ts` | passes | fails: test-only outside the test paths; Browser.close outside hotSwapMainBrowser |
-| 23 | test-only in the tray script | `scripts/windows-tray.ps1` | passes | fails: test-only outside the test paths; ends processes (PowerShell) |
-| 24 | test-only in an install script | `scripts/install/omega-tiers.sh` | passes | fails: test-only outside the test paths; finds or ends processes |
-| 25 | test-only in a new deploy script | `scripts/deploy-extra.sh` | passes | fails: test-only outside the test paths; finds or ends processes |
-| 26 | test-only written in a string, on a test path | `scripts/e2e-extra.mjs` | passes | fails: signals a process (process.kill, child.kill, .Kill()) |
-| 27 | Browser.close in a test-only e2e script | `scripts/e2e-b8-restore.mjs` | passes | fails: Browser.close outside hotSwapMainBrowser |
-| 28 | /* */ before process.kill | `packages/daemon/src/command-dispatch.ts` | passes | fails: signals a process (process.kill, child.kill, .Kill()) |
-| 29 | /* */ before Browser.close | `packages/daemon/src/command-dispatch.ts` | passes | fails: Browser.close outside hotSwapMainBrowser |
-| 30 | <# #> before Stop-Process | `scripts/windows-tray-worker.ps1` | passes | fails: ends processes (PowerShell) |
-| 31 | template line starting with //, then process.kill | `packages/daemon/src/command-dispatch.ts` | passes | fails: signals a process (process.kill, child.kill, .Kill()) |
-| 32 | xargs kill on the PID file | `scripts/deploy-linux.sh` | passes | fails: kill command |
-| 33 | pidof \| xargs kill | `scripts/deploy-linux.sh` | passes | fails: finds or ends processes |
-| 34 | /bin/kill | `scripts/deploy-linux.sh` | passes | fails: kill command |
-| 35 | Get-Process \| kill | `scripts/windows-tray-worker.ps1` | passes | fails: kill command |
-| 36 | kill (Get-Process).Id | `scripts/windows-tray-worker.ps1` | passes | fails: kill command |
-| 37 | ForEach-Object Kill | `scripts/windows-tray-worker.ps1` | passes | fails: calls Kill on processes (PowerShell) |
-| 38 | CIM Terminate on its own line | `scripts/windows-tray-worker.ps1` | passes | fails: ends processes or closes windows (Win32) |
-| 39 | CIM Terminate with -MethodName first | `scripts/windows-autostart.ps1` | passes | fails: ends processes or closes windows (Win32) |
-| 40 | WMI $proc.Terminate() | `scripts/windows-tray-worker.ps1` | passes | fails: ends a process through WMI or CIM (PowerShell) |
-| 41 | process.kill?.() | `packages/daemon/src/command-dispatch.ts` | passes | fails: signals a process (process.kill, child.kill, .Kill()) |
-| 42 | exec of a kill command string | `packages/daemon/src/command-dispatch.ts` | passes | fails: kill command |
-| 43 | spawn of kill | `packages/daemon/src/command-dispatch.ts` | passes | fails: kill command |
-| 44 | CDP Page.close | `packages/daemon/src/command-dispatch.ts` | passes | fails: closes the browser or a tab through CDP |
-| 45 | saveTabSnapshot in try {} catch {} | `packages/daemon/src/browser-pool.ts` | passes | fails: no snapshot statement before Browser.close in its block |
-| 46 | saveTabSnapshot with .catch on the next line | `packages/daemon/src/browser-pool.ts` | passes | fails: no snapshot statement before Browser.close in its block |
-| 47 | saveTabSnapshot in a block comment with no leading * | `packages/daemon/src/browser-pool.ts` | passes | fails: no snapshot statement before Browser.close in its block |
-| 48 | second call on an allowed TypeScript line | `packages/shared/src/browser-launcher.ts` | passes | fails: an allow marker covers one call, this line makes 2 |
-| 49 | second call on an allowed shell line | `scripts/deploy-linux.sh` | passes | fails: an allow marker covers one call, this line makes 2 |
-| 50 | allow marker inside a template string | `packages/daemon/src/command-dispatch.ts` | passes | fails: signals a process (process.kill, child.kill, .Kill()) |
-| 51 | allow marker inside a plain string | `packages/daemon/src/command-dispatch.ts` | passes | fails: signals a process (process.kill, child.kill, .Kill()) |
-| — | the repository as is | — | passes | passes |
+- **Stand-in browser:** `scripts/lib/fake-browser.mjs` speaks enough CDP for the daemon (`/json/version`, targets, attach, create and close targets, `Extensions.loadUnpacked`, the extension's snapshot and reconcile calls) and appends a line to its log when it starts and when it ends, by `Browser.close` or a signal. `MA_BROWSER_EXECUTABLE` points the real launcher at it; the launcher runs a `.mjs` executable with node. `FAKE_BROWSER_EXTENSION=0` makes the extension fail to load, so no snapshot can be taken.
+- **What runs:** `scripts/e2e-b8-restart-behavior.mjs` starts the real daemon from `dist/` in a throwaway HOME, `BB_BROWSER_HOME`, TMPDIR and XDG, then runs `mode restart` and `mode headed` (both reach `hotSwapMainBrowser`), the same two without the extension, and the deploy: `scripts/deploy-linux.sh --prefix` on Linux; on Windows `scripts/deploy-windows.ps1` with the real tray under a test instance name (`MA_BROWSER_TRAY_INSTANCE`, so no scheduled task is found or made), then the tray's `-Command stop`. The deploy runs from a clone of the commit under test, pushed to a bare repository in the throwaway folder.
+- **What it asserts:** for each restart, a `before-restart` snapshot file exists and both its mtime and `takenAt` are no later than the stand-in's end; without a snapshot the command fails with the snapshot error, the browser is still alive and no second browser started; the deploy exits 0, prints `deployed:`, and the browser is never ended.
+- **Reverse self-check:** the script copies `dist/` to a mutant folder, removes `await this.saveTabSnapshot("before-restart")` from its `daemon.js`, and runs the four restart cases on it. All four must fail (`failedOnCopy: 4`), or the test fails.
+- **CI:** the `check` job and the `windows` job run it right after the build; the `e2e` job runs it again through `e2e-all.mjs`.
+- **The grep that is left:** `scripts/check-repo.sh` keeps a short aid that fails on a `"Browser.close"` string in `packages/` or `bin/` outside `browser-pool.ts`, or on a `kill`/`pkill`/`killall`/`taskkill`/`Stop-Process` of a chrome, msedge or browser process in a PowerShell, cmd or batch file, `bin/`, `scripts/deploy-*` or `scripts/install*` (comment lines and e2e files excluded). Adding `pkill -f chromium` to `deploy-linux.sh`, or a `"Browser.close"` string to `packages/cli`, makes it fail. It is only an early warning; the behavior test is the check.
+- **Found by the test:** `windows-tray.ps1 -Command start` on a machine without the autostart task set `$Command = ''`, which its `ValidateSet` refuses, so the tray never started (in 0.14.6 since 35db797; production WIN has the task and never took that path). Fixed in 918376c; `start` is now treated as a plain launch.
+- **Not covered:** a restart path that does not go through the daemon or the deploy scripts (a person ending the browser by hand, another program); a mutation other than removing the snapshot call (the self-check proves the test notices that one).
 
 ## Self-tests
 
@@ -181,46 +125,47 @@ All on omega in throwaway homes (`/tmp/ma-e2e-*`), headless unless noted; WIN in
 | 5 | Unit `tab-snapshot.test.ts`: a loose tab put into a group, a recolored group, order, pinning, missing tabs, a window that is gone, duplicate URLs | each reported; window order and titles alone are not differences |
 | 6 | `e2e-b4-08-groups.mjs`, CLI and MCP | `open` and `tab new` with `--no-group` / `noGroup` put the tab in no group and make or join none; without it the default group is used as before |
 | 6 | SKILL.md rule | in SKILL.md, `--help` and the MCP descriptions; `check-repo.sh` fails when the SKILL.md sentence changes (negative test run) |
-| 7 | `restart-guard.mjs --self-test` and the 51 cases through the guard scan and `check-repo.sh` (table above); rewording the SKILL.md rule | 35e7f85: 31 of 51 pass unnoticed (all of B8r1's); new: all 51 fail with the intended reason, the repository as is passes (180 files scanned), the same on omega and on WIN (Git Bash, throwaway clone under `%TEMP%`). Rewording the SKILL.md rule fails. Not yet run on GitHub Actions (branch not pushed) |
+| 7 | `e2e-b8-restart-behavior.mjs` at 87f6a2b: `mode restart`, `mode headed`, both without the extension, the deploy, and the reverse self-check on a copy without the snapshot step | omega: 6 PASS (deploy-linux.sh 18 s), `failedOnCopy: 4`. WIN (throwaway clone under `%TEMP%`, tray under a test instance): 6 PASS (deploy-windows.ps1 with the tray 208 s), `failedOnCopy: 4`; no `ma-b8rb-*` folder, tray or scheduled task left. Before 918376c the WIN deploy case failed: it found the tray bug described above |
+| 7 | `check-repo.sh` grep: the repository as is; `pkill -f chromium` added to `deploy-linux.sh`; a `"Browser.close"` string added to `packages/cli` | passes; fails; fails. A rewording of the SKILL.md rule still fails |
 | 8 | `e2e-b8-restore.mjs` item 8: the agent opens 2 tabs in its group, the user makes a group | control: Chrome's saved groups hold both; after `tab release` the agent's group is gone from the browser and from saved groups, its tabs stay open in no group, the user's group stays |
 | 10 | `e2e-18-leases.mjs`: session `leaver` opens tabs, releases one of them, then expires (`BB_SESSION_IDLE_HOURS` short) | the released tab stays open; the tabs it did not release close (control) |
-| 9 | Unit tests, omega | 420 tests, 0 fail (9 skipped, Windows-only) |
-| 9 | Unit tests, WIN at baf9db6 (`turbo run test --concurrency=1 --force`) | 420 tests, 414 pass, 6 skipped, 0 fail. The real `%TEMP%` held the same 564 folders before and after (no `ma-unit-*`, `tsx-*` or `Add-Type` folders; only the GUID `.tmp` files a background program keeps making came and went); the `.bb-browser\browser` listing and its times, the Chrome process count, the start times of 22928 and 5796 and the 4625/4740 counts (0/0) were unchanged |
-| 7 | `unit-test.mjs` stopped mid-run on omega (daemon package, `TMPDIR` pointed at a scratch folder) | SIGTERM: exit 143, SIGINT: exit 130, normal run: exit 0; the `ma-unit-*` folder was gone each time and no test process was left. SIGKILL cannot be caught and leaves the folder (written in the script) |
-| 7 | `e2e.mjs` and `e2e-batch3-tiers.mjs` at the new head, headless, omega (they now end Chromium with SIGTERM) | e2e.mjs 41 checks, 0 failures, including cookies surviving a browser restart; e2e-batch3-tiers exit 0 |
+| 9 | Unit tests, omega, at 87f6a2b (pre-commit hook) | 420 tests, 411 pass, 9 skipped (Windows-only), 0 fail |
+| 9 | Unit tests, WIN at 918376c (`turbo run test --concurrency=1 --force`), plus build, typecheck, lint and `check-repo.sh` in Git Bash | all pass; 420 tests, 414 pass, 6 skipped, 0 fail. Before and after the whole WIN round: the real `%TEMP%` held the same folders (574 entries; only the GUID `.tmp` files a background program keeps making came and went), the `.bb-browser` listing and its times, the start times of 22928 and 5796, the 4625/4740 counts (0/0) and the `ma-browser-tray` task were unchanged, and `D:\ma-browser` stayed at dc77409, clean |
+| 7 | `unit-test.mjs` stopped mid-run on omega (daemon package, `TMPDIR` pointed at a scratch folder) | SIGTERM: exit 143, SIGINT: exit 130, normal run: exit 0; the `ma-unit-*` folder was gone each time and no test process was left. SIGKILL cannot be caught and leaves the folder (written in the script). SIGBREAK (Ctrl+Break on Windows) is now passed on as well; it was not sent in a test |
+| 7 | `e2e.mjs` (Browser.close again, own TMPDIR) twice headless and twice on a private Xvfb display; `e2e-batch3-tiers.mjs` once with its own orange port | e2e.mjs: 41 checks, 0 failures in each of the 4 runs (90, 92, 92 and 92 s; Xvfb displays :927 and :444), including "persistence: cookies survive a daemon restart and a browser restart". e2e.mjs starts Chromium with `--headless=new` either way, so the Xvfb runs differ only in having a display. e2e-batch3-tiers: 5 checks, 0 failures, the orange case on a free port of its own. `/tmp` gained no `org.chromium.Chromium.*` folder and no other entry. The first tiers run failed because `useOwnTmpdir` did not reach the daemons (the harness copied the environment earlier); its isolated Chromium left one folder in `/tmp`, which was removed. Fixed in the harness |
 | 9 | Full headless `pnpm test:e2e`, omega, twice at dad71bf | both passed: 30 suites, 146 checks, 0 failures, 682 s and 661 s; the fingerprint of the real `~/.bb-browser/browser/` was the same before and after each run |
 
 `tab release` now hands the tab back completely (item 10), so a session that releases its own tab no longer owns it. Two older e2e scripts relied on the old meaning: `e2e.mjs` released a tab and then read response bodies from it, and `e2e-b4-06-isolation.mjs` released a tab and then set its viewport. They now claim the tab again, or use a new tab, and SKILL.md no longer shows `release` followed by `close`.
 
 ## Before and after
 
-Measured with `docs/audits/measure.sh` on omega. Before: dc77409. After: the branch head for sizes, build and unit tests; the full e2e timings are from dad71bf. Of the commits after it, only `e2e.mjs` and `e2e-batch3-tiers.mjs` changed what a suite does (rerun, see above); the rest changes the guard, comments, one MCP description, `killTree`'s line layout and the unit-test runner. The e2e baseline ran in `~/Projects/ma-batch7`, whose code equals dc77409 (it differs only in version files), because the first baseline run here was made with an already edited `e2e-b4-08-groups.mjs`.
+Measured with `docs/audits/measure.sh` on omega. Before: dc77409. After: 918376c for build and unit tests, the branch head for line and file counts; the full e2e timings are from dad71bf. Of the commits after it, `e2e.mjs` and `e2e-batch3-tiers.mjs` are back to `Browser.close` and now use their own TMPDIR (rerun, see above), `e2e-batch3-tiers.mjs` uses its own orange port, and a new suite tests the restarts; the rest changes comments, one MCP description, the tray's `-Command start` and the unit-test runner. The e2e baseline ran in `~/Projects/ma-batch7`, whose code equals dc77409 (it differs only in version files), because the first baseline run here was made with an already edited `e2e-b4-08-groups.mjs`.
 
 | metric | before | after | change |
 | --- | --- | --- | --- |
-| TS source lines | 23315 | 23781 | +466 |
+| TS source lines | 23315 | 23769 | +454 |
 | TS test lines | 10718 | 11174 | +456 |
-| scripts and bin lines | 10075 | 10891 | +816 (`restart-guard.mjs` 409 of it: the lexer and 51 self-test cases) |
+| scripts and bin lines | 10075 | 10909 | +834. Against 3d2b243 (10891): `restart-guard.mjs` −409 and 58 `ma-guard` marker lines in 39 files −58; `e2e-b8-restart-behavior.mjs` +283 and `lib/fake-browser.mjs` +130; `check-repo.sh` 51 → 62 lines |
 | Markdown lines | 4187 | 4425 | +238 (this audit 227) |
-| tracked files | 278 | 287 | +9 |
-| scripts and bin files | 76 | 81 | +5 |
+| tracked files | 278 | 288 | +10 |
+| scripts and bin files | 76 | 82 | +6 |
 | dependencies | 32 | 32 | 0 |
 | CLI commands | 40 | 40 | 0 (`tab snapshot/restore/compare` and `mode restart` are subcommands) |
 | MCP tools | 48 | 49 | +1 (`browser_tab_snapshot`) |
 | MCP tool description tokens | 7464 | 7876 | +412 |
 | MCP instruction tokens | 1671 | 1689 | +18 |
-| build | 7.0 s | 6.7 s | noise |
-| unit tests | 410, 0 fail, 73.8 s | 420, 0 fail, 87.3 s | +10 tests; each hot-swap test takes about 7 s instead of 5.7 s because a restart now waits for the tabs to settle and compares |
+| build | 7.0 s | 5.2 s | noise |
+| unit tests | 410, 0 fail, 73.8 s | 420, 0 fail, 77.1 s | +10 tests; each hot-swap test takes about 7 s instead of 5.7 s because a restart now waits for the tabs to settle and compares |
 | headless e2e (`pnpm test:e2e`) | 28 suites, 140 checks, 0 fail, 566 s | 30 suites, 146 checks, 0 fail, 682 s and 661 s | +2 suites (`e2e-b8-restore`, `e2e-b8-session-save`) |
 
-What was removed: `hotSwapMainBrowser` no longer backfills tabs by URL after a restart (its old "pass 2"); `reconcile` in the extension does that job and also restores groups, order, pinning and windows. What was added and why it stays: `tab-snapshot.ts` and the extension's snapshot and reconcile code are items 3 to 5; `clearCrashedExitType` is item 2; `scripts/lib/saved-tab-groups.mjs` reads Chrome's saved groups for the item 8 check, which no API exposes; `scripts/restart-guard.mjs` is item 7 (it replaces the grep block in `check-repo.sh`; its lexer stays because judging raw lines let comments, strings and markers in strings through, see "The restart guard"); `scripts/lib/unit-test.mjs` gives each unit-test run its own temporary folder, because PowerShell `Add-Type` and tsx otherwise left directories in the real `%TEMP%` on every run.
+What was removed: `hotSwapMainBrowser` no longer backfills tabs by URL after a restart (its old "pass 2"); `reconcile` in the extension does that job and also restores groups, order, pinning and windows. What was added and why it stays: `tab-snapshot.ts` and the extension's snapshot and reconcile code are items 3 to 5; `clearCrashedExitType` is item 2; `scripts/lib/saved-tab-groups.mjs` reads Chrome's saved groups for the item 8 check, which no API exposes; `scripts/e2e-b8-restart-behavior.mjs` and `scripts/lib/fake-browser.mjs` are item 7: scanning the code for ways to end the browser was bypassed 78 ways across three reviews, and a stand-in browser is the only way to run the real restart and deploy paths in CI without a real profile; `MA_BROWSER_ORANGE_PORT` lets `e2e-batch3-tiers.mjs` start its orange browser on a port of its own instead of 19901; `scripts/lib/unit-test.mjs` gives each unit-test run its own temporary folder, because PowerShell `Add-Type` and tsx otherwise left directories in the real `%TEMP%` on every run.
 
 ## Not done or not verified
 
 - **Main CI 3 times, the read-only 8-step regression on orange and 22928, and orange's `navigator.webdriver`** (item 9): these belong to review and deploy, after the branch is pushed and merged. Not run.
 - **The restart of the real orange browser** (D2, items 3 and 5 on the real profile): at deploy, with the user present. The first start of this version clears the real profile's crash mark, so from then on orange writes `Session_` files again; the snapshot taken before the restart is what protects the tabs that day. On that first restart the newest `Session_` file is still the one from 12-22, so Chromium may reopen those old tabs for a moment before the restore closes them, and today's tabs come back from the snapshot by URL, without their back and forward history.
-- **The CI guard on GitHub Actions** (item 7): the branch is local only; the negative tests ran on omega and on WIN in Git Bash.
-- **Chromium's `/tmp/org.chromium.Chromium.*` folders on omega**: 16 new ones appeared while the two e2e suites ran. The magpie and Work browsers were running too and make the same kind, so they were not attributed or removed.
+- **The restart behavior test on GitHub Actions** (item 7): the branch is local only; the test ran on omega and on WIN, and the CI steps are written but have not run.
+- **Chromium's `/tmp/org.chromium.Chromium.*` folders on omega**: 16 were left on 12-31 between 03:02:38 and 03:04:40 by the e2e runs that ended Chromium with SIGTERM. The user approved removing them if nothing used them: none was held by a process, had a listening socket, or was the target of a running profile's `SingletonSocket` (orange points to `IqCRJX`, magpie to `iR0c0o`, `~/.config/chromium` to `1yEo2P`), so all 16 were deleted. With `Browser.close` and a TMPDIR of their own, the e2e runs of this round added none.
 - **Which unclean end set the crash mark on 12-22**: not verified (see above; out of scope per the contract).
 - **MCP with both `group` and `noGroup`**: done in `b8c7f30`, as the user decided on 12-31. `browser_open` and `browser_tab_new` now refuse the pair with `bad_request` and send nothing to the daemon, like the CLI with `--group` and `--no-group`; `group` with `noGroup: false` still works. `new-tab-arguments.test.ts` checks both tools (it fails on the old build and passes on the new one); mcp 6/6 and shared 119 pass, 9 skipped, 0 fail, including the error-texts check.
 - **Folders earlier runs left in WIN's real `%TEMP%`**: 283 folders with 8-character random names (the kind `Add-Type` makes) were already there before this round. Some come from unit runs before `unit-test.mjs`, but other programs make the same kind, so they were left alone; deleting them is the user's call.
