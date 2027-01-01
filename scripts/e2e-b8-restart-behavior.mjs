@@ -399,6 +399,8 @@ function makeClone(h) {
   const clone = join(h.dir, "deploy");
   const git = (...a) => execFileSync("git", a, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   git("init", "-q", "--bare", origin);
+  // No background gc after the push: it rewrites files the clone below hard-links.
+  git("-C", origin, "config", "receive.autogc", "false");
   git("-C", repo, "push", "-q", origin, `${sha}:refs/heads/main`);
   git("clone", "-q", "-b", "main", origin, clone);
   cpSync(dist, join(clone, "dist"), { recursive: true });
