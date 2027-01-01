@@ -99,8 +99,14 @@ function processesOf(dir) {
   try { out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 }); } catch {}
   const rows = out.split(/\r?\n/).map((l) => l.split("\t")).filter(([pid]) => Number(pid)).map(([pid, parent, cmd = ""]) => ({ pid: Number(pid), parent: Number(parent), cmd }));
   const ours = new Set(rows.filter((r) => r.cmd.toLowerCase().includes(dir.toLowerCase())).map((r) => r.pid));
-  // What a connection sampler (e2e-b8-restart-behavior.mjs) saw descend from the run, a detached daemon too.
-  try { for (const l of readFileSync(join(dir, "tracked-pids"), "utf8").split(/\r?\n/)) if (rows.some((r) => r.pid === Number(l.split("\t")[0]))) ours.add(Number(l.split("\t")[0])); } catch {}
+  // What a connection sampler (e2e-b8-restart-behavior.mjs) saw descend from the run, a detached
+  // daemon too; the parent must still match, or Windows gave the pid to another program's process.
+  try {
+    for (const l of readFileSync(join(dir, "tracked-pids"), "utf8").split(/\r?\n/)) {
+      const [pid, parent] = l.split("\t").map(Number);
+      if (rows.some((r) => r.pid === pid && r.parent === parent)) ours.add(pid);
+    }
+  } catch {}
   for (let grew = true; grew; ) {
     grew = false;
     for (const r of rows) if (!ours.has(r.pid) && (ours.has(r.parent) || r.parent === process.pid)) { ours.add(r.pid); grew = true; }

@@ -117,19 +117,28 @@ public static class MaSampler {
 Add-Type -TypeDefinition @'
 ${source}
 '@
-$ours = New-Object 'System.Collections.Generic.HashSet[int]'; [void]$ours.Add(${process.pid})
+# pid -> "parent|program" when first seen. Windows reuses the pid of a process that ended at once:
+# an entry whose process is gone or no longer matches is dropped, and only a process that appeared
+# since the last sample is adopted, so another program's process (an old orphan whose parent pid
+# one of ours now has) never counts as ours.
+$ours = New-Object 'System.Collections.Generic.Dictionary[int,string]'
+$prev = @{}
 $seen = New-Object 'System.Collections.Generic.HashSet[string]'
 $out = '${join(dir, "conn-violations")}'; $tracked = '${join(dir, "tracked-pids")}'
 [Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
 while ($true) {
   $procs = [MaSampler]::Processes()
-  if (-not ($procs | Where-Object { $_[0] -eq '${process.pid}' })) { break }
-  do { $grew = $false; foreach ($p in $procs) { if (-not $ours.Contains([int]$p[0]) -and $ours.Contains([int]$p[1])) { [void]$ours.Add([int]$p[0]); $grew = $true } } } while ($grew)
-  $live = @($procs | Where-Object { $ours.Contains([int]$_[0]) -and [int]$_[0] -ne $PID -and $_[2] -ne 'conhost.exe' } | ForEach-Object { "$($_[0])\`t$($_[1])" })
+  $now = @{}; foreach ($p in $procs) { $now[[int]$p[0]] = "$($p[1])|$($p[2])" }
+  if (-not $now.ContainsKey(${process.pid})) { break }
+  if ($ours.Count -eq 0) { $ours[${process.pid}] = $now[${process.pid}] }
+  foreach ($k in @($ours.Keys)) { if ($now[$k] -ne $ours[$k]) { [void]$ours.Remove($k) } }
+  do { $grew = $false; foreach ($p in $procs) { $id = [int]$p[0]; if (-not $ours.ContainsKey($id) -and $ours.ContainsKey([int]$p[1]) -and $prev[$id] -ne $now[$id]) { $ours[$id] = $now[$id]; $grew = $true } } } while ($grew)
+  $prev = $now
+  $live = @($procs | Where-Object { $ours.ContainsKey([int]$_[0]) -and [int]$_[0] -ne $PID -and $_[2] -ne 'conhost.exe' } | ForEach-Object { "$($_[0])\`t$($_[1])" })
   [IO.File]::WriteAllLines($tracked, [string[]]$live)
   foreach ($c in [MaSampler]::Tcp()) {
     $port = $c[1]
-    if ($ours.Contains($c[0]) -and ($port -eq 9222 -or $port -eq 9229 -or ($port -ge 19800 -and $port -le 19999))) {
+    if ($ours.ContainsKey($c[0]) -and ($port -eq 9222 -or $port -eq 9229 -or ($port -ge 19800 -and $port -le 19999))) {
       $name = ($procs | Where-Object { [int]$_[0] -eq $c[0] } | Select-Object -First 1)[2]
       if ($seen.Add("$($c[0]):$port")) { [IO.File]::AppendAllText($out, "{""violation"":""tcp"",""pid"":$($c[0]),""program"":""$name"",""port"":$port}\`n") }
     }
@@ -240,7 +249,8 @@ async function harness(name, { extension = true, headed = false } = {}) {
       .filter((pid) => pid !== process.pid && pid !== sampler?.pid && alive(pid) && !descends(pid, keep));
     // Quiet twice in a row, 200 ms apart: the sampler lists a new process up to 50 ms late.
     for (let i = 0, quiet = 0; i < 150 && quiet < 2; i++) { quiet = others().length ? 0 : quiet + 1; await sleep(200); }
-    assert.deepEqual(others(), [], `${what}: processes of the step still run 30 s after it`);
+    const left = others();
+    assert.deepEqual(left, [], `${what}: processes of the step still run 30 s after it:\n${describe(left)}`);
   };
   return h;
 }
@@ -250,6 +260,20 @@ const parentOf = (pid) => {
   if (win) return sampler.tracked().get(pid) ?? 0;
   try { return Number(readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").split(" ")[1]); } catch { return 0; }
 };
+/** Each of `pids` with its parent and command line, for a failure message. */
+function describe(pids) {
+  if (!pids.length) return "";
+  let lines = [];
+  if (win) {
+    const query = `SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process WHERE ${pids.map((p) => `ProcessId=${p}`).join(" OR ")}`;
+    const script = `foreach ($p in ([wmisearcher]'${query}').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + ' (parent ' + [string]$p['ParentProcessId'] + '): ' + [string]$p['CommandLine']) }`;
+    try { lines = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 }).split(/\r?\n/).filter(Boolean); } catch {}
+  } else {
+    for (const pid of pids) try { lines.push(`${pid} (parent ${parentOf(pid)}): ${readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim()}`); } catch {}
+  }
+  return lines.map((l) => `  ${l.slice(0, 400)}`).join("\n");
+}
+
 /** Whether `pid` is one of `keep` or runs under one of them (the daemon's PowerShell helper). */
 const descends = (pid, keep) => {
   for (let p = pid, i = 0; p > 1 && i < 64; p = parentOf(p), i++) if (keep.includes(p)) return true;
