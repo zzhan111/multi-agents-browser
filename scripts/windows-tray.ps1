@@ -610,11 +610,12 @@ $stopFile = Join-Path $browserDir 'tray-stopped'
 $trayPidFile = Join-Path $browserDir 'tray.pid'
 if ($Command -eq 'stop') {
   New-Item -ItemType Directory -Force -Path $browserDir | Out-Null
-  [IO.File]::WriteAllText($stopFile, [DateTime]::UtcNow.ToString('o'))
   # A process is ended only when it is the tray that wrote tray.pid: its name, program file and start
   # time (written by the tray as "pid<TAB>path<TAB>start as FILETIME") must all match. Windows gives
   # an ended process's pid to the next one, so a pid alone may name another program's process.
   # The process handle is taken first and kept: the checks, the wait and the end all go to it.
+  # The identity is read before tray-stopped is written: a tray that has begun to exit no longer
+  # reports its program file, and would look like another process.
   function Get-TrayIdentity($p) { try { "$($p.ProcessName)`t$($p.Path)`t$($p.StartTime.ToFileTimeUtc())" } catch { "$($p.ProcessName)`t?`t?" } }
   $mismatch = $false
   $trays = @()
@@ -646,6 +647,7 @@ if ($Command -eq 'stop') {
       if ($q.ProcessName -eq 'powershell') { $trays += ,@{ Process = $q; Proven = $true } }
     }
   }
+  [IO.File]::WriteAllText($stopFile, [DateTime]::UtcNow.ToString('o'))
   foreach ($t in $trays) {
     $q = $t.Process
     if ($q.WaitForExit(15000)) { Write-Output "tray $($q.Id) exited" }
