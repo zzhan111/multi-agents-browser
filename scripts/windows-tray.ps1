@@ -611,24 +611,55 @@ $trayPidFile = Join-Path $browserDir 'tray.pid'
 if ($Command -eq 'stop') {
   New-Item -ItemType Directory -Force -Path $browserDir | Out-Null
   [IO.File]::WriteAllText($stopFile, [DateTime]::UtcNow.ToString('o'))
+  # A process is ended only when it is the tray that wrote tray.pid: its name, program file and start
+  # time (written by the tray as "pid<TAB>path<TAB>start as FILETIME") must all match. Windows gives
+  # an ended process's pid to the next one, so a pid alone may name another program's process.
+  # The process handle is taken first and kept: the checks, the wait and the end all go to it.
+  function Get-TrayIdentity($p) { try { "$($p.ProcessName)`t$($p.Path)`t$($p.StartTime.ToFileTimeUtc())" } catch { "$($p.ProcessName)`t?`t?" } }
+  $mismatch = $false
+  $trays = @()
+  $fields = if (Test-Path -LiteralPath $trayPidFile) { @(([IO.File]::ReadAllText($trayPidFile)).Trim() -split "`t") } else { @() }
   $trayPid = 0
-  if (Test-Path -LiteralPath $trayPidFile) { [int]::TryParse(([IO.File]::ReadAllText($trayPidFile)).Trim(), [ref]$trayPid) | Out-Null }
-  $trays = @(Get-Process -Id $trayPid -ErrorAction SilentlyContinue | Where-Object { $trayPid -and $_.ProcessName -eq 'powershell' })
-  if ($trays.Count -eq 0 -and $script:instance -eq 'ma-browser-tray') {
+  if ($fields.Count -ge 1) { [int]::TryParse($fields[0], [ref]$trayPid) | Out-Null }
+  $p = if ($trayPid) { Get-Process -Id $trayPid -ErrorAction SilentlyContinue }
+  if ($p) {
+    $null = $p.Handle
+    $expected = if ($fields.Count -ge 3) { "powershell`t$($fields[1])`t$($fields[2])" } else { $null }
+    $actual = Get-TrayIdentity $p
+    if ($expected -and $actual -eq $expected) { $trays += ,@{ Process = $p; Proven = $true } }
+    elseif (-not $expected -and $p.ProcessName -eq 'powershell') {
+      # tray.pid from a version that wrote only the pid: wait for the tray to exit, never end it.
+      $trays += ,@{ Process = $p; Proven = $false }
+    } else {
+      Write-Output "tray.pid names pid $trayPid, but that process is not the tray that wrote it (now: $($actual -replace "`t", ', '); tray.pid: $($fields -join ', ')); not ended"
+      $mismatch = $true
+    }
+  } elseif ($script:instance -eq 'ma-browser-tray') {
     # A tray from before tray.pid existed: find it by this script on its command line.
-    $trays = @(([wmisearcher]"SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='powershell.exe'").Get() |
-        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($PSCommandPath, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -notmatch '-Command\s+(stop|start|restart|reconnect)' } |
-        ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+    foreach ($w in @(([wmisearcher]"SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='powershell.exe'").Get() |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf($PSCommandPath, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -notmatch '-Command\s+(stop|start|restart|reconnect)' })) {
+      $q = Get-Process -Id $w.ProcessId -ErrorAction SilentlyContinue
+      if (-not $q) { continue }
+      $null = $q.Handle
+      # Found by its command line with the handle held: the same process until it is closed.
+      if ($q.ProcessName -eq 'powershell') { $trays += ,@{ Process = $q; Proven = $true } }
+    }
   }
   foreach ($t in $trays) {
-    if ($t.WaitForExit(15000)) { Write-Output "tray $($t.Id) exited" }
-    else { Stop-Process -Id $t.Id -Force; Write-Output "tray $($t.Id) did not exit in 15 s; ended it" }
+    $q = $t.Process
+    if ($q.WaitForExit(15000)) { Write-Output "tray $($q.Id) exited" }
+    elseif ($t.Proven) { $q.Kill(); [void]$q.WaitForExit(5000); Write-Output "tray $($q.Id) did not exit in 15 s; ended it" }
+    else {
+      Write-Output "tray $($q.Id) did not exit in 15 s; tray.pid holds only its pid, which cannot show it is the tray; not ended"
+      $mismatch = $true
+    }
   }
   if ($trays.Count -eq 0) { Write-Output 'no tray was running' }
   # Windows PowerShell 5.1 turns a native command's stderr into errors, which 'Stop' would throw.
   $ErrorActionPreference = 'Continue'
   & (Get-Command node.exe).Source (Join-Path $root 'dist\cli.js') daemon shutdown 2>&1 | ForEach-Object { "daemon: $_" }
   Write-Output "stopped; ensure starts nothing until: windows-tray.ps1 -Command start"
+  if ($mismatch) { exit 1 }
   return
 }
 if ($Command -eq 'start') {
@@ -681,7 +712,9 @@ try {
   $script:logDir = $logDir
   $script:logMaxBytes = if ($env:MA_BROWSER_TRAY_LOG_MAX_BYTES) { [int64]$env:MA_BROWSER_TRAY_LOG_MAX_BYTES } else { 1MB }
   $script:logKeep = 3
-  [IO.File]::WriteAllText($trayPidFile, "$PID")
+  # -Command stop ends only the process these three name (pid, program file, start time).
+  $me = [Diagnostics.Process]::GetCurrentProcess()
+  [IO.File]::WriteAllText($trayPidFile, "$PID`t$($me.Path)`t$($me.StartTime.ToFileTimeUtc())")
   Write-TrayLog info "托盘启动（实例 $($script:instance)，命令 '$Command'，脚本 $PSCommandPath）"
   if ($script:abandonedMutex) { Write-TrayLog warn '上一个托盘没有正常退出（互斥锁被遗弃），本托盘已接管' }
 
@@ -829,7 +862,7 @@ try {
   foreach ($job in $pending.Values) { [MaTrayResources]::StopWorker($job.Pipeline) }
   if ($pool) { [MaTrayResources]::ClosePool($pool) }
   if ($globalMarker) { $globalMarker.Dispose() }
-  try { if ((Test-Path -LiteralPath $trayPidFile) -and ([IO.File]::ReadAllText($trayPidFile)).Trim() -eq "$PID") { Remove-Item -LiteralPath $trayPidFile -Force } } catch { }
+  try { if ((Test-Path -LiteralPath $trayPidFile) -and (([IO.File]::ReadAllText($trayPidFile)).Trim() -split "`t")[0] -eq "$PID") { Remove-Item -LiteralPath $trayPidFile -Force } } catch { }
   $mutex.ReleaseMutex()
   $mutex.Dispose()
 }

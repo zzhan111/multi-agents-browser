@@ -196,6 +196,45 @@ test("tray delegates multi-browser focus/toggle, coalesces work, restores extern
   assert.match(tray, /\$icon\.Dispose\(\)/);
 });
 
+test("-Command stop ends only the tray that wrote tray.pid, never a same-named process that got its pid", { skip: !windows }, () => {
+  const home = mkdtempSync(join(tmpdir(), "ma-traystop-"));
+  mkdirSync(join(home, "browser"));
+  const out = join(home, "out.json");
+  try {
+    powershell(`
+$env:BB_BROWSER_HOME = ${psLiteral(home)}
+$env:MA_BROWSER_TRAY_INSTANCE = 'ma-browser-tray-test-stop-' + $PID
+$file = Join-Path $env:BB_BROWSER_HOME 'browser\\tray.pid'
+# The decoy: a powershell.exe like the tray, which never exits on its own.
+$decoy = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru
+$null = $decoy.Handle
+function Stop-Tray { $o = (& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ${psLiteral(trayPath)} -Command stop 2>&1 | Out-String); @{ code = $LASTEXITCODE; out = $o; alive = -not $decoy.HasExited } }
+try {
+  $start = $decoy.StartTime.ToFileTimeUtc()
+  # A tray that has ended, whose pid the decoy now has: same name and program, another start time.
+  [IO.File]::WriteAllText($file, "$($decoy.Id)\`t$($decoy.Path)\`t$($start - 10000000)")
+  $reused = Stop-Tray
+  # tray.pid of an older tray, the pid alone: it waits for the tray to exit and never ends it.
+  [IO.File]::WriteAllText($file, "$($decoy.Id)")
+  $legacy = Stop-Tray
+  # The tray that wrote it (the decoy stands in for a tray that does not exit): ended after 15 s.
+  [IO.File]::WriteAllText($file, "$($decoy.Id)\`t$($decoy.Path)\`t$start")
+  $proven = Stop-Tray
+} finally { if (-not $decoy.HasExited) { $decoy.Kill() } }
+@{ reused = $reused; legacy = $legacy; proven = $proven } | ConvertTo-Json -Depth 3 | Set-Content -Encoding UTF8 ${psLiteral(out)}
+`, 120000);
+    const r = JSON.parse(readFileSync(out, "utf8").replace(/^\uFEFF/, ""));
+    assert.equal(r.reused.alive, true, `a same-named process with another start time is left:\n${r.reused.out}`);
+    assert.notEqual(r.reused.code, 0, "and stop says so with a failing exit code");
+    assert.match(r.reused.out, /not the tray that wrote it.*not ended/);
+    assert.equal(r.legacy.alive, true, `a pid alone is never ended:\n${r.legacy.out}`);
+    assert.notEqual(r.legacy.code, 0);
+    assert.equal(r.proven.alive, false, `the tray that wrote tray.pid is ended:\n${r.proven.out}`);
+    assert.equal(r.proven.code, 0, r.proven.out);
+    assert.match(r.proven.out, /did not exit in 15 s; ended it/);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test("worker uses authenticated summary, classifies failures, toggles all controllable browsers, and restores external windows", { skip: !windows }, () => {
   powershell(`
 $state = @{ scenario = 'ok'; requests = (New-Object System.Collections.Generic.List[object]) }
