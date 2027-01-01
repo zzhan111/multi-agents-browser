@@ -152,16 +152,17 @@ export function fakeChrome(hooks = {}) {
     },
   };
   /**
-   * Lay out a browser: per window, tabs as [url, group key or null, pinned?]; groups by key
-   * ({ title, color, collapsed }).
+   * Lay out a browser: per window, tabs as [url, group key or null, pinned?, active?]; groups by
+   * key ({ title, color, collapsed }).
    */
   const setup = (layout, defs = {}) => {
     for (const row of layout) {
       const w = newWindow();
       const made = new Map();
-      for (const [url, key, pinned] of row) {
+      for (const [url, key, pinned, active] of row) {
         const t = newTab(w.id, url);
         t.pinned = !!pinned;
+        t.active = !!active;
         if (key) {
           if (!made.has(key)) {
             made.set(key, next);
@@ -189,4 +190,31 @@ const label = (url, pinned, g) => `${url} ${pinned ? "pinned " : ""}${g ? `${g.t
 /** What a person compares in a TabSnapshot: per window, url / pinned / group name+color+collapsed or none, in order. */
 export function shown(snapshot) {
   return snapshot.windows.map((w) => w.tabs.map((t) => label(t.url, t.pinned, t.group === null ? null : snapshot.groups[t.group])));
+}
+
+/**
+ * What the user had, for scripts/e2e-b8-restart-behavior.mjs and tab-restore.test.ts: two colored
+ * groups (one collapsed), loose tabs (one between the groups), a pinned tab, and a second window
+ * with a group of its own. Each window shows one tab.
+ */
+export const SEED = {
+  layout: [
+    [["https://mail.example/", null, true], ["https://a.example/1", "work"], ["https://a.example/2", "work", false, true],
+      ["https://loose.example/x", null], ["https://b.example/1", "res"], ["https://loose.example/y", null]],
+    [["https://loose.example/z", null, false, true], ["https://c.example/1", "other"]],
+  ],
+  groups: { work: { title: "工作", color: "red", collapsed: false }, res: { title: "资料", color: "blue", collapsed: true }, other: { title: "其他窗口", color: "green", collapsed: false } },
+};
+
+/** SEED as a version-1 TabSnapshot (titles as fakeChrome gives them: the URL). */
+export function seedSnapshot() {
+  const keys = Object.keys(SEED.groups);
+  return {
+    version: 1, takenAt: "2026-12-31T04:00:00.000Z", browser: "19901",
+    groups: keys.map((k) => SEED.groups[k]),
+    windows: SEED.layout.map((row, i) => ({
+      type: "normal", state: "normal", focused: i === 0,
+      tabs: row.map(([url, key, pinned, active]) => ({ url, title: url, pinned: !!pinned, active: !!active, group: key ? keys.indexOf(key) : null })),
+    })),
+  };
 }

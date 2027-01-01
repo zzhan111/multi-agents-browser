@@ -27,7 +27,12 @@ jobs:
         run: scripts/check-repo.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      # Ubuntu 24.04 keeps unprivileged user namespaces from unconfined programs; the behavior
+      # test runs in its own (unshare) and refuses to run without them.
+      - name: Allow user namespaces (the behavior test's own network and PID namespaces)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Restart behavior (snapshot before the browser ends, refusal without one; stand-in browser)
+        timeout-minutes: 10
         run: node scripts/e2e-b8-restart-behavior.mjs dist
       - name: Type check (tsc --noEmit, every package incl. tests)
         run: pnpm typecheck
@@ -90,15 +95,16 @@ jobs:
         run: scripts/check-repo.sh
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Restart behavior (Windows, deploy-windows.ps1 and tray stop; stand-in browser)
-        run: node scripts/e2e-b8-restart-behavior.mjs dist
-      - name: Type check (Windows)
-        run: pnpm typecheck
       - name: Warm Windows PowerShell 5.1 module and Add-Type cache
         shell: cmd
         run: |
           set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules"
           powershell.exe -NoProfile -NonInteractive -InputFormat None -Command "$null = ConvertTo-Json @{ ok = $true }; Add-Type -TypeDefinition 'public static class MaWarm { public static int X() { return 1; } }'"
+      - name: Restart behavior (Windows, deploy-windows.ps1 and the tray; stand-in browser)
+        timeout-minutes: 15
+        run: node scripts/e2e-b8-restart-behavior.mjs dist
+      - name: Type check (Windows)
+        run: pnpm typecheck
 
       - name: Unit tests (Windows)
         run: pnpm exec turbo run test --concurrency=1

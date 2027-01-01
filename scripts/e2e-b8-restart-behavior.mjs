@@ -1,42 +1,55 @@
 #!/usr/bin/env node
-// Batch 8 item 7, tested by what happens. A stand-in browser (scripts/lib/fake-browser.mjs,
-// running the real extension sw.js on scripts/lib/fake-chrome.mjs and named like a browser:
-// chromium, or chrome.exe) takes the managed browser's place; the real daemon, CLI, deploy and
-// install scripts run in a throwaway HOME and BB_BROWSER_HOME:
-//   modes      from headless and from headed: `mode restart`, `mode headed`, `mode headless`
-//              (Linux) and `mode headless --native` end the browser only once this run's snapshot
-//              is on disk, the snapshot shows the seeded groups (names, colors, collapsed), loose
-//              and pinned tabs, and the new browser shows them again
-//   refused    without the tab-group extension no snapshot can be taken: each of those is
-//              refused and the browser keeps running
-//   early      a stand-in that is gone: a tray-managed daemon starts another one on the test's
-//              port, never one on the user's
-//   deploy     scripts/deploy-linux.sh without a unit, then install-linux.sh (systemd=1, twice; the
-//              unit's daemon launches the browser) and deploy-linux.sh with the unit, under
-//              scripts/lib/fake-systemctl.mjs and its KillMode;
-//              on Windows deploy-windows.ps1 with the real tray and `-Command stop`. The browser
-//              keeps running, and the new daemon takes it over
-//   self-check the modes and refused cases on a copy of dist/ whose hotSwapMainBrowser skips the
-//              snapshot: every one must fail there, or this test proves nothing
-// "On disk before the end" needs no clock: the stand-in logs each snapshot it sees while it still
-// runs. No daemon or tray can reach the user's browsers: each gets the stand-in's port as its
-// managed port (MA_BROWSER_MANAGED_PORT, MA_BROWSER_ORANGE_PORT, BB_CDP_ONLY_PORTS), and
-// scripts/lib/test-guard.mjs refuses, in every node process, connections to 9222, 9229 and
-// 19800-19999 and starting a real browser; the last check fails on any such attempt.
+// Batch 8 item 7, tested by what happens (docs/audits/batch8-audit.md, "The restart behavior test").
+// A stand-in browser (scripts/lib/fake-browser.mjs: the real extension sw.js on
+// scripts/lib/fake-chrome.mjs, named chromium or chrome.exe) takes the managed browser's place;
+// the real daemon, CLI, deploy and install scripts and the tray run in throwaway homes:
+//   modes      every mode switch that restarts, from headless and headed, `--browser all|<id>`
+//              too, ends the browser only after it saw this run's snapshot on disk; the snapshot
+//              shows and loads back what the browser showed, and the new browser shows it again.
+//              Windows `mode headless` (stealth) restarts nothing
+//   refused    without the tab-group extension each of those is refused and the browser runs on
+//   early      a tray-managed daemon whose stand-in is gone starts another on the test's port
+//   deploy     deploy-linux.sh, install-linux.sh and fake-systemctl.mjs (Linux); deploy-windows.ps1
+//              and the tray's reconnect, restart, stop and start (Windows): the browser keeps
+//              running once every process of the step has ended, and each new daemon takes it over
+//   self-check the mode cases on a copy of dist/ that skips the snapshot must all fail
+// Nothing reaches the user's browsers: the stand-in's port is each daemon's managed port,
+// scripts/lib/test-guard.mjs guards every node process, on Linux the test runs in its own user,
+// network and PID namespaces (and refuses to run without), and on Windows a sampler records the
+// TCP connections of its process tree; the last check fails on any attempt.
 // Usage: node scripts/e2e-b8-restart-behavior.mjs [dist]   (E2E_SKIP_DEPLOY=1 skips the deploys)
-import { execFile, execFileSync, execSync, spawn } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFile, execFileSync, execSync, spawn, spawnSync } from "node:child_process";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { freePort, removeTree, sleep, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
-import { fakeChrome, shown } from "./lib/fake-chrome.mjs";
+import { alive, daemonStatus, endProcessesOf, freePort, processesWith, removeTree, sleep, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
+import { fakeChrome, SEED, shown } from "./lib/fake-chrome.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const win = process.platform === "win32";
+
+if (process.platform === "linux" && !process.env.MA_B8_HOST_NETNS) {
+  const ns = ["--user", "--map-root-user", "--net", "--pid", "--fork", "--mount-proc", "--kill-child"];
+  const probe = spawnSync("unshare", [...ns, "true"], { encoding: "utf8" });
+  if (probe.status !== 0) {
+    console.log(`FAIL this test runs only in its own network and PID namespaces, which could not be made (unshare ${ns.join(" ")}: ${(probe.stderr || probe.error?.message || "").trim()}); it did not run on the host's`);
+    process.exit(1);
+  }
+  const child = spawn("unshare", [...ns, "sh", "-c", 'ip link set lo up && exec "$@"', "sh", process.execPath, ...process.argv.slice(1)], { stdio: "inherit", env: { ...process.env, MA_B8_HOST_NETNS: readlinkSync("/proc/self/ns/net") } });
+  // The test inside gets the same signals, ends its processes and exits; this one waits for it.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => {});
+  process.exit(await new Promise((r) => child.on("exit", (code) => r(code ?? 1))));
+}
+if (process.platform === "linux") {
+  assert.notEqual(readlinkSync("/proc/self/ns/net"), process.env.MA_B8_HOST_NETNS, "the test runs in its own network namespace");
+  assert.equal(process.pid, 1, "the test leads its own PID namespace");
+}
+
 const dist = resolve(process.argv[2] ?? "dist");
 const fake = join(repo, "scripts", "lib", "fake-browser.mjs");
-const win = process.platform === "win32";
+const fakeSystemctl = `${process.execPath} ${join(repo, "scripts", "lib", "fake-systemctl.mjs")}`;
 useOwnTmpdir();
 const root = mkdtempSync(join(tmpdir(), "ma-b8rb-"));
 // node under a browser's name: `pkill chromium` or `Get-Process chrome | Stop-Process` finds the stand-in.
@@ -45,28 +58,98 @@ mkdirSync(standinDir);
 const standinNode = join(standinDir, win ? "chrome.exe" : "chromium");
 if (win) copyFileSync(process.execPath, standinNode);
 else symlinkSync(process.execPath, standinNode);
-const guardLog = await useTestGuard({ blockBrowsers: true, allow: standinDir });
+const guardClean = await useTestGuard({ blockBrowsers: true, allow: standinDir });
+const sampler = win ? await sampleConnections() : null;
 const started = [];
 /** Every daemon the test saw serve: the guard must have run in each. */
 const daemonPids = new Set();
 
-// What the user had: two colored groups (one collapsed), loose tabs (one between the groups), a
-// pinned tab, and a second window with a group of its own.
-const SEED = {
-  layout: [
-    [["https://mail.example/", null, true], ["https://a.example/1", "work"], ["https://a.example/2", "work"],
-      ["https://loose.example/x", null], ["https://b.example/1", "res"], ["https://loose.example/y", null]],
-    [["https://loose.example/z", null], ["https://c.example/1", "other"]],
-  ],
-  groups: { work: { title: "工作", color: "red", collapsed: false }, res: { title: "资料", color: "blue", collapsed: true }, other: { title: "其他窗口", color: "green", collapsed: false } },
-};
 const seeded = fakeChrome();
 seeded.setup(SEED.layout, SEED.groups);
 const EXPECTED = seeded.layout();
 const seedFile = join(root, "seed.json");
 writeFileSync(seedFile, JSON.stringify(SEED));
 
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+/**
+ * Windows: a PowerShell that lists, every 50 ms, the processes descending from this test (a
+ * detached daemon too: its parent was one when it started) and their TCP connections. It writes
+ * the live ones to tracked-pids (which endProcessesOf also ends) and each connection to a port of
+ * the user's browsers to conn-violations.
+ */
+async function sampleConnections() {
+  const dir = tmpdir();
+  const source = `
+using System; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class MaSampler {
+  [DllImport("iphlpapi.dll")] static extern uint GetExtendedTcpTable(IntPtr t, ref int size, bool order, int af, int cls, uint r);
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct PE { public uint dwSize, cntUsage, pid; public IntPtr heap; public uint module, threads, parent; public int pri; public uint flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string exe; }
+  [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint f, uint p);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr h, ref PE e);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr h, ref PE e);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static List<string[]> Processes() {
+    var list = new List<string[]>(); IntPtr h = CreateToolhelp32Snapshot(2, 0);
+    var e = new PE(); e.dwSize = (uint)Marshal.SizeOf(typeof(PE));
+    for (bool ok = Process32FirstW(h, ref e); ok; ok = Process32NextW(h, ref e)) list.Add(new[] { e.pid.ToString(), e.parent.ToString(), e.exe });
+    CloseHandle(h); return list;
+  }
+  // [pid, remote port] of each connection that is not listening; IPv4 rows are 24 bytes, IPv6 56.
+  public static List<int[]> Tcp() {
+    var list = new List<int[]>();
+    foreach (var v in new[] { new[] { 2, 24, 16, 20, 0 }, new[] { 23, 56, 44, 52, 48 } }) {
+      int size = 0; GetExtendedTcpTable(IntPtr.Zero, ref size, false, v[0], 5, 0);
+      IntPtr buf = Marshal.AllocHGlobal(size);
+      try {
+        if (GetExtendedTcpTable(buf, ref size, false, v[0], 5, 0) != 0) continue;
+        int n = Marshal.ReadInt32(buf);
+        for (int i = 0; i < n; i++) {
+          IntPtr row = buf + 4 + i * v[1];
+          if (Marshal.ReadInt32(row, v[4]) == 2) continue;
+          int p = Marshal.ReadInt32(row, v[2]);
+          list.Add(new[] { Marshal.ReadInt32(row, v[3]), ((p & 0xFF) << 8) | ((p >> 8) & 0xFF) });
+        }
+      } finally { Marshal.FreeHGlobal(buf); }
+    }
+    return list;
+  }
+}`;
+  const script = `
+Add-Type -TypeDefinition @'
+${source}
+'@
+$ours = New-Object 'System.Collections.Generic.HashSet[int]'; [void]$ours.Add(${process.pid})
+$seen = New-Object 'System.Collections.Generic.HashSet[string]'
+$out = '${join(dir, "conn-violations")}'; $tracked = '${join(dir, "tracked-pids")}'
+[Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
+while ($true) {
+  $procs = [MaSampler]::Processes()
+  if (-not ($procs | Where-Object { $_[0] -eq '${process.pid}' })) { break }
+  do { $grew = $false; foreach ($p in $procs) { if (-not $ours.Contains([int]$p[0]) -and $ours.Contains([int]$p[1])) { [void]$ours.Add([int]$p[0]); $grew = $true } } } while ($grew)
+  $live = @($procs | Where-Object { $ours.Contains([int]$_[0]) -and [int]$_[0] -ne $PID -and $_[2] -ne 'conhost.exe' } | ForEach-Object { "$($_[0])\`t$($_[1])" })
+  [IO.File]::WriteAllLines($tracked, [string[]]$live)
+  foreach ($c in [MaSampler]::Tcp()) {
+    $port = $c[1]
+    if ($ours.Contains($c[0]) -and ($port -eq 9222 -or $port -eq 9229 -or ($port -ge 19800 -and $port -le 19999))) {
+      $name = ($procs | Where-Object { [int]$_[0] -eq $c[0] } | Select-Object -First 1)[2]
+      if ($seen.Add("$($c[0]):$port")) { [IO.File]::AppendAllText($out, "{""violation"":""tcp"",""pid"":$($c[0]),""program"":""$name"",""port"":$port}\`n") }
+    }
+  }
+  Start-Sleep -Milliseconds 50
+}`;
+  writeFileSync(join(dir, "sampler.ps1"), script);
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-File", join(dir, "sampler.ps1")], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
+  await new Promise((r, j) => {
+    child.stdout.on("data", (c) => String(c).includes("ready") && r());
+    child.once("exit", (code) => j(new Error(`the connection sampler ended (exit ${code}) before it was ready`)));
+  });
+  const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8").split(/\r?\n/).filter(Boolean) : []);
+  return {
+    pid: child.pid,
+    /** Live processes descending from this test, but the sampler and console hosts: pid -> parent pid. */
+    tracked: () => new Map(read("tracked-pids").map((l) => l.split("\t").map(Number))),
+    violations: () => read("conn-violations").map((l) => JSON.parse(l)),
+  };
+}
 
 async function harness(name, { extension = true, headed = false } = {}) {
   const dir = join(root, name);
@@ -86,6 +169,9 @@ async function harness(name, { extension = true, headed = false } = {}) {
     BB_CDP_ONLY_PORTS: String(cdpPort),
     MA_BROWSER_EXECUTABLE: fake,
     MA_BROWSER_STANDIN_NODE: standinNode,
+    // Every systemctl call of the daemons and scripts goes to the fake, which records it.
+    MA_BROWSER_SYSTEMCTL: fakeSystemctl,
+    FAKE_SYSTEMCTL_STATE: join(dir, "systemctl"),
     FAKE_BROWSER_LOG: join(dir, "fake.log"),
     FAKE_BROWSER_EXTENSION: extension ? "1" : "0",
     FAKE_BROWSER_SEED: seedFile,
@@ -107,7 +193,6 @@ async function harness(name, { extension = true, headed = false } = {}) {
   h.log = () => (existsSync(env.FAKE_BROWSER_LOG) ? readFileSync(env.FAKE_BROWSER_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
   h.starts = () => h.log().filter((e) => e.event === "started");
   h.endOf = (pid) => h.log().find((e) => e.event === "ended" && e.pid === pid);
-  h.seenBy = (pid) => h.log().filter((e) => e.event === "snapshot-seen" && e.pid === pid);
   h.layout = async () => (await fetch(`http://127.0.0.1:${cdpPort}/fake/layout`)).json();
   h.cli = (args, d = dist, extraEnv = {}) => new Promise((r) => execFile(process.execPath, [join(d, "cli.js"), ...args, "--json"], { env: { ...env, ...extraEnv }, timeout: 120000 }, (err, out, errOut) => {
     let json = null;
@@ -115,14 +200,11 @@ async function harness(name, { extension = true, headed = false } = {}) {
     r({ code: err ? (err.code ?? 1) : 0, json, out: out + errOut });
   }));
   h.daemonPid = () => { try { return JSON.parse(readFileSync(join(env.BB_BROWSER_HOME, "daemon.json"), "utf8")).pid; } catch { return null; } };
-  h.status = async () => {
-    const { token } = JSON.parse(readFileSync(join(env.BB_BROWSER_HOME, "daemon.json"), "utf8"));
-    return (await fetch(`http://127.0.0.1:${httpPort}/status`, { headers: { authorization: `Bearer ${token}` } })).json();
-  };
-  h.connected = async () => { try { return Boolean((await h.status()).cdpConnected); } catch { return false; } };
+  h.connected = async () => { try { return Boolean((await daemonStatus(env.BB_BROWSER_HOME, httpPort)).cdpConnected); } catch { return false; } };
+  h.trayPid = () => { try { return Number(readFileSync(join(env.BB_BROWSER_HOME, "browser", "tray.pid"), "utf8")); } catch { return null; } };
   /** Waits until a daemon other than `not` answers and is connected; returns its pid. */
-  h.newDaemon = async (not, what) => {
-    for (let i = 0; i < 150; i++) {
+  h.newDaemon = async (not, what, ms = 30000) => {
+    for (const t = Date.now() + ms; Date.now() < t; ) {
       const pid = h.daemonPid();
       if (pid && pid !== not && alive(pid) && (await h.connected())) return daemonPids.add(pid), pid;
       await sleep(200);
@@ -142,7 +224,44 @@ async function harness(name, { extension = true, headed = false } = {}) {
     if (!started.includes(h)) started.push(h);
     return pid;
   };
+  /** The browser's ID, as `mode status` lists it. */
+  h.browserId = async (d) => {
+    const { json } = await h.cli(["mode", "status"], d);
+    const id = json?.browsers?.find((m) => m.default)?.id;
+    assert.ok(id, `mode status names the browser: ${JSON.stringify(json).slice(0, 300)}`);
+    return id;
+  };
+  /**
+   * Waits, at most 30 s, until no process of this harness runs but those in `keep` (the browser,
+   * the daemon, the tray): what a step left behind (a delayed kill) has then done its work.
+   */
+  h.settled = async (what, keep) => {
+    const others = () => (win ? [...sampler.tracked().keys()] : processesWith([`BB_BROWSER_HOME=${env.BB_BROWSER_HOME}`]))
+      .filter((pid) => pid !== process.pid && pid !== sampler?.pid && alive(pid) && !descends(pid, keep));
+    // Quiet twice in a row, 200 ms apart: the sampler lists a new process up to 50 ms late.
+    for (let i = 0, quiet = 0; i < 150 && quiet < 2; i++) { quiet = others().length ? 0 : quiet + 1; await sleep(200); }
+    assert.deepEqual(others(), [], `${what}: processes of the step still run 30 s after it`);
+  };
   return h;
+}
+
+/** The parent of `pid` (Windows: as the sampler last saw it). */
+const parentOf = (pid) => {
+  if (win) return sampler.tracked().get(pid) ?? 0;
+  try { return Number(readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").split(" ")[1]); } catch { return 0; }
+};
+/** Whether `pid` is one of `keep` or runs under one of them (the daemon's PowerShell helper). */
+const descends = (pid, keep) => {
+  for (let p = pid, i = 0; p > 1 && i < 64; p = parentOf(p), i++) if (keep.includes(p)) return true;
+  return false;
+};
+
+/** What `pid`'s stand-in logged, in order: the snapshot it saw before anything ended it, and how it ended. */
+function seenBeforeEnd(h, pid) {
+  const events = h.log().filter((e) => e.pid === pid);
+  const end = events.findIndex((e) => e.event === "ended");
+  const seen = events.findIndex((e) => e.event === "snapshot-seen");
+  return { seen: seen >= 0 && (end < 0 || seen < end) ? events[seen] : null, end: end >= 0 ? events[end].how : "killed, no line", late: seen > end && end >= 0 };
 }
 
 /** One restart through `args`: the browser ends only once this run's snapshot is on disk, and comes back as it was. */
@@ -152,8 +271,8 @@ async function restartEndsAfterSnapshot(h, args, d, headless) {
   const result = await h.cli(args, d);
   assert.equal(result.code, 0, `${args.join(" ")}: ${result.out.slice(0, 400)}`);
   assert.ok(!alive(before), `the old browser ${before} was ended`);
-  const [seen] = h.seenBy(before);
-  assert.ok(seen, `the old browser ${before} (${h.endOf(before)?.how ?? "killed, no line"}) never saw a before-restart snapshot of this run while it ran`);
+  const { seen, end, late } = seenBeforeEnd(h, before);
+  assert.ok(seen, `the old browser ${before} (${end}) saw no before-restart snapshot of this run before it was ended${late ? " (one appeared only after)" : ""}`);
   const snap = JSON.parse(readFileSync(seen.file, "utf8"));
   assert.deepEqual(shown(snap), EXPECTED, "the snapshot shows the browser's groups, colors, collapsed state, loose and pinned tabs");
   const after = h.starts().at(-1);
@@ -161,7 +280,16 @@ async function restartEndsAfterSnapshot(h, args, d, headless) {
   assert.ok(alive(after.pid));
   assert.equal(after.headless, headless, `the new browser is ${headless ? "headless" : "headed"}`);
   assert.deepEqual(await h.layout(), EXPECTED, "the new browser shows the same windows, groups and tabs");
-  return { before, after: after.pid, end: h.endOf(before)?.how ?? "killed", file: seen.file };
+  // The file loads back (`tab compare` reads it as `tab restore` does) and matches a snapshot of
+  // the new browser, titles included: a different title is listed as page state.
+  const now = await h.cli(["tab", "snapshot"], d);
+  assert.equal(now.code, 0, now.out.slice(0, 300));
+  const cmp = await h.cli(["tab", "compare", seen.file, now.json.data.snapshotFile], d);
+  assert.equal(cmp.code, 0, `the snapshot loads back: ${cmp.out.slice(0, 300)}`);
+  const { identical, differences, pageState } = cmp.json.data.snapshotReport;
+  assert.ok(identical, `the new browser matches the snapshot: ${differences.join("; ")}`);
+  assert.deepEqual(pageState.slice(1), [], "every tab has the title it had");
+  return { before, after: after.pid, end, file: seen.file };
 }
 
 /** `args` is refused: no browser ended, none started, the one in use still runs as it was. */
@@ -170,12 +298,9 @@ async function refusedWithoutSnapshot(h, args, d) {
   const count = h.starts().length;
   const result = await h.cli(args, d);
   assert.notEqual(result.code, 0, `${args.join(" ")} was refused`);
-  assert.match(JSON.stringify(result.json ?? result.out), /snapshot/i, "the refusal names the snapshot");
-  assert.ok(alive(pid), "the browser still runs");
-  assert.equal(h.endOf(pid), undefined, "the browser was not ended");
-  assert.equal(h.starts().length, count, "no other browser was started");
+  assert.match(JSON.stringify(result.json ?? result.out), /snapshot|read the tabs/i, "the refusal names the snapshot");
+  await browserKept(h, pid, args.join(" "), count);
   assert.ok(await h.connected(), "the daemon is still connected to it");
-  assert.deepEqual(await h.layout(), EXPECTED, "the browser still shows what it showed");
   return { error: result.json?.error ?? result.out.slice(0, 120) };
 }
 
@@ -217,10 +342,20 @@ async function modeCases(d, label) {
     await restart(h, ["mode", "headed"], false);
     await restart(h, ["mode", "restart"], false);
     await restart(h, ["mode", "headless", "--native"], true);
-    if (!win) {
-      // On Windows `mode headless` without --native hides the window (stealth) and restarts nothing.
-      await restart(h, ["mode", "headed"], false);
-      await restart(h, ["mode", "headless"], true);
+    await restart(h, ["mode", "headed", "--browser", "all"], false);
+    const id = await h.browserId(d);
+    await restart(h, ["mode", "headless", ...(win ? ["--native"] : []), "--browser", id], true);
+    if (win) {
+      await restart(h, ["mode", "headed", "--browser", id], false);
+      // Hiding the window (stealth) restarts nothing; a copy that skips the snapshot does the same.
+      if (!mutantMode) {
+        await check(`${label}: mode headless (from headed, Windows stealth) keeps the browser running`, async () => {
+          const pid = h.starts().at(-1).pid;
+          const r = await h.cli(["mode", "headless"], d);
+          assert.equal(r.code, 0, r.out.slice(0, 400));
+          await browserKept(h, pid, "mode headless", h.starts().length);
+        });
+      }
     }
   } finally { await stop(h); }
   const n = await harness(`${label}-refused`, { extension: false });
@@ -228,6 +363,7 @@ async function modeCases(d, label) {
     await n.startDaemon(d);
     await refused(n, ["mode", "restart"]);
     await refused(n, ["mode", "headed"]);
+    await refused(n, ["mode", "headed", "--browser", "all"]);
   } finally { await stop(n); }
   const m = await harness(`${label}-refused-headed`, { extension: false, headed: true });
   try {
@@ -245,11 +381,6 @@ async function earlyCase() {
   try {
     const first = await h.startDaemon();
     await h.cli(["daemon", "shutdown"]);
-    // The next daemon takes the same HTTP port: wait for this one to let it go (slower on Windows).
-    const [daemon] = h.daemons;
-    if (daemon.exitCode === null && daemon.signalCode === null) {
-      await Promise.race([new Promise((r) => daemon.once("exit", r)), sleep(10000).then(() => daemon.kill())]);
-    }
     process.kill(first, "SIGKILL");
     for (let i = 0; i < 50 && alive(first); i++) await sleep(100);
     assert.ok(!alive(first), "the first stand-in is gone");
@@ -271,25 +402,43 @@ function makeClone(h) {
   git("-C", repo, "push", "-q", origin, `${sha}:refs/heads/main`);
   git("clone", "-q", "-b", "main", origin, clone);
   cpSync(dist, join(clone, "dist"), { recursive: true });
-  // pnpm keeps using the machine's store, not one under the throwaway HOME.
-  const env = { ...h.env, npm_config_store_dir: execSync("pnpm store path", { encoding: "utf8" }).trim() };
+  // pnpm keeps using the machine's store and its own pnpm versions (the packageManager one), not
+  // ones under the throwaway homes, and asks no registry (on Linux the test has no network).
+  const pnpmHome = process.env.PNPM_HOME || (win ? join(process.env.LOCALAPPDATA, "pnpm") : join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "pnpm"));
+  // turbo's strict env mode would drop PNPM_HOME for each package's build.
+  const env = { ...h.env, PNPM_HOME: pnpmHome, npm_config_store_dir: execSync("pnpm store path", { encoding: "utf8" }).trim(), npm_config_prefer_offline: "true", TURBO_ENV_MODE: "loose", TURBO_TELEMETRY_DISABLED: "1" };
   return { sha, clone, env };
 }
 
-/** Runs a program to its end; its output, and the exit code. */
-const run = (file, args, env) => new Promise((r) => {
-  const out = [];
-  const p = spawn(file, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-  p.stdout.on("data", (c) => out.push(String(c)));
-  p.stderr.on("data", (c) => out.push(String(c)));
-  p.on("exit", (code) => r({ code, text: out.join("") }));
-});
+/**
+ * Runs a program to its end, at most `timeout` ms (then it and its descendants are ended and
+ * `code` is "timeout"); its output, and the exit code. `stopIf` is asked every 500 ms and ends
+ * it early with its answer as the code.
+ */
+function run(file, args, env, { timeout = 600000, stopIf = null } = {}) {
+  return new Promise((r) => {
+    const out = [];
+    const p = spawn(file, args, { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    p.stdout.on("data", (c) => out.push(String(c)));
+    p.stderr.on("data", (c) => out.push(String(c)));
+    let reason = null;
+    const end = (why) => {
+      if (reason) return;
+      reason = why;
+      if (win) spawnSync("taskkill", ["/T", "/F", "/PID", String(p.pid)], { windowsHide: true });
+      else p.kill("SIGKILL");
+    };
+    const timer = setTimeout(() => end("timeout"), timeout);
+    const poll = stopIf && setInterval(async () => { const why = await stopIf(); if (why) end(why); }, 500);
+    p.on("exit", (code) => { clearTimeout(timer); clearInterval(poll); r({ code: reason ?? code, text: out.join("") }); });
+  });
+}
 
-/** The browser `pid` ran through it all untouched, and is the only one ever started. */
-async function browserKept(h, pid, what) {
+/** The browser `pid` ran through it all untouched, and is the only one since `count` were started. */
+async function browserKept(h, pid, what, count = 1) {
   assert.ok(alive(pid), `${what}: the browser still runs`);
   assert.equal(h.endOf(pid), undefined, `${what}: the browser was never ended`);
-  assert.equal(h.starts().length, 1, `${what}: no second browser was started`);
+  assert.equal(h.starts().length, count, `${what}: no other browser was started`);
   assert.deepEqual(await h.layout(), EXPECTED, `${what}: the browser still shows what it showed`);
 }
 
@@ -303,6 +452,7 @@ async function deployLinuxCase() {
     const deploy = await run("bash", [join(clone, "scripts", "deploy-linux.sh"), "--prefix", prefix], env);
     assert.equal(deploy.code, 0, `deploy exit ${deploy.code}:\n${deploy.text.slice(-1500)}`);
     assert.match(deploy.text, /stopped the daemon/, deploy.text.slice(-800));
+    await h.settled("the deploy", [browser]);
     await browserKept(h, browser, "after the deploy");
     // A real command through the installed wrapper starts the new build's daemon; it takes the browser over.
     const tabs = await run(join(prefix, "bin", "ma-browser"), ["tab", "list", "--json"], env);
@@ -313,13 +463,16 @@ async function deployLinuxCase() {
   } finally { await stop(h); }
 }
 
-/** install-linux.sh writes and starts the unit (twice), then deploy-linux.sh restarts it; scripts/lib/fake-systemctl.mjs applies its KillMode. */
+/**
+ * install-linux.sh writes and starts the unit (twice), deploy-linux.sh restarts it, and
+ * install-linux.sh moves a daemon started outside the unit into it; scripts/lib/fake-systemctl.mjs
+ * applies the unit's KillMode and records a start that finds the port still taken.
+ */
 async function deploySystemdCase() {
   const h = await harness("deploy-systemd");
-  const { clone, env: base } = makeClone(h);
-  const state = join(h.dir, "systemctl");
-  const systemctl = `${process.execPath} ${join(repo, "scripts", "lib", "fake-systemctl.mjs")}`;
-  const env = { ...base, MA_BROWSER_SYSTEMCTL: systemctl, FAKE_SYSTEMCTL_STATE: state };
+  const { clone, env } = makeClone(h);
+  const state = h.env.FAKE_SYSTEMCTL_STATE;
+  const calls = () => (existsSync(join(state, "calls.log")) ? readFileSync(join(state, "calls.log"), "utf8").trim().split("\n") : []);
   try {
     // As anyone installs: dependencies first (deploy-linux.sh does this itself).
     const deps = await run("pnpm", ["-C", clone, "install", "--frozen-lockfile"], env);
@@ -328,30 +481,35 @@ async function deploySystemdCase() {
     started.push(h);
     let browser = null;
     const prefix = join(h.dir, "prefix");
-    // What the unit's daemon needs of this test: its homes, ports, stand-in and guard.
-    const keep = ["BB_BROWSER_HOME", "BB_DAEMON_PORT", "BB_BROWSER_CDP_URL", "MA_BROWSER_MANAGED_PORT", "MA_BROWSER_ORANGE_PORT", "BB_CDP_ONLY_PORTS",
-      "MA_BROWSER_EXECUTABLE", "MA_BROWSER_STANDIN_NODE", "FAKE_BROWSER_LOG", "FAKE_BROWSER_EXTENSION", "FAKE_BROWSER_SEED", "MA_BROWSER_HEADLESS",
-      "MA_BROWSER_NATIVE_HEADLESS", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "NODE_OPTIONS", "MA_TEST_GUARD_LOG", "MA_TEST_GUARD_BROWSERS",
-      "MA_TEST_GUARD_ALLOW", "TMP", "TEMP", "MA_E2E_TMPDIR", "DISPLAY"];
-    const install = ["--prefix", prefix, ...keep.filter((k) => h.env[k]).flatMap((k) => ["--env", `${k}=${h.env[k]}`]),
-      "--daemon-arg", "--port", "--daemon-arg", String(h.httpPort)];
+    // What the unit's daemon needs of this test: its homes, ports, stand-in, systemctl and guard.
+    const mine = Object.keys(h.env).filter((k) => /^(BB_|MA_|FAKE_|XDG_)|^(NODE_OPTIONS|TMP|TEMP|DISPLAY)$/.test(k));
+    const install = ["--prefix", prefix, ...mine.flatMap((k) => ["--env", `${k}=${h.env[k]}`]), "--daemon-arg", "--port", "--daemon-arg", String(h.httpPort)];
     const steps = [];
     let daemon = h.daemonPid();
-    for (const [what, file, args, expect] of [
-      ["install-linux.sh (systemd unit written, started)", "install-linux.sh", install, /restarted: ma-browser-daemon/],
-      ["install-linux.sh again (unit restarted)", "install-linux.sh", install, /restarted: ma-browser-daemon/],
-      ["deploy-linux.sh (unit restarted)", "deploy-linux.sh", ["--prefix", prefix], /restarted: ma-browser-daemon/],
+    for (const [what, file, args, first] of [
+      ["install-linux.sh (systemd unit written, started)", "install-linux.sh", install],
+      ["install-linux.sh again (unit restarted)", "install-linux.sh", install],
+      ["deploy-linux.sh (unit restarted)", "deploy-linux.sh", ["--prefix", prefix]],
+      // The unit stopped, a command's daemon outside it: install shuts that one down and starts the unit.
+      ["install-linux.sh after a daemon outside the unit", "install-linux.sh", install, async () => {
+        assert.equal((await run("bash", ["-c", `${fakeSystemctl} --user stop ma-browser-daemon`], env)).code, 0);
+        assert.equal((await h.cli(["tab", "list"])).code, 0);
+        daemon = await h.newDaemon(daemon, "a command's daemon outside the unit");
+      }],
     ]) {
+      await first?.();
       const r = await run("bash", [join(clone, "scripts", file), ...args], env);
       assert.equal(r.code, 0, `${what} exit ${r.code}:\n${r.text.slice(-1500)}`);
-      assert.match(r.text, expect, `${what}:\n${r.text.slice(-800)}`);
+      assert.match(r.text, /restarted: ma-browser-daemon/, `${what}:\n${r.text.slice(-800)}`);
       const next = await h.newDaemon(daemon, what).catch((err) => {
         const tail = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8").trim().split("\n").slice(-6).join("\n    ") : "(none)");
         throw new Error(`${err.message}\n  systemctl calls:\n    ${tail("calls.log")}\n  unit output:\n    ${tail("ma-browser-daemon.log")}\n  ${what} output:\n${r.text.slice(-600)}`);
       });
       assert.equal(Number(readFileSync(join(state, "ma-browser-daemon.pid"), "utf8")), next, `${what}: the unit's daemon serves`);
+      assert.deepEqual(calls().filter((c) => c.startsWith('["(')), [], `${what}: the unit started at once, its port free`);
       browser ??= h.starts()[0]?.pid;
       assert.ok(browser, `${what}: the unit's daemon launched the browser`);
+      await h.settled(what, [browser, next]);
       await browserKept(h, browser, what);
       steps.push({ what, daemon: next });
       daemon = next;
@@ -359,44 +517,64 @@ async function deploySystemdCase() {
     assert.match(readFileSync(join(h.env.XDG_CONFIG_HOME, "systemd", "user", "ma-browser-daemon.service"), "utf8"), /^ExecStart=/m);
     return { browser, steps };
   } finally {
-    await run(process.execPath, [join(repo, "scripts", "lib", "fake-systemctl.mjs"), "--user", "stop", "ma-browser-daemon"], env).catch(() => {});
+    await run("bash", ["-c", `${fakeSystemctl} --user stop ma-browser-daemon`], env).catch(() => {});
     await stop(h);
   }
 }
 
+/**
+ * deploy-windows.ps1 with no browser yet: the tray it starts launches one through its daemon, and
+ * the deploy still ends (nothing it started holds its output pipe). Then the tray's reconnect
+ * and restart, `-Command stop`, `-Command start` through a pipe as the deploy reads it, and stop.
+ */
 async function deployWindowsCase() {
   const h = await harness("deploy");
+  started.push(h);
   try {
     const { sha, clone, env } = makeClone(h);
-    const browser = await h.startDaemon();
-    const oldDaemon = h.daemonPid();
-    // deploy-windows.ps1 starts the real tray (test instance) inline, which runs until stopped.
     const tray = join(clone, "scripts", "windows-tray.ps1");
-    const ps = (file, ...a) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file, ...a], env);
-    const deploy = ps(join(clone, "scripts", "deploy-windows.ps1"), "-Repo", clone, "-Commit", sha);
-    let done = false;
-    deploy.then(() => { done = true; });
-    // The tray's daemon: a new one, connected to the same browser.
-    let daemon = null;
-    let trayUp = null;
-    for (let i = 0; i < 1500 && !done && !daemon; i++) {
-      const pid = h.daemonPid();
-      if (pid && pid !== oldDaemon && alive(pid) && (await h.connected())) daemonPids.add(daemon = pid);
-      else await sleep(400);
+    const ps = (file, args, options) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file, ...args], env, options);
+    const trayLog = () => { try { return readFileSync(join(h.env.BB_BROWSER_HOME, "logs", "tray.log"), "utf8"); } catch { return ""; } };
+    const waitFor = async (what, ok, ms) => {
+      for (const t = Date.now() + ms; Date.now() < t && !(await ok()); ) await sleep(300);
+      assert.ok(await ok(), what);
+    };
+    // The deploy may take minutes to build, but it must end soon once its tray's daemon has launched the browser.
+    let up = 0;
+    const deploy = await ps(join(clone, "scripts", "deploy-windows.ps1"), ["-Repo", clone, "-Commit", sha], {
+      stopIf: async () => {
+        if (!up && h.starts().length && (await h.connected())) up = Date.now();
+        return up && Date.now() - up > 60000 ? "still running 60 s after its tray's daemon launched the browser" : null;
+      },
+    });
+    assert.equal(deploy.code, 0, `deploy-windows.ps1: ${deploy.code}:\n${deploy.text.slice(-1500)}`);
+    assert.match(deploy.text, /deployed: /, deploy.text.slice(-800));
+    const daemon = await h.newDaemon(null, "the deploy's tray", 120000);
+    const browser = h.starts()[0]?.pid;
+    assert.ok(browser, "the tray's daemon launched the browser");
+    await browserKept(h, browser, "after the deploy");
+    // The tray's menu items, sent as `-Command reconnect` and `-Command restart`.
+    for (const [command, done] of [["reconnect", /重新连接完成/], ["restart", /启动命令已完成/]]) {
+      const before = trayLog().length;
+      const r = await ps(tray, ["-Command", command], { timeout: 60000 });
+      assert.equal(r.code, 0, `tray -Command ${command}: ${r.code}\n${r.text.slice(-800)}`);
+      await waitFor(`the tray logged that ${command} finished`, () => done.test(trayLog().slice(before)), 60000);
+      await h.settled(`tray -Command ${command}`, [browser, h.daemonPid(), h.trayPid()]);
+      await browserKept(h, browser, `after tray -Command ${command}`);
     }
-    if (daemon) {
-      trayUp = { alive: alive(browser), starts: h.starts().length, layout: await h.layout() };
-      // Both the deploy (its tray) and `-Command stop` run to their end before anything is judged.
-      const stopped = await ps(tray, "-Command", "stop");
-      assert.equal(stopped.code, 0, `tray -Command stop exit ${stopped.code}:\n${stopped.text.slice(-800)}`);
-    }
-    const { code, text } = await deploy;
-    assert.ok(daemon, `the tray never brought up a new daemon connected to the browser:\n${text.slice(-1500)}`);
-    assert.deepEqual(trayUp, { alive: true, starts: 1, layout: EXPECTED }, "while the tray's daemon ran, the browser was the same");
-    assert.equal(code, 0, `deploy exit ${code}:\n${text.slice(-1500)}`);
-    assert.match(text, /deployed: /, text.slice(-800));
-    await browserKept(h, browser, "after the deploy and the tray stop");
-    return { browser, oldDaemon, daemon, last: text.trim().split("\n").filter((l) => /deployed: /.test(l)).at(-1)?.trim() };
+    const stopTray = async (what) => {
+      const r = await ps(tray, ["-Command", "stop"], { timeout: 120000 });
+      assert.equal(r.code, 0, `${what}: ${r.code}\n${r.text.slice(-800)}`);
+      await h.settled(what, [browser]);
+      await browserKept(h, browser, `after ${what}`);
+    };
+    await stopTray("tray -Command stop");
+    const start = await ps(tray, ["-Command", "start"], { timeout: 60000 });
+    assert.equal(start.code, 0, `tray -Command start: ${start.code}\n${start.text.slice(-800)}`);
+    const next = await h.newDaemon(daemon, "tray -Command start", 120000);
+    await browserKept(h, browser, "after tray -Command start");
+    await stopTray("tray -Command stop, again");
+    return { browser, daemon, next, last: deploy.text.trim().split("\n").filter((l) => /deployed: /.test(l)).at(-1)?.trim() };
   } finally { await stop(h); }
 }
 
@@ -404,10 +582,10 @@ try {
   await modeCases(dist, "dist");
   await check("early: a tray-managed daemon whose stand-in is gone starts another on the test's port", earlyCase);
   if (process.env.E2E_SKIP_DEPLOY !== "1") {
-    if (win) await check("deploy-windows.ps1 with the tray, then tray -Command stop, leave the browser running", deployWindowsCase);
+    if (win) await check("deploy-windows.ps1 (the tray's daemon launches the browser), the tray's reconnect, restart, stop and start leave it running", deployWindowsCase);
     else {
       await check("deploy-linux.sh without a unit leaves the browser running, and the next command's daemon takes it over", deployLinuxCase);
-      await check("install-linux.sh (systemd, KillMode) twice and deploy-linux.sh with the unit leave the browser running", deploySystemdCase);
+      await check("install-linux.sh (systemd, KillMode) twice, deploy-linux.sh with the unit and install-linux.sh over a daemon outside it leave the browser running", deploySystemdCase);
     }
   }
   // Self-check: the same cases on a copy whose hot swap skips the snapshot must all fail.
@@ -429,15 +607,14 @@ try {
     assert.equal(mutantFailures, cases, `${mutantFailures} of ${cases} cases failed on the copy`);
     return { failedOnCopy: mutantFailures };
   });
-  await check("no test process connected to the user's browsers' ports or started a real browser", () => {
-    const { violations, loaded } = guardLog();
-    assert.equal(violations.length, 0, `${violations.length} attempt(s) refused by scripts/lib/test-guard.mjs: ${JSON.stringify(violations.slice(0, 3))}`);
-    const unguarded = [...daemonPids].filter((pid) => !loaded.has(pid));
-    assert.deepEqual(unguarded, [], "the guard ran in every daemon");
-    return { daemons: daemonPids.size, guarded: daemonPids.size - unguarded.length };
+  await check("no test process connected to the user's browsers' ports, started a real browser or the real systemctl", () => {
+    const tcp = sampler?.violations() ?? [];
+    assert.deepEqual(tcp, [], `${tcp.length} connection(s) to the user's browsers' ports: ${JSON.stringify(tcp.slice(0, 3))}`);
+    return { daemons: daemonPids.size, ...guardClean([...daemonPids]), namespace: win ? "connections sampled" : "own network and PID namespaces" };
   });
 } finally {
   for (const h of started) await stop(h).catch(() => {});
+  endProcessesOf(tmpdir());
   // Remove the link first: the recursive delete below must never follow it into the repository.
   try { unlinkSync(join(root, "mutant", "node_modules")); } catch {}
   removeTree(root);

@@ -9,8 +9,9 @@
 // It appends one JSON line per event to $FAKE_BROWSER_LOG, written before it goes on:
 //   {"event":"started","pid","port","headless"}
 //   {"event":"snapshot-seen","pid","file"}   a before-restart snapshot under $BB_BROWSER_HOME
-//        it did not see at start, noticed on a CDP message or a signal. A line means the file
-//        was on disk while this browser still ran, which no clock or polling has to judge.
+//        it did not see at start, looked for on each CDP message and, synchronously, the moment
+//        an end arrives; never once it is ending. A line before this browser's "ended" means
+//        the file was on disk before anything ended it, which no clock or polling has to judge.
 //   {"event":"ended","pid","how"}            Browser.close, a signal it can catch, or its last
 //        window closing; an end it cannot catch (SIGKILL, TerminateProcess) leaves no line.
 // FAKE_BROWSER_SEED: a JSON file {layout, groups} (fake-chrome setup()) the first browser of a
@@ -49,15 +50,16 @@ const snapshotFiles = () => {
     .flatMap((d) => readdirSync(join(backups, d.name)).filter((f) => f.endsWith("-before-restart.json")).map((f) => join(backups, d.name, f)));
 };
 const known = new Set(snapshotFiles());
+let ending = false;
 const lookForSnapshots = () => {
+  if (ending) return;
   for (const file of snapshotFiles()) if (!known.has(file)) { known.add(file); log("snapshot-seen", { file }); }
 };
 
-let ending = false;
 function end(how) {
   if (ending) return;
-  ending = true;
   lookForSnapshots();
+  ending = true;
   log("ended", { how });
   setTimeout(() => process.exit(0), 50);
 }
@@ -150,9 +152,10 @@ new WebSocketServer({ server }).on("connection", (ws) => {
         return reply({ result: { type: "string", value: params.expression === "location.href" ? tabOf(target)?.url : "" } });
       }
       case "Browser.close":
+        end("Browser.close");
         reply({});
         for (const t of model.tabs()) broadcast({ method: "Target.targetDestroyed", params: { targetId: targetId(t.id) } });
-        return end("Browser.close");
+        return;
       default:
         return reply({});
     }

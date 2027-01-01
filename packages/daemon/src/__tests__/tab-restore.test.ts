@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { TabSnapshot } from "@ma-browser/shared";
 
 type FakeChrome = { chrome: unknown; setup(layout: Array<Array<[string, string | null, boolean?]>>, defs?: Record<string, { title: string; color: string; collapsed: boolean }>): void; log: string[] };
-type Model = { fakeChrome(): FakeChrome; shown(s: Pick<TabSnapshot, "windows" | "groups">): string[][] };
+type Model = { fakeChrome(): FakeChrome; shown(s: Pick<TabSnapshot, "windows" | "groups">): string[][]; seedSnapshot(): TabSnapshot };
 // The same model of Chrome the stand-in browser (scripts/lib/fake-browser.mjs) serves.
 let fakeChrome: Model["fakeChrome"];
 let shown: Model["shown"];
@@ -22,44 +22,16 @@ type Api = { snapshot(): Promise<Pick<TabSnapshot, "windows" | "groups">>; recon
 let api: Api;
 
 before(async () => {
-  ({ fakeChrome, shown } = (await import(pathToFileURL(fileURLToPath(new URL("../../../../scripts/lib/fake-chrome.mjs", import.meta.url))).href)) as Model);
+  let seedSnapshot: Model["seedSnapshot"];
+  ({ fakeChrome, shown, seedSnapshot } = (await import(pathToFileURL(fileURLToPath(new URL("../../../../scripts/lib/fake-chrome.mjs", import.meta.url))).href)) as Model);
+  SNAPSHOT = seedSnapshot();
   (globalThis as { chrome?: unknown }).chrome = fakeChrome().chrome;
   await import(pathToFileURL(fileURLToPath(new URL("../../extension/sw.js", import.meta.url))).href);
   api = (globalThis as unknown as { maTabGroups: Api }).maTabGroups;
 });
 
-// What the user had: two colored groups (one collapsed), three tabs in no group (one
-// between the groups), a pinned tab, and a second window.
-const SNAPSHOT: TabSnapshot = {
-  version: 1,
-  takenAt: "2026-12-31T04:00:00.000Z",
-  browser: "19901",
-  groups: [
-    { title: "工作", color: "red", collapsed: false },
-    { title: "资料", color: "blue", collapsed: true },
-    { title: "其他窗口", color: "green", collapsed: false },
-  ],
-  windows: [
-    {
-      type: "normal", state: "maximized", focused: true,
-      tabs: [
-        { url: "https://mail.example/", title: "Mail", pinned: true, active: false, group: null },
-        { url: "https://a.example/1", title: "A1", pinned: false, active: false, group: 0 },
-        { url: "https://a.example/2", title: "A2", pinned: false, active: true, group: 0 },
-        { url: "https://loose.example/x", title: "X", pinned: false, active: false, group: null },
-        { url: "https://b.example/1", title: "B1", pinned: false, active: false, group: 1 },
-        { url: "https://loose.example/y", title: "Y", pinned: false, active: false, group: null },
-      ],
-    },
-    {
-      type: "normal", state: "normal", focused: false,
-      tabs: [
-        { url: "https://loose.example/z", title: "Z", pinned: false, active: true, group: null },
-        { url: "https://c.example/1", title: "C1", pinned: false, active: false, group: 2 },
-      ],
-    },
-  ],
-};
+// What the user had (scripts/lib/fake-chrome.mjs SEED, as the stand-in browser starts with it).
+let SNAPSHOT: TabSnapshot;
 
 test("restore rebuilds a fresh browser as the snapshot shows: tabs in no group stay in none, colors come back", async () => {
   const f = fakeChrome();
