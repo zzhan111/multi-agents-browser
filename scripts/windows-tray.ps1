@@ -640,8 +640,13 @@ if ($Command -eq 'start') {
     Write-Output "started the scheduled task $($script:instance)"
     return
   }
-  # No autostart task: start the tray here, as a plain launch. ($Command keeps 'start': its
-  # ValidateSet refuses any other value, even ''.)
+  # No autostart task: start the tray as a plain launch of its own, and return as the task does.
+  # Start-Process without redirection creates it through the shell, which hands it none of this
+  # process's handles: a tray run here would pass the caller's pipe (deploy-windows.ps1 reads this
+  # command's output to its end) on to its daemon and the browser, which outlive it.
+  $tray = Start-Process -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$PSCommandPath`"") -WindowStyle Hidden -PassThru
+  Write-Output "started the tray (pid $($tray.Id))"
+  return
 }
 if ($Command -eq 'ensure' -and (Test-Path -LiteralPath $stopFile)) { return }
 $mutex = New-Object System.Threading.Mutex($false, "Local\$($script:instance)")
@@ -655,7 +660,7 @@ catch [System.Threading.AbandonedMutexException] {
 if (-not $acquired) {
   # Another tray runs. Plain launch: show its icon again. -Command: forward to it. ensure: nothing.
   if ($Command -ne 'ensure') {
-    $signalName = if ($Command -and $Command -ne 'start') { "Local\$($script:instance)-$Command" } else { "Local\$($script:instance)-restore" }
+    $signalName = if ($Command) { "Local\$($script:instance)-$Command" } else { "Local\$($script:instance)-restore" }
     try {
       $signal = [System.Threading.EventWaitHandle]::OpenExisting($signalName)
       $signal.Set() | Out-Null
