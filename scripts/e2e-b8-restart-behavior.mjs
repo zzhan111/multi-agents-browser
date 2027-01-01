@@ -25,7 +25,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { alive, daemonStatus, endProcessesOf, freePort, processesNaming, processesWith, removeTree, sleep, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
-import { endInJob, outsideJob, useJob } from "./lib/win-job.mjs";
+import { endInJob, jobHolder, outsideJob, useJob } from "./lib/win-job.mjs";
 import { fakeChrome, SEED, shown } from "./lib/fake-chrome.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -57,6 +57,8 @@ useOwnTmpdir();
 // the cleanup by pid at the end, it must be left running.
 const outsider = win ? spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true }) : null;
 if (win) await useJob();
+/** Processes the test starts outside its job on purpose: the outsider and the job's holder. */
+const unjobbed = win ? [outsider.pid, jobHolder()] : [];
 /** Windows: prints what a cleanup ended (members of the job) and left (not in it, never ended). */
 const cleanup = (what, r) => console.log(`  cleanup ${what}: ended ${JSON.stringify(r.ended)}${r.left.length ? `, left (not in the test's job) ${JSON.stringify(r.left)}` : ""}`);
 const root = mkdtempSync(join(tmpdir(), "ma-b8rb-"));
@@ -257,7 +259,7 @@ async function harness(name, { extension = true, headed = false } = {}) {
    */
   h.settled = async (what, keep) => {
     const others = () => (win ? [...sampler.tracked().keys()] : processesWith([`BB_BROWSER_HOME=${env.BB_BROWSER_HOME}`]))
-      .filter((pid) => pid !== process.pid && pid !== sampler?.pid && alive(pid) && !descends(pid, keep));
+      .filter((pid) => pid !== process.pid && pid !== sampler?.pid && !unjobbed.includes(pid) && alive(pid) && !descends(pid, keep));
     // Quiet twice in a row, 200 ms apart: the sampler lists a new process up to 50 ms late.
     for (let i = 0, quiet = 0; i < 150 && quiet < 2; i++) { quiet = others().length ? 0 : quiet + 1; await sleep(200); }
     const left = others();
@@ -650,7 +652,7 @@ try {
     return { failedOnCopy: mutantFailures };
   });
   if (win) await check("every process of the run stayed in the test's Job Object, and the cleanup leaves a process outside it", () => {
-    const seen = [...new Set([...sampler.tracked().keys(), ...processesNaming(root)])].filter((pid) => pid !== outsider.pid);
+    const seen = [...new Set([...sampler.tracked().keys(), ...processesNaming(root)])].filter((pid) => !unjobbed.includes(pid));
     const outside = outsideJob(seen);
     assert.deepEqual(outside, [], `processes of the run outside its job (a scheduled task, WMI, breakaway), not ended:\n${describe(outside)}`);
     const r = endInJob([outsider.pid]);

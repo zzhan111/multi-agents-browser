@@ -169,7 +169,7 @@ while ($null -ne [Console]::In.ReadLine()) { }
   });
   holder.unref();
   for (const s of [holder.stdin, holder.stdout, holder.stderr]) s.unref?.();
-  job = { name, dll };
+  job = { name, dll, holder: holder.pid };
   // The helper is loaded from its bytes, so nothing holds the folder.
   process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
   return name;
@@ -189,6 +189,9 @@ export function endInJob(pids, { tree = 0 } = {}) {
   for (const l of out.split(/\r?\n/)) { const [what, pid] = l.split(" "); if (res[what]) res[what].push(Number(pid)); }
   return res;
 }
+
+/** The holder's pid: the test started it outside its own job, on purpose (null without a job). */
+export const jobHolder = () => job?.holder ?? null;
 
 /** Of `pids`, those the job does not hold (Windows with a job; else none). */
 export function outsideJob(pids) {

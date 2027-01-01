@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { seedNewProfileLocalState } from "../../packages/shared/src/chrome-local-state.mjs";
-import { endInJob } from "./win-job.mjs";
+import { endInJob, jobHolder } from "./win-job.mjs";
 
 /** The longest Unix socket path (sun_path holds 108 bytes with its NUL). */
 const SOCKET_PATH_MAX = 107;
@@ -80,7 +80,7 @@ export function endProcessesOf(dir) {
       ended.push(...r.ended);
       if (!r.ended.length) break;
     }
-    const left = processesNaming(dir);
+    const left = processesNaming(dir).filter((pid) => pid !== jobHolder());
     if (ended.length || left.length) console.error(`cleanup: ended ${JSON.stringify(ended)} (members of the test's Job Object)${left.length ? `; left, outside it: ${JSON.stringify(left)}` : ""}`);
     return { ended, left };
   }
