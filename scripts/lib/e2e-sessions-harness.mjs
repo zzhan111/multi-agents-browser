@@ -58,8 +58,23 @@ export function removeTree(dir) {
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
-/** Ends, without waiting for the event loop, every other process whose environment or command line names `dir`. */
+/**
+ * Ends, without waiting for the event loop, every other process whose environment or command line
+ * names `dir`. Scans again after each round: a CLI may have started a daemon meanwhile.
+ */
 function endProcessesOf(dir) {
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let round = 0; round < 5; round++) {
+    const pids = processesOf(dir);
+    if (!pids.length) return;
+    for (const pid of pids) try { process.kill(pid, "SIGTERM"); } catch {}
+    for (let i = 0; i < 30 && pids.some(alive); i++) Atomics.wait(wait, 0, 0, 100);
+    for (const pid of pids.filter(alive)) try { process.kill(pid, "SIGKILL"); } catch {}
+  }
+}
+
+function processesOf(dir) {
   const pids = [];
   if (process.platform === "win32") {
     const script = "foreach ($p in ([wmisearcher]'SELECT ProcessId, CommandLine FROM Win32_Process').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + [string]$p['CommandLine']) }";
@@ -78,11 +93,7 @@ function endProcessesOf(dir) {
       } catch {}
     }
   }
-  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
-  for (const pid of pids) try { process.kill(pid, "SIGTERM"); } catch {}
-  const wait = new Int32Array(new SharedArrayBuffer(4));
-  for (let i = 0; i < 30 && pids.some(alive); i++) Atomics.wait(wait, 0, 0, 100);
-  for (const pid of pids.filter(alive)) try { process.kill(pid, "SIGKILL"); } catch {}
+  return pids;
 }
 
 const GUARD = fileURLToPath(new URL("./test-guard.mjs", import.meta.url));
