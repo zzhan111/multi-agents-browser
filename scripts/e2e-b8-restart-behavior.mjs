@@ -13,7 +13,7 @@
 // Every daemon and the tray get the stand-in's port as BB_BROWSER_CDP_URL, so none of them
 // looks at another browser (19825 is the user's browser on omega and WIN).
 // Usage: node scripts/e2e-b8-restart-behavior.mjs [dist]   (E2E_SKIP_DEPLOY=1 skips the deploy)
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, execSync, spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, openSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -148,7 +148,8 @@ async function check(name, fn) {
     const why = String(err?.message ?? err).split("\n")[0];
     if (mutantMode) { mutantFailures++; console.log(`  copy: ${name} fails, as it must: ${why}`); return; }
     failed++;
-    console.log(`FAIL ${name}\n  ${String(err?.stack ?? err).split("\n").slice(0, 3).join("\n  ")}`);
+    // The whole message: a deploy failure carries the script's output.
+    console.log(`FAIL ${name}\n  ${String(err?.message ?? err).split("\n").join("\n  ")}`);
   }
 }
 
@@ -187,7 +188,7 @@ async function deployCase() {
     const browser = await h.startDaemon();
     const oldDaemon = JSON.parse(readFileSync(join(h.env.BB_BROWSER_HOME, "daemon.json"), "utf8")).pid;
     // pnpm keeps using the machine's store, not one under the throwaway HOME.
-    const store = execFileSync(win ? "pnpm.cmd" : "pnpm", ["store", "path"], { encoding: "utf8", shell: win }).trim();
+    const store = execSync("pnpm store path", { encoding: "utf8" }).trim();
     const env = { ...h.env, npm_config_store_dir: store };
     const out = [];
     let code;

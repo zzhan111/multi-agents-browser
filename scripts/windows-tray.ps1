@@ -640,7 +640,8 @@ if ($Command -eq 'start') {
     Write-Output "started the scheduled task $($script:instance)"
     return
   }
-  $Command = ''  # No autostart task: start the tray here.
+  # No autostart task: start the tray here, as a plain launch. ($Command keeps 'start': its
+  # ValidateSet refuses any other value, even ''.)
 }
 if ($Command -eq 'ensure' -and (Test-Path -LiteralPath $stopFile)) { return }
 $mutex = New-Object System.Threading.Mutex($false, "Local\$($script:instance)")
@@ -654,7 +655,7 @@ catch [System.Threading.AbandonedMutexException] {
 if (-not $acquired) {
   # Another tray runs. Plain launch: show its icon again. -Command: forward to it. ensure: nothing.
   if ($Command -ne 'ensure') {
-    $signalName = if ($Command) { "Local\$($script:instance)-$Command" } else { "Local\$($script:instance)-restore" }
+    $signalName = if ($Command -and $Command -ne 'start') { "Local\$($script:instance)-$Command" } else { "Local\$($script:instance)-restore" }
     try {
       $signal = [System.Threading.EventWaitHandle]::OpenExisting($signalName)
       $signal.Set() | Out-Null
