@@ -26,8 +26,10 @@ fi
 # and refuses without one (batch 8 item 7). The real check is the behavior test
 # scripts/e2e-b8-restart-behavior.mjs; this grep only catches the obvious mistakes early:
 # a second Browser.close sender, or a script that ends a browser: a kill verb and a browser
-# name in either order, on one line or up to two lines apart. Comment lines and lines that
-# only print text (echo, Write-Output, ...) do not count.
+# name in either order, on one line or up to four lines apart (a command split over lines), or
+# a verb that ends whatever it finds with no name at all (fuser -k, spps, CloseMainWindow(),
+# wmic ... delete). Comment lines and lines that only print text (echo, Write-Output, ...) do
+# not count.
 closes="$(git grep -nE "['\"\`]Browser\.close['\"\`]" -- packages bin ':!**/__tests__/**' ':!packages/daemon/src/browser-pool.ts' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)"
 kill_files="$(git ls-files -- '*.ps1' '*.psm1' '*.cmd' '*.bat' '*.sh' 'bin/*' 'scripts/deploy-*' 'scripts/install*' \
@@ -35,7 +37,8 @@ kill_files="$(git ls-files -- '*.ps1' '*.psm1' '*.cmd' '*.bat' '*.sh' 'bin/*' 's
 kills="$(printf '%s\n' "$kill_files" | while IFS= read -r f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 -r awk '
   function flush(   i, j, lo, hi) {
     for (i = 1; i <= n; i++) if (k[i]) {
-      lo = i > 2 ? i - 2 : 1; hi = i + 2 < n ? i + 2 : n
+      if (k[i] == 2) { print "  " file ":" ln[i] ": " txt[i]; continue }
+      lo = i > 4 ? i - 4 : 1; hi = i + 4 < n ? i + 4 : n
       for (j = lo; j <= hi; j++) if (b[j]) { print "  " file ":" ln[i] ": " txt[i]; break }
     }
     n = 0
@@ -46,7 +49,8 @@ kills="$(printf '%s\n' "$kill_files" | while IFS= read -r f; do [ -f "$f" ] && p
     if (line ~ /^[[:space:]]*(#|\/\/|rem[[:space:]]|::|<#)/) next
     if (line ~ /^[[:space:]]*(echo|printf|write-(output|host|warning|error|verbose|information)|throw)([[:space:]]|$)/) next
     n++; ln[n] = FNR; txt[n] = $0
-    k[n] = line ~ /(^|[^a-z0-9_-])(pkill|killall|taskkill|kill|stop-process|terminate|terminateprocess)([^a-z0-9_-]|$)/ || line ~ /fuser[^|;]*-k/
+    k[n] = line ~ /fuser[^|;]*-k|(^|[^a-z0-9_-])spps([^a-z0-9_-]|$)|closemainwindow[[:space:]]*\(|wmic[^|;]*[[:space:]]delete/ ? 2 : \
+      line ~ /(^|[^a-z0-9_-])(pkill|killall|taskkill|kill|stop-process|terminate|terminateprocess)([^a-z0-9_-]|$)/
     b[n] = line ~ /chrom|msedge|brave|browser/
   }
   END { flush() }' || true)"
