@@ -20,13 +20,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { freePort, sleep, startHarness, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
+import { alive, daemonStatus, freePort, sleep, startHarness, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 useOwnTmpdir();
 // Refuses and records any connection to the user's browsers' ports; the last check fails on one.
-const guardLog = await useTestGuard();
+const guardClean = await useTestGuard();
 const h = await startHarness();
 const { cli, origin, check } = h;
 const me = { BB_SESSION_ID: "tiers" };
@@ -35,7 +35,6 @@ const me = { BB_SESSION_ID: "tiers" };
 const grayDirs = () => readdirSync(tmpdir()).filter((e) => e.startsWith("ma-browser-gray-"));
 // Chromium may rewrite its process title into one space-joined string.
 const cmdlineOf = (pid) => readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean).flatMap((a) => a.split(" "));
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /** Listening addresses for `port` (ss), e.g. ["127.0.0.1"]. */
 function listeners(port) {
   const out = execFileSync("ss", ["-Hltn"], { encoding: "utf8" });
@@ -174,9 +173,7 @@ await h.run(async () => {
       daemon = spawn(process.execPath, [join(h.dist, "daemon.js"), "--port", String(httpPort)], { env, stdio: "ignore" });
       for (let i = 0; i < 150; i++) {
         try {
-          const { token } = JSON.parse(readFileSync(join(home, "daemon.json"), "utf8"));
-          const st = await (await fetch(`http://127.0.0.1:${httpPort}/status`, { headers: { authorization: `Bearer ${token}` } })).json();
-          if (st.cdpConnected) return;
+          if ((await daemonStatus(home, httpPort)).cdpConnected) return;
         } catch {}
         await sleep(200);
       }
@@ -295,8 +292,5 @@ await h.run(async () => {
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
-  await check("no process of this run connected to the user's browsers' ports (scripts/lib/test-guard.mjs)", async () => {
-    const { violations } = guardLog();
-    assert.deepEqual(violations, [], `${violations.length} refused`);
-  });
+  await check("no process of this run connected to the user's browsers' ports (scripts/lib/test-guard.mjs)", () => guardClean());
 });

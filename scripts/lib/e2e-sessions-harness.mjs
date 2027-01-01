@@ -58,12 +58,17 @@ export function removeTree(dir) {
   rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
+/** Whether `pid` runs: a zombie nobody reaps (the test is PID 1 of its own namespace) has ended. */
+export function alive(pid) {
+  try { process.kill(pid, 0); } catch (e) { if (e.code !== "EPERM") return false; }
+  try { return readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "")[0] !== "Z"; } catch { return true; }
+}
+
 /**
  * Ends, without waiting for the event loop, every other process whose environment or command line
  * names `dir`. Scans again after each round: a CLI may have started a daemon meanwhile.
  */
-function endProcessesOf(dir) {
-  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+export function endProcessesOf(dir) {
   const wait = new Int32Array(new SharedArrayBuffer(4));
   for (let round = 0; round < 5; round++) {
     const pids = processesOf(dir);
@@ -74,50 +79,78 @@ function endProcessesOf(dir) {
   }
 }
 
-function processesOf(dir) {
+/** Pids (Linux) whose environment holds one of `vars` exactly, or whose command line names `text`. */
+export function processesWith(vars, text = "") {
   const pids = [];
-  if (process.platform === "win32") {
-    const script = "foreach ($p in ([wmisearcher]'SELECT ProcessId, CommandLine FROM Win32_Process').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + [string]$p['CommandLine']) }";
-    let out = "";
-    try { out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 }); } catch {}
-    for (const line of out.split(/\r?\n/)) {
-      const [pid, cmd = ""] = line.split("\t");
-      if (Number(pid) && Number(pid) !== process.pid && cmd.toLowerCase().includes(dir.toLowerCase())) pids.push(Number(pid));
-    }
-  } else if (existsSync("/proc")) {
-    const named = new RegExp(`(^|\\0)(TMPDIR|MA_E2E_TMPDIR)=${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/|\\0|$)`);
-    for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map(Number)) {
-      if (pid === process.pid) continue;
-      try {
-        if (named.test(readFileSync(`/proc/${pid}/environ`, "utf8")) || readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(dir)) pids.push(pid);
-      } catch {}
-    }
+  for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map(Number)) {
+    if (pid === process.pid) continue;
+    try {
+      if (readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").some((kv) => vars.includes(kv)) || (text && readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(text))) pids.push(pid);
+    } catch {}
   }
   return pids;
+}
+
+function processesOf(dir) {
+  if (process.platform !== "win32") return existsSync("/proc") ? processesWith([`TMPDIR=${dir}`, `MA_E2E_TMPDIR=${dir}`], dir) : [];
+  // Windows: the command line names it, or the process descends from this one or from one of those.
+  const script = "foreach ($p in ([wmisearcher]'SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + [string]$p['ParentProcessId'] + \"`t\" + [string]$p['CommandLine']) }";
+  let out = "";
+  try { out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 }); } catch {}
+  const rows = out.split(/\r?\n/).map((l) => l.split("\t")).filter(([pid]) => Number(pid)).map(([pid, parent, cmd = ""]) => ({ pid: Number(pid), parent: Number(parent), cmd }));
+  const ours = new Set(rows.filter((r) => r.cmd.toLowerCase().includes(dir.toLowerCase())).map((r) => r.pid));
+  // What a connection sampler (e2e-b8-restart-behavior.mjs) saw descend from the run, a detached daemon too.
+  try { for (const l of readFileSync(join(dir, "tracked-pids"), "utf8").split(/\r?\n/)) if (rows.some((r) => r.pid === Number(l.split("\t")[0]))) ours.add(Number(l.split("\t")[0])); } catch {}
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const r of rows) if (!ours.has(r.pid) && (ours.has(r.parent) || r.parent === process.pid)) { ours.add(r.pid); grew = true; }
+  }
+  ours.delete(process.pid);
+  return [...ours];
 }
 
 const GUARD = fileURLToPath(new URL("./test-guard.mjs", import.meta.url));
 /**
  * Loads scripts/lib/test-guard.mjs into this process and every node process it starts: no
  * connection to the user's browsers' ports, and with `blockBrowsers` no real browser start
- * (`allow`: a directory whose programs may run anyway). Returns a reader of its log:
- * `violations` (each refused attempt) and `loaded` (the pids it ran in).
- * Call it after useOwnTmpdir(), which then removes the log with the rest.
+ * (`allow`: a directory whose programs may run anyway). On Linux no test reaches the real
+ * `systemctl --user` either: MA_BROWSER_SYSTEMCTL defaults to /bin/false, a `systemctl` first on
+ * PATH logs a violation and fails (for a caller that empties it), and without XDG_RUNTIME_DIR or
+ * DBUS_SESSION_BUS_ADDRESS the real one finds no user manager anyway.
+ * Returns a check for the end of the run: it throws on any refused attempt, and when `pids` are
+ * given, on any of them the guard did not run in. Call it after useOwnTmpdir(), which then
+ * removes the log with the rest.
  */
 export async function useTestGuard({ blockBrowsers = false, allow = "" } = {}) {
   const log = join(tmpdir(), `ma-test-guard-${process.pid}.log`);
   const flag = `--import=${pathToFileURL(GUARD).href}`;
   const options = (process.env.NODE_OPTIONS ?? "").split(" ").filter((o) => o && o !== flag);
   const vars = { NODE_OPTIONS: [...options, flag].join(" "), MA_TEST_GUARD_LOG: log, MA_TEST_GUARD_BROWSERS: blockBrowsers ? "block" : "", MA_TEST_GUARD_ALLOW: allow };
+  if (process.platform !== "win32") {
+    const bin = mkdtempSync(join(tmpdir(), "ma-guard-bin-"));
+    writeFileSync(join(bin, "systemctl"), `#!/bin/sh\nprintf '{"violation":"systemctl","argv":"%s"}\\n' "$*" >> '${log}'\necho 'scripts/lib/test-guard: the real systemctl is refused in a test' >&2\nexit 1\n`, { mode: 0o755 });
+    Object.assign(vars, { PATH: `${bin}:${process.env.PATH}`, MA_BROWSER_SYSTEMCTL: process.env.MA_BROWSER_SYSTEMCTL || "/bin/false" });
+    for (const k of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) { delete process.env[k]; delete baseEnv[k]; }
+  }
   Object.assign(process.env, vars);
   Object.assign(baseEnv, vars);
   await import(pathToFileURL(GUARD).href);
-  return () => {
+  return (pids = []) => {
     const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
-    return { violations: lines.filter((l) => l.violation), loaded: new Set(lines.filter((l) => l.loaded).map((l) => l.pid)) };
+    const violations = lines.filter((l) => l.violation);
+    if (violations.length) throw new Error(`${violations.length} attempt(s) refused by scripts/lib/test-guard.mjs: ${JSON.stringify(violations.slice(0, 3))}`);
+    const loaded = new Set(lines.filter((l) => l.loaded).map((l) => l.pid));
+    const unguarded = pids.filter((pid) => !loaded.has(pid));
+    if (unguarded.length) throw new Error(`the guard did not run in ${unguarded.join(", ")}`);
+    return { guarded: loaded.size };
   };
 }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** GET /status of the daemon whose daemon.json lies in `home`. */
+export async function daemonStatus(home, port) {
+  const { token } = JSON.parse(readFileSync(join(home, "daemon.json"), "utf8"));
+  return (await fetch(`http://127.0.0.1:${port}/status`, { headers: { authorization: `Bearer ${token}` } })).json();
+}
 // Picked below Linux's ephemeral range (32768+), so Chrome's outgoing sockets
 // cannot take a port between our pick and the daemon's bind (EADDRINUSE flake).
 export const freePort = async () => {
@@ -137,7 +170,7 @@ const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 const DESKTOP_VARS = PRIVATE_DISPLAY ? [] : ["DISPLAY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE"];
 const HOST_VARS = [...DESKTOP_VARS, "BB_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "PI_SESSION_ID", "AMP_CURRENT_THREAD_ID", "AMP_THREAD_ID"];
 // No test daemon may take the desktop's display variables from the real user manager.
-const baseEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !HOST_VARS.includes(k))), MA_BROWSER_SYSTEMCTL: process.env.MA_BROWSER_SYSTEMCTL ?? "/bin/false" };
+const baseEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !HOST_VARS.includes(k))), MA_BROWSER_SYSTEMCTL: process.env.MA_BROWSER_SYSTEMCTL || "/bin/false" };
 
 /**
  * `ownBrowser`: the daemon starts its managed browser itself (the orange tier, on
@@ -182,10 +215,7 @@ export async function startHarness({ daemonEnv = {}, headed = false, browserArgs
   }
   const stopped = (child) => new Promise((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else { child.once("exit", r); child.kill(); } });
 
-  async function status() {
-    const { token } = JSON.parse(readFileSync(join(home, "daemon.json"), "utf8"));
-    return (await fetch(`http://127.0.0.1:${httpPort}/status`, { headers: { authorization: `Bearer ${token}` } })).json();
-  }
+  const status = () => daemonStatus(home, httpPort);
   let daemon;
   const browserFile = (name) => join(home, "browser", name);
   if (ownBrowser) {

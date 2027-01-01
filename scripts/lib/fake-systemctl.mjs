@@ -2,14 +2,17 @@
 // deploy and install scripts take it as MA_BROWSER_SYSTEMCTL="node scripts/lib/fake-systemctl.mjs".
 // It runs the unit file install-linux.sh wrote ($XDG_CONFIG_HOME/systemd/user/<unit>.service):
 // start runs ExecStart with the unit's Environment= lines (plus HOME, USER, LANG and TMPDIR, as a
-// user manager gives) and, with Restart=on-failure, starts it again when it fails at once; stop acts as the unit's KillMode says: process ends the main process
+// user manager gives) and, with Restart=on-failure, starts it again when it fails at once, logging
+// each such failure to calls.log (a test fails on one); stop acts as the unit's KillMode says: process ends the main process
 // only; control-group (the default) and mixed also end every other process of the unit, as a
 // cgroup would: each process whose environment carries this unit's MA_FAKE_CGROUP, which its
 // children inherit (a browser the daemon launched detached too).
 // State and one line per call go to $FAKE_SYSTEMCTL_STATE (a directory).
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
+import { alive, processesWith } from "./e2e-sessions-harness.mjs";
 
 const state = process.env.FAKE_SYSTEMCTL_STATE;
 if (!state) { console.error("fake-systemctl: FAKE_SYSTEMCTL_STATE is not set"); process.exit(1); }
@@ -19,7 +22,6 @@ appendFileSync(join(state, "calls.log"), JSON.stringify(args) + "\n");
 
 const unitFile = (name) => join(process.env.XDG_CONFIG_HOME ?? join(process.env.HOME, ".config"), "systemd", "user", `${name.replace(/\.service$/, "")}.service`);
 const pidFile = (name) => join(state, `${name}.pid`);
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const mainPid = (name) => (existsSync(pidFile(name)) ? Number(readFileSync(pidFile(name), "utf8")) : 0);
 
@@ -41,12 +43,7 @@ function parse(name) {
 }
 
 /** Processes of the unit's cgroup: their environment names it. */
-function cgroup(name) {
-  const tag = `MA_FAKE_CGROUP=${join(state, name)}`;
-  return readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map(Number).filter((pid) => {
-    try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(tag); } catch { return false; }
-  });
-}
+const cgroup = (name) => processesWith([`MA_FAKE_CGROUP=${join(state, name)}`]);
 
 function stop(name) {
   const { killMode, timeout } = parse(name);
@@ -60,10 +57,22 @@ function stop(name) {
   rmSync(pidFile(name), { force: true });
 }
 
-/** Starts ExecStart; with Restart=on-failure, a start that fails within 2 s is tried again after RestartSec, up to 3 times. */
+/** Whether something listens on 127.0.0.1:`port`. */
+const listening = (port) => new Promise((r) => {
+  const s = connect({ host: "127.0.0.1", port }).once("connect", () => { s.destroy(); r(true); }).once("error", () => r(false));
+});
+
+/**
+ * Starts ExecStart; with Restart=on-failure, a start that fails within 2 s is tried again after
+ * RestartSec, up to 3 times. A port still taken when it starts (what fails the real unit with
+ * EADDRINUSE, however fast the daemon binds) is logged as "(EADDRINUSE)".
+ */
 async function start(name) {
   if (mainPid(name) && alive(mainPid(name))) return;
   const { exec, env, restart, restartSec } = parse(name);
+  const at = exec.indexOf("--port");
+  const port = Number(at >= 0 ? exec[at + 1] : env.BB_DAEMON_PORT);
+  if (port && (await listening(port))) appendFileSync(join(state, "calls.log"), JSON.stringify(["(EADDRINUSE)", name, port]) + "\n");
   const base = Object.fromEntries(["HOME", "USER", "LANG", "TMPDIR"].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
   for (let attempt = 1; ; attempt++) {
     const out = openSync(join(state, `${name}.log`), "a");

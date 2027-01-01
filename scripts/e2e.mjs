@@ -8,7 +8,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { freePort, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
+import { daemonStatus as statusOf, freePort, sleep, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -24,8 +24,7 @@ const USER_PORT = await freePort();
 // Discovery (`cdp list`) probes only this run's browsers; the guard refuses and records any
 // connection to the user's browsers' ports, and the last check fails on one.
 process.env.BB_CDP_ONLY_PORTS = `${CDP_PORT},${USER_PORT}`;
-const guardLog = await useTestGuard();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const guardClean = await useTestGuard();
 
 const site = createServer((req, res) => {
   if (req.url === "/login") {
@@ -67,6 +66,8 @@ async function(args) {
 
 let chrome;
 let daemon;
+/** Every daemon this run started: the guard must have run in each. */
+const daemonPids = [];
 async function startBrowser() {
   seedNewProfileLocalState(join(home, "browser", "profile"));
   chrome = spawn(process.env.CHROMIUM ?? "/usr/lib/chromium/chromium", ["--headless=new", `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${join(home, "browser", "profile")}`, "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "about:blank"], { stdio: ["ignore", "ignore", openSync(join(home, "chromium.log"), "a")] });
@@ -75,10 +76,7 @@ async function startBrowser() {
 }
 // --strict-cdp keeps the daemon off the user's real browser even when our
 // Chromium is slow or restarting; assertIsolated double-checks it.
-async function daemonStatus() {
-  const { token } = JSON.parse(readFileSync(join(home, "daemon.json"), "utf8"));
-  return (await fetch(`http://127.0.0.1:${HTTP_PORT}/status`, { headers: { authorization: `Bearer ${token}` } })).json();
-}
+const daemonStatus = () => statusOf(home, HTTP_PORT);
 async function assertIsolated() {
   const { cdpPort } = await daemonStatus();
   if (cdpPort !== CDP_PORT) throw new Error(`daemon attached to CDP port ${cdpPort}, not the isolated Chromium on ${CDP_PORT}`);
@@ -86,6 +84,7 @@ async function assertIsolated() {
 async function startDaemon() {
   rmSync(join(home, "daemon.json"), { force: true });
   daemon = spawn(process.execPath, [join(dist, "daemon.js"), "--port", String(HTTP_PORT), "--cdp-port", String(CDP_PORT), "--strict-cdp"], { env: { ...process.env, BB_BROWSER_HOME: home }, stdio: "ignore" });
+  daemonPids.push(daemon.pid);
   for (let i = 0; i < 100; i++) {
     try {
       if ((await daemonStatus()).cdpConnected) return await assertIsolated();
@@ -527,10 +526,7 @@ try {
     // A file URL: Windows paths (D:\...) are not valid import specifiers.
     await (await import(pathToFileURL(join(extraDir, file)).href)).default({ check, cli, ref, sleep, freePort, origin, home, dist, HTTP_PORT, CDP_PORT });
   }
-  await check("no process of this run connected to the user's browsers' ports (scripts/lib/test-guard.mjs)", async () => {
-    const { violations } = guardLog();
-    assert.deepEqual(violations, [], `${violations.length} refused`);
-  });
+  await check("no process of this run connected to the user's browsers' ports (scripts/lib/test-guard.mjs)", () => guardClean(daemonPids));
   console.log(results.join("\n"));
 } catch (error) {
   console.log(results.join("\n"));
