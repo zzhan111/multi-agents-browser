@@ -105,7 +105,13 @@ await runBatch4(async (h) => {
 
   await h.check("item 4 (MCP): after SIGTERM and a fresh browser, tab restore rebuilds the layout; the restored tabs are no session's", async () => {
     await h.stopDaemon();
-    process.kill(-Number(pid()), "SIGTERM");
+    // Only this run's browser: the pid leads its own process group and its command line names
+    // this run's home (its profile). A pid that passed to another process is never signalled.
+    const browser = Number(pid());
+    const stat = readFileSync(`/proc/${browser}/stat`, "utf8").replace(/^.*\) /s, "").split(" ");
+    const cmdline = readFileSync(`/proc/${browser}/cmdline`, "utf8").split("\0");
+    assert.ok(Number(stat[2]) === browser && cmdline.some((a) => a.includes(h.home)), `pid ${browser} is not this run's browser leading its own group (group ${stat[2]}, ${cmdline.join(" ").slice(0, 200)}); not ended`);
+    process.kill(-browser, "SIGTERM");
     for (let i = 0; i < 50; i++) { try { process.kill(Number(pid()), 0); await sleep(100); } catch { break; } }
     // A browser that does not restore its session: only the restore command brings the tabs back.
     await h.startDaemon({ MA_BROWSER_RESTORE_SESSION: "0", BB_SESSION_IDLE_HOURS: String(8 / 3600) });
