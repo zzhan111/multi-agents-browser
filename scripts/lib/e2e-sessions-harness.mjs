@@ -16,6 +16,8 @@ import { seedNewProfileLocalState } from "../../packages/shared/src/chrome-local
 export function useOwnTmpdir(prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   process.env.TMPDIR = process.env.TMP = process.env.TEMP = dir;
+  // baseEnv was copied from process.env when this module loaded; the daemons take it.
+  Object.assign(baseEnv, { TMPDIR: dir, TMP: dir, TEMP: dir });
   process.on("exit", () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return dir;
 }
