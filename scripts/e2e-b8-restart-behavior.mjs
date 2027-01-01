@@ -118,10 +118,12 @@ Add-Type -TypeDefinition @'
 ${source}
 '@
 # pid -> "parent|program" when first seen. Windows reuses the pid of a process that ended at once:
-# an entry whose process is gone or no longer matches is dropped, and only a process that appeared
-# since the last sample is adopted, so another program's process (an old orphan whose parent pid
-# one of ours now has) never counts as ours.
+# an entry whose process no longer matches is dropped, one whose process ended moves to $gone, and
+# only a process that appeared since the last sample is adopted: its parent is ours, or ended as
+# ours with no process holding its pid since (a detached child whose parent exited first).
+# So another program's process (an old orphan whose parent pid one of ours now has) never counts.
 $ours = New-Object 'System.Collections.Generic.Dictionary[int,string]'
+$gone = New-Object 'System.Collections.Generic.HashSet[int]'
 $prev = @{}
 $seen = New-Object 'System.Collections.Generic.HashSet[string]'
 $out = '${join(dir, "conn-violations")}'; $tracked = '${join(dir, "tracked-pids")}'
@@ -131,8 +133,9 @@ while ($true) {
   $now = @{}; foreach ($p in $procs) { $now[[int]$p[0]] = "$($p[1])|$($p[2])" }
   if (-not $now.ContainsKey(${process.pid})) { break }
   if ($ours.Count -eq 0) { $ours[${process.pid}] = $now[${process.pid}] }
-  foreach ($k in @($ours.Keys)) { if ($now[$k] -ne $ours[$k]) { [void]$ours.Remove($k) } }
-  do { $grew = $false; foreach ($p in $procs) { $id = [int]$p[0]; if (-not $ours.ContainsKey($id) -and $ours.ContainsKey([int]$p[1]) -and $prev[$id] -ne $now[$id]) { $ours[$id] = $now[$id]; $grew = $true } } } while ($grew)
+  foreach ($k in @($gone)) { if ($now.ContainsKey($k)) { [void]$gone.Remove($k) } }
+  foreach ($k in @($ours.Keys)) { if ($now[$k] -ne $ours[$k]) { if (-not $now.ContainsKey($k)) { [void]$gone.Add($k) }; [void]$ours.Remove($k) } }
+  do { $grew = $false; foreach ($p in $procs) { $id = [int]$p[0]; if (-not $ours.ContainsKey($id) -and ($ours.ContainsKey([int]$p[1]) -or $gone.Contains([int]$p[1])) -and $prev[$id] -ne $now[$id]) { $ours[$id] = $now[$id]; $grew = $true } } } while ($grew)
   $prev = $now
   $live = @($procs | Where-Object { $ours.ContainsKey([int]$_[0]) -and [int]$_[0] -ne $PID -and $_[2] -ne 'conhost.exe' } | ForEach-Object { "$($_[0])\`t$($_[1])" })
   [IO.File]::WriteAllLines($tracked, [string[]]$live)
