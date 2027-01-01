@@ -51,7 +51,14 @@ async function harness(name, { extension = true } = {}) {
     TMPDIR: join(dir, "tmp"), TMP: join(dir, "tmp"), TEMP: join(dir, "tmp"),
     XDG_CONFIG_HOME: join(dir, "xdg", "config"), XDG_DATA_HOME: join(dir, "xdg", "data"), XDG_STATE_HOME: join(dir, "xdg", "state"),
   });
-  if (win) env.USERPROFILE = join(dir, "home");
+  if (win) {
+    // With no AppData under USERPROFILE, Windows PowerShell gets "" for LocalApplicationData
+    // and writes its module cache to Microsoft\ under the working directory.
+    env.USERPROFILE = join(dir, "home");
+    env.LOCALAPPDATA = join(dir, "home", "AppData", "Local");
+    env.APPDATA = join(dir, "home", "AppData", "Roaming");
+    for (const d of [env.LOCALAPPDATA, env.APPDATA]) mkdirSync(d, { recursive: true });
+  }
   // The stand-in opens no window; a headed launch on Linux only checks that a display is named.
   else env.DISPLAY = ":977";
   const h = { dir, env, cdpPort, httpPort, daemons: [] };
