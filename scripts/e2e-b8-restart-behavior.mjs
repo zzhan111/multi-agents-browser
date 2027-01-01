@@ -244,6 +244,11 @@ async function earlyCase() {
   try {
     const first = await h.startDaemon();
     await h.cli(["daemon", "shutdown"]);
+    // The next daemon takes the same HTTP port: wait for this one to let it go (slower on Windows).
+    const [daemon] = h.daemons;
+    if (daemon.exitCode === null && daemon.signalCode === null) {
+      await Promise.race([new Promise((r) => daemon.once("exit", r)), sleep(10000).then(() => daemon.kill())]);
+    }
     process.kill(first, "SIGKILL");
     for (let i = 0; i < 50 && alive(first); i++) await sleep(100);
     assert.ok(!alive(first), "the first stand-in is gone");
