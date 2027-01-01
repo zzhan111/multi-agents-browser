@@ -1,14 +1,14 @@
 // Shared harness for the session/tab e2e checks (scripts/e2e-18..20-*.mjs):
 // an isolated Chromium + --strict-cdp daemon + BB_BROWSER_HOME, a fixture
 // site, and a CLI runner whose session comes only from the env it is given.
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { seedNewProfileLocalState } from "../../packages/shared/src/chrome-local-state.mjs";
-import { endInJob, jobHolder } from "./win-job.mjs";
+import { endInJob, jobHolder, windowsProcesses } from "./win-job.mjs";
 
 /** The longest Unix socket path (sun_path holds 108 bytes with its NUL). */
 const SOCKET_PATH_MAX = 107;
@@ -111,10 +111,7 @@ export function processesWith(vars, text = "") {
 
 /** Pids (Windows) of other processes whose command line names `dir`: to report, never to end. */
 export function processesNaming(dir) {
-  const script = "foreach ($p in ([wmisearcher]'SELECT ProcessId, CommandLine FROM Win32_Process').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + [string]$p['CommandLine']) }";
-  let out = "";
-  try { out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 }); } catch {}
-  return out.split(/\r?\n/).map((l) => l.split("\t")).filter(([pid, cmd = ""]) => Number(pid) && Number(pid) !== process.pid && cmd.toLowerCase().includes(dir.toLowerCase())).map(([pid]) => Number(pid));
+  return windowsProcesses().filter((p) => p.pid !== process.pid && p.cmd.toLowerCase().includes(dir.toLowerCase())).map((p) => p.pid);
 }
 
 const GUARD = fileURLToPath(new URL("./test-guard.mjs", import.meta.url));

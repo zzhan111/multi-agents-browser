@@ -25,7 +25,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { alive, daemonStatus, endProcessesOf, freePort, processesNaming, processesWith, removeTree, sleep, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
-import { endInJob, jobHolder, outsideJob, useJob } from "./lib/win-job.mjs";
+import { endInJob, jobHolder, outsideJob, useJob, windowsProcesses } from "./lib/win-job.mjs";
 import { fakeChrome, SEED, shown } from "./lib/fake-chrome.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -278,9 +278,7 @@ function describe(pids) {
   if (!pids.length) return "";
   let lines = [];
   if (win) {
-    const query = `SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process WHERE ${pids.map((p) => `ProcessId=${p}`).join(" OR ")}`;
-    const script = `foreach ($p in ([wmisearcher]'${query}').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + ' (parent ' + [string]$p['ParentProcessId'] + '): ' + [string]$p['CommandLine']) }`;
-    try { lines = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 20000 }).split(/\r?\n/).filter(Boolean); } catch {}
+    lines = windowsProcesses().filter((p) => pids.includes(p.pid)).map((p) => `${p.pid} (parent ${p.parent}): ${p.cmd}`);
   } else {
     for (const pid of pids) try { lines.push(`${pid} (parent ${parentOf(pid)}): ${readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim()}`); } catch {}
   }

@@ -12,7 +12,7 @@
  * it does not end it.
  */
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -130,34 +130,56 @@ public static class MaJob {
 }`;
 
 let job = null;
+let seq = 0;
 const PS = ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-Command"];
-const load = (dll) => `$ErrorActionPreference = 'Stop'; [void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes('${dll}'))`;
 
 /**
  * Puts this process in a new Job Object (Windows only; call it before starting any process).
- * The holder keeps the job open until this process ends, then ends what is left in it. Returns
- * the job's name; throws when the job cannot be made, so a test never runs outside it.
+ * The holder, one PowerShell for the whole run, keeps the job open and answers the cleanup's
+ * requests (files in its folder), so no cleanup starts a PowerShell of its own. When this process
+ * has ended it ends what is left in the job and exits. Returns the job's name; throws when the job
+ * cannot be made, so a test never runs outside it.
  */
 export async function useJob() {
   if (process.platform !== "win32" || job) return job?.name ?? null;
   const dir = mkdtempSync(join(tmpdir(), "ma-job-"));
-  const dll = join(dir, "majob.dll");
   const name = `ma-t-job-${process.pid}-${Date.now()}`;
-  // Compiled to a file and loaded from its bytes: no process locks the file, and each ender loads it fast.
   const script = `$ErrorActionPreference = 'Stop'
-$p = New-Object System.CodeDom.Compiler.CompilerParameters; $p.OutputAssembly = '${dll}'; $p.GenerateInMemory = $false
+$p = New-Object System.CodeDom.Compiler.CompilerParameters; $p.GenerateInMemory = $true
 $r = (New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromSource($p, @'
 ${SOURCE}
 '@)
 if ($r.Errors.HasErrors) { throw ($r.Errors | Out-String) }
-[void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes('${dll}'))
 $job = [MaJob]::Create('${name}', ${process.pid})
+# The test process, by a handle held from here on: its pid cannot pass to another process meanwhile.
+$test = Get-Process -Id ${process.pid}; $null = $test.Handle
+$dir = '${dir}'
 [Console]::Out.WriteLine('ready'); [Console]::Out.Flush()
-while ($null -ne [Console]::In.ReadLine()) { }
+while (-not $test.HasExited) {
+  try { $requests = [IO.Directory]::GetFiles($dir, '*.req') } catch { $requests = @() }
+  foreach ($req in $requests) {
+    try {
+      $l = [IO.File]::ReadAllLines($req)
+      $pids = if ($l[1]) { [int[]]($l[1] -split ',') } else { $null }
+      $text = switch ($l[0]) {
+        'end' { [MaJob]::End('${name}', $pids, [int]$l[2], @(${process.pid}), $PID) }
+        'outside' { [MaJob]::Outside('${name}', $pids) }
+        'processes' { (([wmisearcher]'SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process').Get() | ForEach-Object { [string]$_['ProcessId'] + "\`t" + [string]$_['ParentProcessId'] + "\`t" + [string]$_['CommandLine'] }) -join "\`n" }
+        default { throw "unknown request $($l[0])" }
+      }
+    } catch { $text = "error\`t$($_.Exception.Message)" }
+    try {
+      [IO.File]::WriteAllText("$req.tmp", [string]$text)
+      [IO.File]::Move("$req.tmp", ($req -replace '\\.req$', '.res'))
+      [IO.File]::Delete($req)
+    } catch { }
+  }
+  Start-Sleep -Milliseconds 20
+}
 # The test has ended: end what it left, all members, then close the job (which would end them too).
 [void][MaJob]::End('${name}', $null, 0, @(), $PID)`;
   writeFileSync(join(dir, "holder.ps1"), script);
-  const holder = spawn("powershell.exe", [...PS.slice(0, -1), "-File", join(dir, "holder.ps1")], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const holder = spawn("powershell.exe", [...PS.slice(0, -1), "-File", join(dir, "holder.ps1")], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   let err = "";
   holder.stderr.on("data", (c) => { err += c; });
   await new Promise((resolve, reject) => {
@@ -168,11 +190,26 @@ while ($null -ne [Console]::In.ReadLine()) { }
     });
   });
   holder.unref();
-  for (const s of [holder.stdin, holder.stdout, holder.stderr]) s.unref?.();
-  job = { name, dll, holder: holder.pid };
-  // The helper is loaded from its bytes, so nothing holds the folder.
+  for (const s of [holder.stdout, holder.stderr]) s.unref?.();
+  job = { name, dir, holder: holder.pid };
   process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
   return name;
+}
+
+/** Sends the holder one request and waits for its answer, synchronously (cleanups run in exit paths). */
+function ask(op, pids = null, tree = 0) {
+  const base = join(job.dir, `${++seq}`);
+  writeFileSync(`${base}.tmp`, [op, pids ? pids.map(Number).join(",") : "", String(tree)].join("\n"));
+  renameSync(`${base}.tmp`, `${base}.req`);
+  const wait = new Int32Array(new SharedArrayBuffer(4));
+  for (const end = Date.now() + 60000; Date.now() < end; Atomics.wait(wait, 0, 0, 10)) {
+    let text;
+    try { text = readFileSync(`${base}.res`, "utf8"); } catch { continue; }
+    rmSync(`${base}.res`, { force: true });
+    if (text.startsWith("error\t")) throw new Error(`the Job Object holder: ${text.slice(6)}`);
+    return text;
+  }
+  throw new Error(`the Job Object holder did not answer "${op}" in 60 s`);
 }
 
 /**
@@ -183,10 +220,8 @@ while ($null -ne [Console]::In.ReadLine()) { }
  */
 export function endInJob(pids, { tree = 0 } = {}) {
   if (!job) return { ended: [], left: (pids ?? []).map(Number), gone: [] };
-  const list = pids ? `@(${pids.map(Number).join(",")})` : "$null";
-  const out = execFileSync("powershell.exe", [...PS, `${load(job.dll)}; [MaJob]::End('${job.name}', ${list}, ${Number(tree)}, @(${process.pid}), $PID)`], { encoding: "utf8", windowsHide: true, timeout: 60000 });
   const res = { ended: [], left: [], gone: [] };
-  for (const l of out.split(/\r?\n/)) { const [what, pid] = l.split(" "); if (res[what]) res[what].push(Number(pid)); }
+  for (const l of ask("end", pids, tree).split(/\r?\n/)) { const [what, pid] = l.split(" "); if (res[what]) res[what].push(Number(pid)); }
   return res;
 }
 
@@ -196,6 +231,19 @@ export const jobHolder = () => job?.holder ?? null;
 /** Of `pids`, those the job does not hold (Windows with a job; else none). */
 export function outsideJob(pids) {
   if (!job || !pids.length) return [];
-  const out = execFileSync("powershell.exe", [...PS, `${load(job.dll)}; [MaJob]::Outside('${job.name}', @(${pids.map(Number).join(",")}))`], { encoding: "utf8", windowsHide: true, timeout: 60000 });
-  return out.split(/\r?\n/).filter(Boolean).map(Number);
+  return ask("outside", pids).split(/\r?\n/).filter(Boolean).map(Number);
+}
+
+/**
+ * Every process on Windows as { pid, parent, cmd }: through the holder when there is a job (no
+ * new PowerShell, which would write to the user's "Windows PowerShell" event log), else one query.
+ */
+export function windowsProcesses() {
+  let out = "";
+  if (job) out = ask("processes");
+  else {
+    const script = "foreach ($p in ([wmisearcher]'SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + [string]$p['ParentProcessId'] + \"`t\" + [string]$p['CommandLine']) }";
+    try { out = execFileSync("powershell.exe", [...PS, script], { encoding: "utf8", windowsHide: true, timeout: 20000 }); } catch {}
+  }
+  return out.split(/\r?\n/).map((l) => l.split("\t")).filter(([pid]) => Number(pid)).map(([pid, parent, cmd = ""]) => ({ pid: Number(pid), parent: Number(parent), cmd }));
 }
