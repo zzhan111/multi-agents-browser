@@ -223,7 +223,8 @@ async function harness(name, { extension = true, headed = false } = {}) {
   }));
   h.daemonPid = () => { try { return JSON.parse(readFileSync(join(env.BB_BROWSER_HOME, "daemon.json"), "utf8")).pid; } catch { return null; } };
   h.connected = async () => { try { return Boolean((await daemonStatus(env.BB_BROWSER_HOME, httpPort)).cdpConnected); } catch { return false; } };
-  h.trayPid = () => { try { return Number(readFileSync(join(env.BB_BROWSER_HOME, "browser", "tray.pid"), "utf8")); } catch { return null; } };
+  // tray.pid is `pid<TAB>program file<TAB>start time`.
+  h.trayPid = () => { try { return Number(readFileSync(join(env.BB_BROWSER_HOME, "browser", "tray.pid"), "utf8").split("\t")[0]) || null; } catch { return null; } };
   /** Waits until a daemon other than `not` answers and is connected; returns its pid. */
   h.newDaemon = async (not, what, ms = 30000) => {
     for (const t = Date.now() + ms; Date.now() < t; ) {
