@@ -211,19 +211,25 @@ export async function daemonCommand(request: Request): Promise<Response> {
 }
 
 /**
- * Stop the daemon via POST /shutdown.
+ * Stop the daemon via POST /shutdown, and return once its port is free (up to
+ * 10 s): the daemon answers at once and lets the port go ~100 ms later, so a
+ * service restarted right after this would otherwise fail with EADDRINUSE.
  */
 export async function stopDaemon(): Promise<boolean> {
   const info = cachedInfo ?? (await readDaemonJson());
   if (!info) return false;
   try {
     await httpJson("POST", "/shutdown", info);
-    daemonReady = false;
-    cachedInfo = null;
-    return true;
   } catch {
     return false;
   }
+  daemonReady = false;
+  cachedInfo = null;
+  // A remote daemon's port here is an ssh forward, which stays open.
+  for (const deadline = Date.now() + 10_000; !info.remote && Date.now() < deadline && (await portTaken(info.port)); ) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return true;
 }
 
 /**
