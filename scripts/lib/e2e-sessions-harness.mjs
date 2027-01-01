@@ -1,4 +1,3 @@
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Shared harness for the session/tab e2e checks (scripts/e2e-18..20-*.mjs):
 // an isolated Chromium + --strict-cdp daemon + BB_BROWSER_HOME, a fixture
 // site, and a CLI runner whose session comes only from the env it is given.
@@ -9,6 +8,17 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { seedNewProfileLocalState } from "../../packages/shared/src/chrome-local-state.mjs";
 
+/**
+ * Chromium keeps its singleton socket under TMPDIR (org.chromium.Chromium.*) and leaves it
+ * there when a signal ends it. Points TMPDIR, TMP and TEMP of this process, and so of every
+ * browser and daemon it starts, at a directory of its own, removed when the process exits.
+ */
+export function useOwnTmpdir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  process.env.TMPDIR = process.env.TMP = process.env.TEMP = dir;
+  process.on("exit", () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  return dir;
+}
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Picked below Linux's ephemeral range (32768+), so Chrome's outgoing sockets
 // cannot take a port between our pick and the daemon's bind (EADDRINUSE flake).

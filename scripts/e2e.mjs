@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // End-to-end check of the core contract through the real CLI, in an isolated
 // Chromium + daemon + BB_BROWSER_HOME (never touches ~/.bb-browser):
 //   browser control, per-agent sessions and tab leases, site adapters,
@@ -9,7 +8,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { freePort } from "./lib/e2e-sessions-harness.mjs";
+import { freePort, useOwnTmpdir } from "./lib/e2e-sessions-harness.mjs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -17,6 +16,7 @@ import assert from "node:assert/strict";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const dist = resolve(process.argv[2] ?? "dist");
+useOwnTmpdir("ma-e2e-tmp-");
 const home = mkdtempSync(join(tmpdir(), "ma-e2e-"));
 const CDP_PORT = await freePort();
 const HTTP_PORT = await freePort();
@@ -93,12 +93,15 @@ async function startDaemon() {
 }
 // A child killed by a signal (e.g. a Chrome that aborts on start) has exitCode null but signalCode set.
 const stopped = (child) => new Promise((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else { child.once("exit", r); child.kill(); } });
-// Close Chromium with SIGTERM, its clean shutdown, so it flushes cookies and releases the profile lock.
-async function closeBrowser(proc = chrome) {
+// Close Chromium the way a user does, so it flushes cookies and releases the profile lock.
+async function closeBrowser(proc = chrome, port = CDP_PORT) {
   // Bind this instance: a late fallback kill must not hit the browser started next.
   const old = proc;
   const exited = new Promise((r) => (old.exitCode !== null || old.signalCode !== null ? r() : old.once("exit", r)));
-  old.kill("SIGTERM");
+  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const ws = new WebSocket(webSocketDebuggerUrl);
+  await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+  ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
   let timer;
   await Promise.race([exited, new Promise((r) => { timer = setTimeout(r, 10000); }).then(() => stopped(old))]);
   clearTimeout(timer);
@@ -414,7 +417,7 @@ try {
     assert.match(await errorOf(["cdp", "detach", M]), /default browser/);
 
     // The user closes their Chrome: its tabs fail readably, the other browser carries on.
-    await closeBrowser(userChrome);
+    await closeBrowser(userChrome, USER_PORT);
     await sleep(300);
     assert.match(await errorOf(["eval", "1", "--tab", tabU]), /disconnected/);
     assert.equal((await cli("agent-m", ["eval", "2", "--tab", tabM])).data.result, 2);

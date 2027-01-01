@@ -42,7 +42,8 @@ export const DEFAULT_CDP_PORT = 19825;
  * Odd, so a taken port falls back along 19903, 19905 ...; below Linux's
  * ephemeral range (32768+) and above the 19825-19865 range that discovery scans.
  */
-export const ORANGE_CDP_PORT = 19901;
+// MA_BROWSER_ORANGE_PORT gives a test its own port, so it never probes the real orange browser.
+export const ORANGE_CDP_PORT = Number(process.env.MA_BROWSER_ORANGE_PORT) || 19901;
 
 /** Directory holding managed-browser bookkeeping. */
 export const MANAGED_BROWSER_DIR = path.join(DAEMON_DIR, "browser");
@@ -528,10 +529,13 @@ const STDERR_LINE_MAX = 400;
 function spawnAnnouncingBrowser(executable: string, args: string[], options: { windowsHide: boolean; env?: NodeJS.ProcessEnv }): SpawnedBrowser {
   let announcedUrl = "";
   let childExited = false;
-  const child = spawn(executable, args, {
+  // A .mjs MA_BROWSER_EXECUTABLE is a stand-in browser (scripts/lib/fake-browser.mjs): run it with
+  // this node, which also works on Windows, and without a window.
+  const script = /\.m?js$/i.test(executable);
+  const child = spawn(script ? process.execPath : executable, script ? [executable, ...args] : args, {
     detached: true,
     stdio: ["ignore", "ignore", "pipe"],
-    windowsHide: options.windowsHide,
+    windowsHide: options.windowsHide || script,
     env: options.env,
   });
   let partial = "";
@@ -659,18 +663,11 @@ export async function launchIsolatedBrowser(options: { headed?: boolean } = {}):
 function killTree(pid: number, signal: NodeJS.Signals): void {
   if (pid <= 0) return;
   if (process.platform === "win32") {
-    // ma-guard: allow — killTree ends isolated (gray) browsers only, started by this daemon on a temp profile
     spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     return;
   }
   // Detached children lead their own process group: take renderers and GPU along.
-  try {
-    // ma-guard: allow — killTree ends isolated (gray) browsers only, started by this daemon on a temp profile
-    process.kill(-pid, signal);
-  } catch {
-    // ma-guard: allow — the same isolated browser, when it does not lead its own process group
-    try { process.kill(pid, signal); } catch {}
-  }
+  try { process.kill(-pid, signal); } catch { try { process.kill(pid, signal); } catch {} }
 }
 
 /** Stop an isolated instance and delete its temp directory. */

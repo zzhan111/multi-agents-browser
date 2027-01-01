@@ -23,10 +23,12 @@ jobs:
         with:
           node-version: "22"
           cache: "pnpm"
-      - name: Repository rules (line endings, restart guard, no Co-authored-by or Amp-Thread-ID)
+      - name: Repository rules (line endings, browser-kill grep, no Co-authored-by or Amp-Thread-ID)
         run: scripts/check-repo.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Restart behavior (snapshot before the browser ends, refusal without one; stand-in browser)
+        run: node scripts/e2e-b8-restart-behavior.mjs dist
       - name: Type check (tsc --noEmit, every package incl. tests)
         run: pnpm typecheck
       - run: pnpm lint
@@ -83,11 +85,13 @@ jobs:
         with:
           node-version: "22"
           cache: "pnpm"
-      - name: Repository rules after a Windows checkout (line endings, restart guard)
+      - name: Repository rules after a Windows checkout (line endings, browser-kill grep)
         shell: bash
         run: scripts/check-repo.sh
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - name: Restart behavior (Windows, deploy-windows.ps1 and tray stop; stand-in browser)
+        run: node scripts/e2e-b8-restart-behavior.mjs dist
       - name: Type check (Windows)
         run: pnpm typecheck
       - name: Warm Windows PowerShell 5.1 module and Add-Type cache

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Isolated memory/latency benchmark: own Chromium profile, own ports, own BB_BROWSER_HOME.
 // Usage: node scripts/bench.mjs [path/to/daemon.js] [--rounds 30] [--keep 6] [--api-kb 20]
 import { spawn } from "node:child_process";

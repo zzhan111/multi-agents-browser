@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Item 20: a tab's state (lease, refs, event buffers) survives its browser
 // being detached and attached again, and goes only when the tab is closed. A
 // crashed tab reports tab_crashed at once and never holds up other commands.

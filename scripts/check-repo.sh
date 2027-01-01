@@ -23,10 +23,21 @@ else
 fi
 
 # Restarting the user's browser goes through one path, which saves a tab snapshot first
-# and refuses without one (batch 8 item 7). scripts/restart-guard.mjs says what it scans,
-# what it refuses and what it cannot see; its self-test runs every known way around it.
-node scripts/restart-guard.mjs --self-test || fail=1
-node scripts/restart-guard.mjs || fail=1
+# and refuses without one (batch 8 item 7). The real check is the behavior test
+# scripts/e2e-b8-restart-behavior.mjs; this grep only catches the obvious mistakes early:
+# a second Browser.close sender, or a Windows, deploy or install script that kills a browser.
+closes="$(git grep -nE "['\"]Browser\.close['\"]" -- packages bin ':!**/__tests__/**' ':!packages/daemon/src/browser-pool.ts' || true)"
+kills="$(git grep -niIE '\b(pkill|killall|taskkill|stop-process|kill)\b[^#]*(chrom|msedge|browser)' -- \
+  '*.ps1' '*.psm1' '*.cmd' '*.bat' bin 'scripts/deploy-*' 'scripts/install*' ':!scripts/*e2e*' \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|rem )' || true)"
+if [ -n "$closes$kills" ]; then
+  echo "check-repo: only hotSwapMainBrowser (after saveTabSnapshot) may end the managed browser:"
+  [ -z "$closes" ] || printf '%s\n' "$closes" | sed 's/^/  Browser.close: /'
+  [ -z "$kills" ] || printf '%s\n' "$kills" | sed 's/^/  script kills a browser: /'
+  fail=1
+else
+  echo "check-repo: no Browser.close outside browser-pool.ts, no script kills a browser"
+fi
 
 # Reopening the user's tabs with a plain `open` put them all into the folder's group
 # (v0.14.6 deploy). SKILL.md must keep the rule: restore or --no-group, nothing else.

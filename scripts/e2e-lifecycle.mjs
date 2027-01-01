@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 2, command lifecycle (acceptance items 1, 2, 3, 5, 6), through the real
 // CLI and MCP server against an isolated Chromium + daemon + BB_BROWSER_HOME:
 //   1  a command that timed out is never executed afterwards

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 8 item 2: after an unclean end (SIGKILL, power loss) the managed browser
 // still saves its session. Chromium marks such a profile "Crashed" and stops
 // saving until the user acknowledges the crash (docs/audits/batch8-audit.md);

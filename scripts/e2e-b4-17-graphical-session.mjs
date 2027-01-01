@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 4 item 17: a daemon that starts at login before the desktop.
 //   - without WAYLAND_DISPLAY/DISPLAY it says "图形会话还没起来" and keeps trying,
 //     and does not blame a missing Chrome;

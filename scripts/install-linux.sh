@@ -218,7 +218,6 @@ if [ "$systemd" = 1 ]; then
   else
     # A unit started earlier with systemd-run is transient and shadows this file; stop it first.
     if [ "$("${systemctl[@]}" --user show -p Transient --value "$unit_name" 2>/dev/null || true)" = "yes" ]; then
-      # ma-guard: allow — stops a transient daemon unit only; the managed browser runs on in its own process
       "${systemctl[@]}" --user stop "$unit_name"
       echo "stopped the transient $unit_name started by systemd-run"
     fi
@@ -235,7 +234,6 @@ if [ "$systemd" = 1 ]; then
         # A daemon started outside systemd would hold the port; let it go first.
         "$bindir/ma-browser" daemon shutdown >/dev/null 2>&1 || true
       fi
-      # ma-guard: allow — restarts the daemon only; the managed browser runs on in its own process
       "${systemctl[@]}" --user restart "$unit_name"
       echo "restarted: $unit_name (systemctl --user status $unit_name)"
     fi

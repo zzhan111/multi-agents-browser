@@ -622,7 +622,6 @@ if ($Command -eq 'stop') {
   }
   foreach ($t in $trays) {
     if ($t.WaitForExit(15000)) { Write-Output "tray $($t.Id) exited" }
-    # ma-guard: allow — ends a tray process that did not exit, not a browser
     else { Stop-Process -Id $t.Id -Force; Write-Output "tray $($t.Id) did not exit in 15 s; ended it" }
   }
   if ($trays.Count -eq 0) { Write-Output 'no tray was running' }

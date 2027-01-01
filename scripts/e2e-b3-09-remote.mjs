@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 3 items 9-10 (--remote): the CLI and MCP drive a daemon on "another
 // machine" through an on-demand SSH channel, and move files both ways.
 // A user-mode sshd on loopback stands in for the Windows box: the "remote"

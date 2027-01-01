@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 4 item 10: without --front nothing takes the foreground: open, snapshot,
 // click, fill, press, scroll, screenshot, wait, eval on a background tab, and
 // clicks on links and buttons that open a tab by themselves. CLI and MCP.

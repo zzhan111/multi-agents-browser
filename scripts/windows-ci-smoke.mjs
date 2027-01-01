@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Windows CI headless smoke test (Batch 5 item 11, #69):
 // Verifies startup, mobile viewport, screenshot, --body-file/--headers-file/stdin/quoting
 // via bin/ma-browser.ps1 & bin/ma-browser.cmd, and bin/ma-browser LF line endings & symlinks.

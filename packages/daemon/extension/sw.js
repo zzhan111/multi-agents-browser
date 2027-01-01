@@ -141,7 +141,6 @@ async function reconcile(snap) {
   // 3. Close what the snapshot does not have (after creating, so no window empties early).
   const extra = (await chrome.windows.getAll({ populate: true, windowTypes: WINDOW_TYPES })).flatMap((w) => w.tabs).filter((t) => !taken.has(t.id));
   if (extra.length) {
-    // ma-guard: allow — tab restore closes only tabs the snapshot does not have, after reopening the rest
     await chrome.tabs.remove(extra.map((t) => t.id));
     done.closed += extra.length;
   }

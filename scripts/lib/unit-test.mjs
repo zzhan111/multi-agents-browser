@@ -3,9 +3,10 @@
 // this run that is removed afterwards. Without it every run leaves directories in
 // the real temporary folder: PowerShell Add-Type compiles in %TEMP% on Windows, and
 // tsx keeps its cache there (WIN had hundreds of them).
-// On SIGINT, SIGTERM or SIGHUP the signal goes on to the test run, and the directory
-// is removed once it has ended. SIGKILL cannot be caught: a run killed that way
-// leaves its ma-unit-* directory behind.
+// On SIGINT, SIGTERM, SIGHUP or SIGBREAK (Ctrl+Break on Windows) the signal goes on to the
+// test run, and the directory is removed once it has ended. SIGKILL cannot be caught, nor can
+// Windows' TerminateProcess (taskkill /F, Stop-Process, process.kill from another process):
+// a run ended that way leaves its ma-unit-* directory behind.
 // Usage, from a package directory: node ../../scripts/lib/unit-test.mjs <test files or globs>
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -31,10 +32,9 @@ function cleanup() {
 }
 
 let received = null;
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) {
   process.on(signal, () => {
     received ??= signal;
-    // ma-guard: allow — passes the signal on to its own test run, so it ends before the cleanup
     child.kill(signal);
   });
 }

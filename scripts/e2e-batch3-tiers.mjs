@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 3, browser tiers (items 11 and 12). Everything here is headless. Windows
 // are checked on a private X server, never on a desktop somebody uses: the gray
 // one (item 15) by e2e-b3-15, the class of the orange one by e2e-b4-08.
@@ -8,8 +7,9 @@
 //           `isolated stop` leaves no directory, process or port behind, and the
 //           daemon's other browser is untouched.
 //   orange: with the orange marker the daemon launches ma's own login browser on its
-//           fixed port 19901 (never 0 or 19825), reports it managed, keeps it across
-//           a daemon restart, and never adopts another debuggable browser.
+//           fixed port (19901; here MA_BROWSER_ORANGE_PORT, a port of the test's own, so
+//           the real orange browser is never probed; never 0 or 19825), reports it
+//           managed, keeps it across a daemon restart, and never adopts another browser.
 //   #65:    a browser saved by `cdp attach` that is down when the daemon restarts
 //           shows as offline, with its next retry, in status, cdp list and the
 //           tray's mode data, and reconnects once it is back.
@@ -20,10 +20,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
+import { freePort, sleep, startHarness, useOwnTmpdir } from "./lib/e2e-sessions-harness.mjs";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
+useOwnTmpdir("ma-e2e-tmp-");
 const h = await startHarness();
 const { cli, origin, check } = h;
 const me = { BB_SESSION_ID: "tiers" };
@@ -148,6 +149,7 @@ await h.run(async () => {
     const home = mkdtempSync(join(tmpdir(), "ma-e2e-orange-"));
     const httpPort = await freePort();
     const decoyPort = await freePort();
+    const orangePort = await freePort();
     mkdirSync(join(home, "browser"), { recursive: true });
     writeFileSync(join(home, "browser", "orange"), "");
     mkdirSync(join(home, "state"), { recursive: true });
@@ -156,6 +158,8 @@ await h.run(async () => {
     Object.assign(env, {
       BB_BROWSER_HOME: home,
       MA_BROWSER_EXECUTABLE: CHROMIUM,
+      // The orange tier's fixed port, but this test's own: 19901 is the real orange browser.
+      MA_BROWSER_ORANGE_PORT: String(orangePort),
       // A decoy debuggable browser saved as attached by an earlier run: orange
       // must not restore it. (BB_CDP_DISCOVERY=all is not used here: its scan
       // always includes 19825, which would reach the user's Work browser.)
@@ -197,8 +201,8 @@ await h.run(async () => {
       const pid = Number(readFileSync(join(home, "browser", "browser-pid"), "utf8"));
       const cmdline = cmdlineOf(pid);
       assert.ok(cmdline.includes(`--user-data-dir=${profile}`), "runs on ma's profile");
-      // A fixed port (19901, or the next free odd one), never 0: port 0 sets navigator.webdriver.
-      assert.ok(port >= 19901 && port % 2 === 1, `fixed orange port, got ${port}`);
+      // The fixed port (or the next free odd one after it), never 0: port 0 sets navigator.webdriver.
+      assert.ok(port === orangePort || (port > orangePort && port % 2 === 1), `fixed orange port ${orangePort}, got ${port}`);
       assert.ok(cmdline.includes(`--remote-debugging-port=${port}`), cmdline);
       assert.ok(!/--remote-debugging-port=0\b|--remote-debugging-pipe|--enable-automation/.test(cmdline), cmdline);
       console.log(`  orange browser pid ${pid} on 127.0.0.1:${port}, profile ${profile}`);
@@ -215,6 +219,14 @@ await h.run(async () => {
     } finally {
       if (daemon) { daemon.kill("SIGTERM"); await new Promise((r) => (daemon.exitCode !== null ? r() : daemon.once("exit", r))); }
       const pid = Number(readFileSync(join(home, "browser", "browser-pid"), "utf8").trim() || 0);
+      // Close it the way a user would.
+      try {
+        const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${readFileSync(join(home, "browser", "cdp-port"), "utf8").trim()}/json/version`)).json();
+        const ws = new WebSocket(webSocketDebuggerUrl);
+        await new Promise((r, j) => { ws.once("open", r); ws.once("error", j); });
+        ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+        for (let i = 0; i < 50 && pid && alive(pid); i++) await sleep(100);
+      } catch {}
       if (pid && alive(pid)) { try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch {} } }
       if (decoy) { decoy.kill(); await new Promise((r) => (decoy.exitCode !== null || decoy.signalCode !== null ? r() : decoy.once("exit", r))); }
       for (let i = 0; i < 50 && pid && alive(pid); i++) await sleep(100);

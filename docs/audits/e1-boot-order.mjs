@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Experiment E1 (docs/audits/batch6-audit.md): which change gets the orange
 // browser up when the daemon starts before the desktop: the unit's ordering (U),
 // the daemon's display import (C), both (B), or neither (N, control).

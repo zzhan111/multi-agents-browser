@@ -63,7 +63,6 @@ function profileInUse(profileDir) {
   const pid = Number(target.slice(dash + 1));
   if (target.slice(0, dash) !== os.hostname() || !Number.isInteger(pid) || pid <= 0) return true;
   try {
-    // ma-guard: allow — signal 0 only checks whether the lock holder is alive
     process.kill(pid, 0);
     return true;
   } catch (err) {

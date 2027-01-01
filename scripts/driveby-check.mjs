@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Drive-by check: can a web page take over the daemon? Starts an isolated
 // Chromium + daemon, a "victim" site that sets a login cookie, and an attacker
 // page on another port. The attacker page, opened in the driven browser, tries

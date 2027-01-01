@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// ma-guard: test-only — test or measurement tooling: it ends only the throwaway browsers, daemons and helpers it started itself (restart-guard.mjs)
 // Batch 8: the user's tabs come back as they were.
 //   item 3  tab snapshot records windows, order, groups (name, color, collapsed),
 //           tabs in no group and pinned tabs; mode restart saves one first
