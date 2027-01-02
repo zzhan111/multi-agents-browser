@@ -56,7 +56,8 @@ const BAD_URLS = [
 // 7 got through a69515f's check and then emptied or polluted the user's tabs. file: is restored
 // since the allow-list widened, so its case is now valid.
 test("snapshotProblems refuses every tab strip Chrome cannot have and every URL restore must not open", async () => {
-  const { snapshotProblems, restorableUrl } = await import("../tab-snapshot.js");
+  const { snapshotProblems, restorableUrl, RESTORABLE_CHROME_PAGES, NEVER_CHROME_PAGES } = await import("../tab-snapshot.js");
+  assert.deepEqual(RESTORABLE_CHROME_PAGES.filter((p) => NEVER_CHROME_PAGES.includes(p)), [], "no page that ends the browser is on the list");
   type Tab = TabSnapshot["windows"][0]["tabs"][0];
   const base = (): TabSnapshot => ({
     version: 1, takenAt: "2027-01-02T00:00:00.000Z", browser: "19901", groups: [{ title: "G", color: "blue", collapsed: false }],
@@ -89,7 +90,9 @@ test("snapshotProblems refuses every tab strip Chrome cannot have and every URL 
     ["chrome://quit/ with a path", second("chrome://quit/now"), /which restore does not open/],
     ["HTTPS:// in capitals", second("HTTPS://127.0.0.1:8000/ok-2"), /which restore does not open/],
     ["chrome-extension: without an extension ID", second("chrome-extension://options/"), /which restore does not open/],
-    ["chrome://settings/passwords: a path not on the list", second("chrome://settings/passwords"), /which restore does not open/],
+    ...["chrome://settings/../passwords", "chrome://settings/%2e%2e/quit", "chrome://user@settings/passwords", "chrome://settings:80/passwords",
+      "chrome://settings/pass words", "chrome://quit/", "chrome://restart/", "chrome://crash/", "chrome://kill/", "chrome://hang/", "chrome://quit/settings",
+      "chrome://inducebrowsercrashforrealz/", "chrome://settings"].map((url): [string, (s: TabSnapshot) => void, RegExp] => [`chrome sub-page ${url}`, second(url), /which restore does not open/]),
     ["chrome://help/ opens under another URL", second("chrome://help/"), /which restore does not open/],
     ["chrome://inspect/ opens under another URL", second("chrome://inspect/"), /which restore does not open/],
     ...BAD_URLS.map((url): [string, (s: TabSnapshot) => void, RegExp] => [`B8r8 ${JSON.stringify(url)}`, second(url), /which restore does not open/]),
@@ -101,6 +104,9 @@ test("snapshotProblems refuses every tab strip Chrome cannot have and every URL 
     ["new_05 collapsed group holding the active tab", (s) => { s.groups[0].collapsed = true; s.windows[0].tabs[0].active = false; s.windows[0].tabs[1].active = true; }],
     ["chrome://newtab/", second("chrome://newtab/")],
     ["chrome://settings/", second("chrome://settings/")],
+    ["chrome://settings/passwords", second("chrome://settings/passwords")],
+    ["chrome://history/ with a query", second("chrome://history/?q=camera")],
+    ["chrome://settings/ with a path and a fragment", second("chrome://settings/privacy#cookies")],
     ["file:///", second("file:///")],
     ["a web page on a port, with a query and a fragment", second("http://127.0.0.1:8000/a?b=1#c")],
     ["an extension page", second("chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html")],
@@ -119,7 +125,7 @@ test("snapshotProblems refuses every tab strip Chrome cannot have and every URL 
   }
   assert.equal(restorableUrl("about:blank"), true);
   assert.equal(restorableUrl("http:/127.0.0.1/"), false, "http: without // opens under another URL");
-  for (const url of ["http://user@127.0.0.1/", "file://host:21/x", "chrome://settings/%2e%2e/quit", "https://a/\u0000", "chrome://settings/?q=a", "chrome://newtab/#x"]) {
+  for (const url of ["http://user@127.0.0.1/", "file://host:21/x", "chrome://settings/%2e%2e/quit", "https://a/\u0000"]) {
     assert.equal(restorableUrl(url), false, url);
   }
 });

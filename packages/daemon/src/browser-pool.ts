@@ -1887,7 +1887,7 @@ export class BrowserPool {
       throw new HintedError(
         "unrestorable_tabs",
         `${lost.length} tab(s) could not be opened again after the restart: ${list.join("; ")}; the browser was not closed`,
-        `这些标签重启后打不开（只能恢复 about:blank、${RESTORABLE_SCHEMES.filter((x) => x !== "chrome:").join("、")}，以及 chrome://<页面>/，页面只限 ${RESTORABLE_CHROME_PAGES.join("、")}），所以没有重启，浏览器保持原样：${list.join("；")}。请先关掉这些标签，再重启。`,
+        `这些标签重启后打不开（只能恢复 about:blank、${RESTORABLE_SCHEMES.filter((x) => x !== "chrome:").join("、")}，以及 chrome:// 下的 ${RESTORABLE_CHROME_PAGES.join("、")} 及其子页面），所以没有重启，浏览器保持原样：${list.join("；")}。请先关掉这些标签，再重启。`,
         "ma-browser tab list",
       );
     }

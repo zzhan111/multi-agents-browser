@@ -26,6 +26,7 @@ packages/shared/src/remote.ts	const timer = setTimeout(() => child.kill(), timeo
 packages/shared/src/remote.ts	if (child.exitCode === null && child.signalCode === null) child.kill();	the ssh child the remote tunnel started
 packages/shared/src/remote.ts	if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }	the ssh tunnel process recorded in its pid file
 packages/shared/src/remote.ts	try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ }	the ssh tunnel process recorded in its pid file, after SIGTERM
+packages/shared/src/tab-snapshot.ts	"quit", "restart", "crash", "crashdump", "kill", "hang", "shorthang", "gpucrash", "gpuhang", "gpuclean",	nothing: chrome:// page names a restore never opens (NEVER_CHROME_PAGES)
 packages/shared/src/windows-stealth.ts	this.child.kill();	the PowerShell window-control worker this controller spawned
 scripts/bench.mjs	const stop = () => { daemon.kill(); chrome.kill(); site.close(); };	the benchmark's own daemon and Chromium children
 scripts/ci-windows-mutants.mjs	const killBrowser = "if (Test-Path -LiteralPath (Join-Path $browserDir 'browser-pid')) { [Diagnostics.Process]::GetProcessById([int](Get-Content (Join-Path $browserDir 'browser-pid'))).Kill() }";	a CI mutant: the test run's own browser by its browser-pid, on a throwaway GitHub runner
