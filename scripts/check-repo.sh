@@ -22,45 +22,42 @@ else
   echo "check-repo: line endings OK ($(git ls-files | wc -l | tr -d ' ') files)"
 fi
 
-# Restarting the user's browser goes through one path, which saves a tab snapshot first
-# and refuses without one (batch 8 item 7). The real check is the behavior test
-# scripts/e2e-b8-restart-behavior.mjs; this grep only catches the obvious mistakes early:
-# a second Browser.close sender, or a script that ends a browser: a kill verb and a browser
-# name in either order, on one line or up to four lines apart (a command split over lines), or
-# a verb that ends whatever it finds with no name at all (fuser -k, spps, CloseMainWindow(),
-# wmic ... delete). Comment lines and lines that only print text (echo, Write-Output, ...) do
-# not count.
-closes="$(git grep -nE "['\"\`]Browser\.close['\"\`]" -- packages bin ':!**/__tests__/**' ':!packages/daemon/src/browser-pool.ts' \
-  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' || true)"
-kill_files="$(git ls-files -- '*.ps1' '*.psm1' '*.cmd' '*.bat' '*.sh' 'bin/*' 'scripts/deploy-*' 'scripts/install*' \
-  ':!scripts/windows-tray-e2e.ps1' ':!scripts/lib/with-xvfb.sh' ':!scripts/check-repo.sh' | sort -u)"
-kills="$(printf '%s\n' "$kill_files" | while IFS= read -r f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 -r awk '
-  function flush(   i, j, lo, hi) {
-    for (i = 1; i <= n; i++) if (k[i]) {
-      if (k[i] == 2) { print "  " file ":" ln[i] ": " txt[i]; continue }
-      lo = i > 4 ? i - 4 : 1; hi = i + 4 < n ? i + 4 : n
-      for (j = lo; j <= hi; j++) if (b[j]) { print "  " file ":" ln[i] ": " txt[i]; break }
-    }
-    n = 0
-  }
-  FNR == 1 { if (NR > 1) flush(); file = FILENAME }
+# Closing the managed browser has one place, closeManagedBrowser in browser-pool.ts, which checks
+# the tab snapshot on disk first (batch 8). Two rules keep it the only one:
+#   - a quoted `Browser.close` appears in packages/ and bin/ only inside that function;
+#   - every line of a product script (PowerShell, cmd, shell, bin/, deploy and install scripts) or
+#     of the packages' sources that ends a process (kill, pkill, killall, taskkill, Stop-Process,
+#     spps, .Kill(), Terminate, TerminateProcess, killTree, fuser -k, CloseMainWindow(), wmic ...
+#     delete) is registered, word for word, in scripts/kill-sites.txt with what it ends. Comment
+#     lines and lines that only print text do not count.
+closes="$(git grep -nE "['\"\`]Browser\.close['\"\`]" -- packages bin ':!**/__tests__/**' \
+  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' \
+  | awk -F: -v lo="$(grep -n 'private async closeManagedBrowser(' packages/daemon/src/browser-pool.ts | cut -d: -f1)" \
+      -v hi="$(awk '/private async closeManagedBrowser\(/ { f = 1 } f && /^  }$/ { print NR; exit }' packages/daemon/src/browser-pool.ts)" \
+      '!($1 == "packages/daemon/src/browser-pool.ts" && $2 > lo && $2 < hi)' || true)"
+kill_files="$( { git ls-files -- '*.ps1' '*.psm1' '*.cmd' '*.bat' '*.sh' 'bin/*' 'scripts/deploy-*' 'scripts/install*' \
+    ':!scripts/windows-tray-e2e.ps1' ':!scripts/lib/with-xvfb.sh' ':!scripts/check-repo.sh'
+  git ls-files -- 'packages/*/src/*.ts' 'packages/*/src/**/*.ts' 'packages/daemon/extension/*.js' ':!**/__tests__/**'; } | sort -u)"
+found="$(printf '%s\n' "$kill_files" | while IFS= read -r f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 -r awk '
   {
     line = tolower($0)
-    if (line ~ /^[[:space:]]*(#|\/\/|rem[[:space:]]|::|<#)/) next
+    if (line ~ /^[[:space:]]*(#|\/\/|\*|rem[[:space:]]|::|<#)/) next
     if (line ~ /^[[:space:]]*(echo|printf|write-(output|host|warning|error|verbose|information)|throw)([[:space:]]|$)/) next
-    n++; ln[n] = FNR; txt[n] = $0
-    k[n] = line ~ /fuser[^|;]*-k|(^|[^a-z0-9_-])spps([^a-z0-9_-]|$)|closemainwindow[[:space:]]*\(|wmic[^|;]*[[:space:]]delete/ ? 2 : \
-      line ~ /(^|[^a-z0-9_-])(pkill|killall|taskkill|kill|stop-process|terminate|terminateprocess)([^a-z0-9_-]|$)/
-    b[n] = line ~ /chrom|msedge|brave|browser/
-  }
-  END { flush() }' || true)"
-if [ -n "$closes$kills" ]; then
-  echo "check-repo: only hotSwapMainBrowser (after saveTabSnapshot) may end the managed browser:"
-  [ -z "$closes" ] || printf '%s\n' "$closes" | sed 's/^/  Browser.close: /'
-  [ -z "$kills" ] || printf '%s\n' "$kills" | sed 's/^/  script ends a browser:/'
+    if (line ~ /fuser[^|;]*-k|(^|[^a-z0-9_-])spps([^a-z0-9_-]|$)|closemainwindow[[:space:]]*\(|wmic[^|;]*[[:space:]]delete|(^|[^a-z0-9_-])(pkill|killall|taskkill|kill|stop-process|terminate|terminateprocess|killtree)([^a-z0-9_-]|$)/) {
+      t = $0; sub(/^[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t); print FILENAME "\t" t
+    }
+  }' | sort -u || true)"
+registered="$(grep -vE '^[[:space:]]*(#|$)' scripts/kill-sites.txt | cut -f1,2 | sort -u)"
+kills="$(comm -23 <(printf '%s\n' "$found" | sed '/^$/d') <(printf '%s\n' "$registered"))"
+stale="$(comm -13 <(printf '%s\n' "$found" | sed '/^$/d') <(printf '%s\n' "$registered"))"
+if [ -n "$closes$kills$stale" ]; then
+  echo "check-repo: the managed browser is closed only by closeManagedBrowser, and every line that ends a process is in scripts/kill-sites.txt:"
+  [ -z "$closes" ] || printf '%s\n' "$closes" | sed 's/^/  Browser.close outside closeManagedBrowser: /'
+  [ -z "$kills" ] || printf '%s\n' "$kills" | sed 's/^/  ends a process, not registered: /'
+  [ -z "$stale" ] || printf '%s\n' "$stale" | sed 's/^/  registered, no longer in the file: /'
   fail=1
 else
-  echo "check-repo: no Browser.close outside browser-pool.ts, no script ends a browser"
+  echo "check-repo: Browser.close only in closeManagedBrowser; $(printf '%s\n' "$found" | sed '/^$/d' | wc -l | tr -d ' ') lines that end a process, all registered"
 fi
 
 # Reopening the user's tabs with a plain `open` put them all into the folder's group

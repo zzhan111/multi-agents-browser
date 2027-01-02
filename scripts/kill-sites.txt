@@ -1,0 +1,23 @@
+# Every line of a product script or package source that ends a process, word for word (file<TAB>line<TAB>what it ends).
+# scripts/check-repo.sh fails on a line that ends a process and is not listed here, and on a listed line that is gone.
+# None of them may end the managed browser: that is closeManagedBrowser in packages/daemon/src/browser-pool.ts, through Browser.close.
+packages/cli/src/index.ts	process.kill(process.pid, signal);	the CLI itself, re-raising a signal after cleanup
+packages/daemon/src/cdp-connection.ts	const abort = () => { ws.terminate(); reject(signal.reason); };	the daemon's own CDP WebSocket, not a process
+packages/daemon/src/cdp-connection.ts	if (signal.aborted) { ws.terminate(); throw signal.reason; }	the daemon's own CDP WebSocket, not a process
+packages/daemon/src/cdp-connection.ts	try { socket.terminate(); } catch {}	the daemon's own CDP WebSocket, not a process
+packages/daemon/src/ws.d.ts	terminate(): void;	a type declaration
+packages/shared/src/browser-launcher.ts	function killTree(pid: number, signal: NodeJS.Signals): void {	helper for the gray isolated browser and its launcher, below
+packages/shared/src/browser-launcher.ts	if (process.platform !== "win32") killTree(b.pid, "SIGKILL");	a gray isolated browser this daemon launched (stopIsolatedBrowser)
+packages/shared/src/browser-launcher.ts	killTree(b.pid, "SIGKILL");	a gray isolated browser this daemon launched (stopIsolatedBrowser)
+packages/shared/src/browser-launcher.ts	killTree(b.pid, "SIGTERM");	a gray isolated browser this daemon launched (stopIsolatedBrowser)
+packages/shared/src/browser-launcher.ts	killTree(owner.pid, "SIGKILL");	a gray isolated browser whose owner is gone
+packages/shared/src/browser-launcher.ts	spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });	killTree on Windows: the isolated browser's tree
+packages/shared/src/browser-launcher.ts	try { process.kill(-pid, signal); } catch { try { process.kill(pid, signal); } catch {} }	killTree on Linux: the isolated browser's group
+packages/shared/src/daemon-client.ts	process.kill(pid, 0);	signal 0: checks a pid is alive, ends nothing
+packages/shared/src/errors.ts	String.raw`(?:^|[;(—]|[.:,] |\b(?:or|then) )\s*(?:try|run|re-?run|use|start|stop|restart|claim|add|upload|update|target|set|pass|check|open|install|reinstall|wait|reload|retry|remove|close|select|specify|provide|log ?in|sign in|call|enable|disable|kill|launch|relaunch|reconnect|attach|detach|create|delete|rename|choose|pick|switch|ask|contact|refer|consult|fetch|pull|rebuild|upgrade|give|dismiss|release|take|wrap|quote|escape|lower|raise|increase|reduce)(?= )(?! *[:=(]| \S+(?: \S+)? (?:was|were|is|are|failed)\b| (?:of|failed|is|are|was|were|has|had|error|errors|timed|returned|did|does|not)\b)`,	a regular expression over hint text (the word kill), ends nothing
+packages/shared/src/remote.ts	const timer = setTimeout(() => child.kill(), timeoutMs);	the ssh child the remote tunnel started
+packages/shared/src/remote.ts	if (child.exitCode === null && child.signalCode === null) child.kill();	the ssh child the remote tunnel started
+packages/shared/src/remote.ts	if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }	the ssh tunnel process recorded in its pid file
+packages/shared/src/remote.ts	try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ }	the ssh tunnel process recorded in its pid file, after SIGTERM
+packages/shared/src/windows-stealth.ts	this.child.kill();	the ssh child the remote tunnel started
+scripts/windows-tray.ps1	elseif ($t.Proven) { $q.Kill(); [void]$q.WaitForExit(5000); Write-Output "tray $($q.Id) did not exit in 15 s; ended it" }	windows-tray.ps1 -Command stop: the tray whose name, program file and start time match tray.pid
