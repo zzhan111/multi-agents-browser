@@ -54,6 +54,19 @@ export interface TabSnapshotReport {
   /** Page state that may not survive a restart; listed apart and not counted as a difference. */
   pageState: string[];
   counts: { windows: [number, number]; tabs: [number, number]; groups: [number, number] };
+  /**
+   * mode restart only. "chrome": Chromium's own session restore already showed the snapshot and
+   * nothing was reopened, so the tabs keep their back and forward history and the windows their
+   * state. "snapshot": it did not (chromeDifferences says how), so the tabs were reopened from the
+   * snapshot as a fallback.
+   */
+  restoredBy?: "chrome" | "snapshot";
+  /** mode restart, restoredBy "snapshot": how Chromium's own restore differed from the snapshot. */
+  chromeDifferences?: string[];
+  /** What the restart lost that `differences` does not count: reopened tabs' history, window states. */
+  lost?: string[];
+  /** Set when a person should check the browser, saying what to check. */
+  confirm?: string;
 }
 
 const PAGE_STATE_NOTE = "页面内状态（单页应用里打开的具体模块、填了一半的表单）不在快照里，没有比对；请看一眼要紧的页面。";
@@ -78,6 +91,26 @@ function pairWindows(a: SnapshotWindow[], b: SnapshotWindow[]): Array<[number, n
     if (best === null && free.size) best = [...free][0];
     if (best !== null) free.delete(best);
     return [i, best];
+  });
+}
+
+/** Each window whose state (normal, maximized, minimized, fullscreen) changed from `before` to `after`. */
+export function windowStateChanges(before: TabSnapshot, after: TabSnapshot): string[] {
+  return pairWindows(before.windows, after.windows).flatMap(([i, j]) => {
+    const [was, now] = [before.windows[i].state, j === null ? undefined : after.windows[j].state];
+    return now !== undefined && was !== now ? [`窗口 ${i + 1} 原来是 ${was}，现在是 ${now}`] : [];
+  });
+}
+
+/**
+ * For each tab of `before`, window by window, the target ID of the tab in the same place in
+ * `after`, when the two show the same tabs (compareTabSnapshots found no difference).
+ */
+export function pairedTargets(before: TabSnapshot, after: TabSnapshot): Array<Array<string | null>> {
+  const pairs = new Map(pairWindows(before.windows, after.windows));
+  return before.windows.map((w, i) => {
+    const j = pairs.get(i);
+    return w.tabs.map((_, k) => (j === null || j === undefined ? null : after.windows[j].tabs[k]?.targetId ?? null));
   });
 }
 

@@ -83,7 +83,7 @@ Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '
 
 右键 →「发现并接管已有 Chrome」会列出本机所有可调试浏览器（打勾 = 已接管）；点击某一项即可接管，或点「全部接管」。失败时以气泡提示原因。
 
-Agent 可调用 `ma-browser mode status|headed|headless [--focus] --json` 或 MCP `browser_mode`（`mode` 参数同名）。切换不重启 daemon，原有标签页、独占租约与短 tab ID 保持有效。Windows 上默认也不重启浏览器，只是隐藏或显示窗口；Linux 上会重启浏览器，PID 会变，页面重新加载，填了没提交的内容会丢。别人的浏览器不能切换：用 `cdp attach` 接管的，或默认浏览器不是 ma 自己起的，`mode headed` 和 `mode headless` 会报 `unsupported`；只有一种例外，Windows 上用独立配置目录启动的本机浏览器，可以加 `--browser <id>` 隐藏或显示窗口。窗口已经是有头时，`--focus`（MCP 的 `focus: true`）只在 Windows 上生效。`mode restart` 重启受管浏览器；会重启浏览器的切换都先拍标签快照（`tab snapshot`），拍不出就不重启，重启后按快照复原并比对。
+Agent 可调用 `ma-browser mode status|headed|headless [--focus] --json` 或 MCP `browser_mode`（`mode` 参数同名）。切换不重启 daemon，原有标签页、独占租约与短 tab ID 保持有效。Windows 上默认也不重启浏览器，只是隐藏或显示窗口；Linux 上会重启浏览器，PID 会变，页面重新加载，填了没提交的内容会丢。别人的浏览器不能切换：用 `cdp attach` 接管的，或默认浏览器不是 ma 自己起的，`mode headed` 和 `mode headless` 会报 `unsupported`；只有一种例外，Windows 上用独立配置目录启动的本机浏览器，可以加 `--browser <id>` 隐藏或显示窗口。窗口已经是有头时，`--focus`（MCP 的 `focus: true`）只在 Windows 上生效。`mode restart` 重启受管浏览器；会重启浏览器的切换都先拍标签快照（`tab snapshot`），拍不出就不重启。重启后先等 Chrome 自己的会话恢复，再拍一张快照和重启前比对：一样就到此为止，每个标签的前进/后退历史和窗口状态都留着；不一样才按快照重开标签，这时历史会没，报告里的 `lost` 列出丢了什么，`confirm` 请用户确认。
 
 手工验证左键流程：托盘处于无头模式时，先运行 `.\scripts\check-windows-tray.ps1 -Mode headed -ExpectForeground -DelaySeconds 10`，再左键点击托盘图标，窗口即时弹出置前后检查通过。用其他程序盖住窗口后以 `-DelaySeconds 10` 重复一次。
 

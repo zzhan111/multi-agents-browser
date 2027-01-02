@@ -257,7 +257,10 @@ export async function runBatch4(main, options = {}) {
 
   // The daemon names the window of a browser it starts itself.
   const cls = options.ownBrowser ? "ma-browser-orange" : `ma-e2e-b4-${process.pid}`;
-  const h = await startHarness({ ...options, headed: HEADED, browserArgs: ["--window-size=900,700", ...(HEADED ? [...(options.ownBrowser ? [] : [`--class=${cls}`]), ...(process.env.E2E_BROWSER_ARGS ?? "").split(" ").filter(Boolean)] : [])] });
+  // options.windowSize null: no --window-size, which would override the window size and state
+  // Chromium's session restore brings back (e2e-b8-restore.mjs checks that state).
+  const size = options.windowSize === undefined ? ["--window-size=900,700"] : options.windowSize ? [`--window-size=${options.windowSize}`] : [];
+  const h = await startHarness({ ...options, headed: HEADED, browserArgs: [...size, ...(HEADED ? [...(options.ownBrowser ? [] : [`--class=${cls}`]), ...(process.env.E2E_BROWSER_ARGS ?? "").split(" ").filter(Boolean)] : [])] });
   // Downloads stay in the test's own directory, not in ~/Downloads.
   const downloads = join(h.home, "downloads");
   mkdirSync(join(h.home, "browser", "profile", "Default"), { recursive: true });

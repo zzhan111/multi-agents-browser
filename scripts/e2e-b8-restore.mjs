@@ -15,7 +15,7 @@ import "./lib/own-namespaces.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { assert, connectSpy, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
+import { assert, connectSpy, HEADED as headed, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { savedGroupTitles } from "./lib/saved-tab-groups.mjs";
 import { ownGroup, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
 
@@ -97,7 +97,27 @@ await runBatch4(async (h) => {
     console.log(`  ${saved}: ${main.tabs.length} + ${snap.windows.length - 1} window(s), groups ${snap.groups.map((g) => `${g.title}/${g.color}`).join(", ")}`);
   });
 
-  await h.check("items 3 and 5: mode restart saves a snapshot first, restarts, puts everything back and reports no difference", async () => {
+  /** history.length of each /b8/ tab, by path. */
+  const histories = async () => {
+    const out = {};
+    for (const t of await h.spy.pages()) if (t.url.includes("/b8/")) out[t.url.replace(h.origin, "")] = await h.spy.evalIn(t.targetId, "history.length");
+    return out;
+  };
+  /** Each window's tab count and state (normal, maximized, ...), largest first. */
+  const windowStates = () => h.spy.inExtension(`chrome.windows.getAll({ populate: true, windowTypes: ["normal"] }).then((ws) => ws.sort((a, b) => b.tabs.length - a.tabs.length).map((w) => w.tabs.length + " tabs " + w.state))`);
+  /** Back and forward history in one tab of each window, and the main window maximized. */
+  const prepare = async () => {
+    for (const t of await h.spy.pages()) {
+      if (/\/b8\/(loose-x|c1)$/.test(t.url)) await h.spy.evalIn(t.targetId, `history.pushState({ n: 1 }, ""), history.pushState({ n: 2 }, ""), history.length`);
+    }
+    await h.spy.inExtension(`chrome.windows.getAll({ populate: true, windowTypes: ["normal"] }).then((ws) => chrome.windows.update(ws.find((w) => w.tabs.length === 6).id, { state: "maximized" }))`).catch(() => {});
+    await sleep(500);
+    return { history: await histories(), windows: await windowStates() };
+  };
+
+  await h.check("items 3 and 5: mode restart saves a snapshot first, and Chrome's own session restore brings every tab back with its history and each window with its state; nothing is reopened", async () => {
+    const was = await prepare();
+    assert.equal(was.history["/b8/loose-x"], 3, JSON.stringify(was.history));
     const before = pid();
     const r = await cli.raw(["mode", "restart"]);
     assert.equal(r.restarted, true, JSON.stringify(r));
@@ -107,9 +127,53 @@ await runBatch4(async (h) => {
     assert.ok(readFileSync(r.snapshotBefore, "utf8").includes("/b8/loose-x"));
     assert.deepEqual(r.restartReport.differences, [], JSON.stringify(r.restartReport));
     assert.equal(r.restartReport.identical, true);
+    assert.equal(r.restartReport.restoredBy, "chrome", JSON.stringify(r.restartReport));
+    // Headless Chromium 158 brings every window of its own session restore back maximized (checked
+    // on a bare profile); headed on Xvfb, each window keeps its state. Headless, the report must say so.
+    const normals = was.windows.filter((w) => w.endsWith(" normal")).length;
+    if (headed || normals === 0) {
+      assert.deepEqual([r.restartReport.lost, r.restartReport.confirm], [undefined, undefined], JSON.stringify(r.restartReport));
+    } else {
+      assert.equal(r.restartReport.lost.length, normals, JSON.stringify(r.restartReport));
+      assert.ok(r.restartReport.lost.every((l) => /^窗口 \d+ 原来是 normal，现在是 maximized$/.test(l)), JSON.stringify(r.restartReport.lost));
+      assert.match(r.restartReport.confirm, /窗口的状态变了/);
+    }
     assert.ok(r.restartReport.pageState.length >= 1, "page state is listed apart");
     assert.deepEqual(await layout(), expected);
-    console.log(`  pid ${before} -> ${pid()}; report: ${JSON.stringify(r.restartReport.counts)}, ${r.restartReport.differences.length} differences`);
+    assert.deepEqual(await histories(), was.history, "every tab keeps its back and forward history");
+    const states = await windowStates();
+    assert.deepEqual(states, headed ? was.windows : was.windows.map((w) => w.replace(/ normal$/, " maximized")), "every window keeps its state (headless: comes back maximized, as reported)");
+    console.log(`  pid ${before} -> ${pid()}; restored by ${r.restartReport.restoredBy}; history ${JSON.stringify(was.history)}; windows ${JSON.stringify(was.windows)}`);
+  });
+
+  await h.check("items 3 and 5: when Chrome's own restore misses a tab, restart reopens the tabs from the snapshot and lists the history and window state that cost", async () => {
+    const was = await prepare();
+    const before = pid();
+    const port = Number(readFileSync(join(h.home, "browser", "cdp-port"), "utf8"));
+    const restart = cli.raw(["mode", "restart"]);
+    // As the new browser restores its session, close /b8/loose-y: Chrome's own restore then misses it.
+    let closed = null;
+    for (const deadline = Date.now() + 30_000; !closed && Date.now() < deadline; await sleep(20)) {
+      if (pid() === before) continue;
+      const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((x) => x.json(), () => []);
+      const victim = list.find((t) => t.type === "page" && t.url.endsWith("/b8/loose-y"));
+      if (victim && (await fetch(`http://127.0.0.1:${port}/json/close/${victim.id}`).then((x) => x.ok, () => false))) closed = victim.url;
+    }
+    const r = await restart;
+    assert.ok(closed, "the test closed a tab Chrome had restored");
+    assert.equal(r.restarted, true, JSON.stringify(r));
+    await respy();
+    assert.equal(r.restartReport.restoredBy, "snapshot", JSON.stringify(r.restartReport));
+    assert.ok(r.restartReport.chromeDifferences.some((d) => d.includes("少了标签") && d.endsWith("/b8/loose-y")), JSON.stringify(r.restartReport));
+    assert.deepEqual(r.restartReport.differences, [], "the fallback put every tab back");
+    assert.match(r.restartReport.lost[0], /按快照重开了 8 个标签：它们的前进\/后退历史没有了/);
+    const lostStates = was.windows.some((w) => !w.endsWith(" normal"));
+    if (lostStates) assert.ok(r.restartReport.lost.some((l) => /原来是 maximized，现在是 normal/.test(l)), JSON.stringify(r.restartReport.lost));
+    assert.match(r.restartReport.confirm, /请确认/);
+    assert.deepEqual(await layout(), expected);
+    const now = await histories();
+    assert.deepEqual([now["/b8/loose-x"], now["/b8/c1"]], [1, 1], `the history is gone, as the report says: ${JSON.stringify(now)}`);
+    console.log(`  closed ${closed}; restored by ${r.restartReport.restoredBy}; lost ${JSON.stringify(r.restartReport.lost)}; windows before ${JSON.stringify(was.windows)}`);
   });
 
   await h.check("item 4 (MCP): after SIGTERM and a fresh browser, tab restore rebuilds the layout; the restored tabs are no session's", async () => {
@@ -245,4 +309,4 @@ await runBatch4(async (h) => {
   });
 
   await h.check("no process of this run connected to the user's browsers' ports or ran the real systemctl (scripts/lib/test-guard.mjs)", () => guardClean());
-}, { ownBrowser: true });
+}, { ownBrowser: true, windowSize: null });

@@ -17,6 +17,8 @@ import path from "node:path";
 import {
   browserIdFor,
   compareTabSnapshots,
+  pairedTargets,
+  windowStateChanges,
   differencesFromBrowser,
   errorResponse,
   currentManagedBrowserDir,
@@ -704,7 +706,7 @@ export class BrowserPool {
   }
 
   /** Make the browser show `snapshot` again, then record and compare what it shows. */
-  async restoreTabSnapshot(snapshot: TabSnapshot, browser?: string): Promise<{ result: ReconcileResult; after: string; report: TabSnapshotReport }> {
+  async restoreTabSnapshot(snapshot: TabSnapshot, browser?: string): Promise<{ result: ReconcileResult; after: string; afterSnapshot: TabSnapshot; report: TabSnapshotReport }> {
     const conn = browser ? this.find(browser) : this.main;
     if (!conn?.connected || !(await this.mayExtend(conn))) {
       throw new HintedError("snapshot_failed", `Browser ${browser ?? this.main.browserId} cannot be restored`, "只有已连上、由 ma-browser 自己起的浏览器能按快照复原。", "ma-browser cdp list");
@@ -715,7 +717,7 @@ export class BrowserPool {
     }
     const result = await this.tabGroups.reconcile(conn, snapshot);
     const after = await this.saveTabSnapshot("after-restore", browser);
-    return { result, after: after.file, report: compareTabSnapshots(snapshot, after.snapshot) };
+    return { result, after: after.file, afterSnapshot: after.snapshot, report: compareTabSnapshots(snapshot, after.snapshot) };
   }
 
   // ---------------------------------------------------------------------------
@@ -1936,10 +1938,9 @@ export class BrowserPool {
    * Restart ONLY the managed browser under the live daemon. The only path
    * that closes it: a complete tab snapshot is saved first, and without one
    * the browser is not touched (scripts/e2e-b8-restart-behavior.mjs tests every mode switch for
-   * it). After the restart the browser is made to match the snapshot
-   * (windows, order, groups, pinned tabs, tabs in no group), short IDs and
-   * session cursors move to the new targets, and a second snapshot is
-   * compared with the first.
+   * it). After the restart Chrome restores its own session; a second snapshot is compared with the
+   * first, and only when they differ are the tabs reopened from the snapshot (windows, order,
+   * groups, pinned tabs, tabs in no group). Short IDs and session cursors move to the new targets.
    */
   private async hotSwapMainBrowser(
     targetMode: BrowserDisplayMode,
@@ -2019,9 +2020,10 @@ export class BrowserPool {
       this.main.repoint(launched.host, launched.port);
       await this.main.connect();
 
-      // 5. Chrome restores its own session first; wait for it to settle, so no tab it
-      //    opens later is left over. Restore then opens the snapshot's tabs anew and
-      //    closes every tab Chrome restored (their back/forward history goes with them).
+      // 5. Chrome restores its own session (each tab with its back and forward history, each
+      //    window with its state); wait for it to settle, then compare what it shows with the
+      //    snapshot. When they match, that is the restart: nothing is reopened. Only when they
+      //    differ are the tabs reopened from the snapshot, which loses both, and the report says so.
       let count = -1;
       for (let stable = 0, i = 0; stable < 4 && i < 40; i++) {
         const now = (await this.main.getTargets().catch(() => [])).filter((t) => t.type === "page").length;
@@ -2029,7 +2031,7 @@ export class BrowserPool {
         count = now;
         await new Promise((r) => setTimeout(r, 250));
       }
-      const restored = await this.restoreTabSnapshot(before.snapshot).catch((err) => {
+      const failedRestore = (err: unknown): never => {
         if (err instanceof CommandCancelledError) throw err;
         throw new HintedError(
           "restore_failed",
@@ -2037,11 +2039,34 @@ export class BrowserPool {
           `浏览器已经重启，但没能按重启前的快照复原。快照在 ${before.file}，可以再按它复原一次。`,
           `ma-browser tab restore ${shellArg(before.file)}`,
         );
-      });
+      };
+      const native = await this.saveTabSnapshot("after-restart").catch(failedRestore);
+      const nativeReport = compareTabSnapshots(before.snapshot, native.snapshot);
+      let targets: Array<Array<string | null>>;
+      let snapshotAfter: string;
+      let restartReport: TabSnapshotReport;
+      if (nativeReport.identical) {
+        targets = pairedTargets(before.snapshot, native.snapshot);
+        snapshotAfter = native.file;
+        const lost = windowStateChanges(before.snapshot, native.snapshot);
+        restartReport = { ...nativeReport, restoredBy: "chrome", ...(lost.length ? { lost, confirm: "标签页由 Chrome 自己原样恢复，但有窗口的状态变了，请看一眼这些窗口。" } : {}) };
+      } else {
+        const restored = await this.restoreTabSnapshot(before.snapshot).catch(failedRestore);
+        targets = restored.result.targets;
+        snapshotAfter = restored.after;
+        const reopened = restored.result.created;
+        restartReport = {
+          ...restored.report,
+          restoredBy: "snapshot",
+          chromeDifferences: nativeReport.differences,
+          lost: [`按快照重开了 ${reopened} 个标签：它们的前进/后退历史没有了`, ...windowStateChanges(before.snapshot, restored.afterSnapshot)],
+          confirm: "Chrome 自己的会话恢复没有把标签原样带回来（见 chromeDifferences），所以按重启前的快照重开了标签：前进/后退历史和窗口状态（如最大化）可能没了。请确认要紧的页面和窗口。",
+        };
+      }
       const reboundOldIds = new Set<string>();
       for (const [i, row] of oldIds.entries()) {
         for (const [j, oldId] of row.entries()) {
-          const newId = restored.result.targets[i]?.[j];
+          const newId = targets[i]?.[j];
           if (!oldId || !newId) continue;
           const rebound = this.tabManager.rebindTab(oldId, newId);
           if (rebound) rebound.browserId = this.main.browserId;
@@ -2056,7 +2081,7 @@ export class BrowserPool {
         }
       }
       // Drop any un-rebound stale entries from the previous browser instance, and
-      // the tabs restore closed (their targetDestroyed was held back during the swap).
+      // the tabs a fallback restore closed (their targetDestroyed was held back during the swap).
       for (const id of oldIds.flat()) if (id && !reboundOldIds.has(id)) this.tabManager.removeTab(id);
       const live = new Set((await this.main.getTargets().catch(() => [])).map((t) => t.id));
       for (const tab of this.tabManager.allTabs()) {
@@ -2099,8 +2124,8 @@ export class BrowserPool {
         restarted: true,
         ...(windowFocused !== undefined ? { windowFocused } : {}),
         snapshotBefore: before.file,
-        snapshotAfter: restored.after,
-        restartReport: restored.report,
+        snapshotAfter,
+        restartReport,
       };
     } finally {
       this.main.preservingTabsForSwap = false;

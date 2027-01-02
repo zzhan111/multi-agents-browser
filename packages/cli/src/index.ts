@@ -75,7 +75,7 @@ ma-browser - AI Agent 浏览器自动化工具
 
 浏览器操作：
   mode [status|headed|headless] 查询或切换有头/无头模式（支持 --browser <id|all>）
-  mode restart                 重启受管浏览器：先拍标签快照（拍不出就不重启），重启后按快照复原并比对
+  mode restart                 重启受管浏览器：先拍标签快照（拍不出就不重启），重启后与 Chrome 自己恢复的标签比对，不一样才按快照重开
   open <url> [--tab <id>]      打开 URL（默认开在后台新标签，不影响用户正在看的内容）
                                --front 打开时切到前台一次；--group <name> 放进标签组，--no-group 不进组
                                --viewport 390x844 [--dpr 3] [--mobile] [--touch] 或
@@ -474,7 +474,9 @@ async function main(): Promise<void> {
             if (result.action) console.log(`下一步：${result.action}`);
           } else {
             const detail = result.changed
-              ? (result.restarted ? "已重启浏览器：标签页按重启前的快照复原，页面重新加载，没提交的内容会丢" : "已无损切换，标签页与页面状态已保留")
+              ? (!result.restarted ? "已无损切换，标签页与页面状态已保留"
+                : result.restartReport?.restoredBy === "chrome" ? "已重启浏览器：Chrome 自己恢复了标签页（含前进/后退历史）和窗口，与重启前的快照一致；页面重新加载，没提交的内容会丢"
+                  : "已重启浏览器：Chrome 自己没能原样恢复，标签页按重启前的快照重开，前进/后退历史没了；页面重新加载，没提交的内容会丢")
               : "当前已是该模式";
             console.log(`浏览器模式：${label}（${detail}）；托盘：${result.trayRunning ? "运行中" : "未运行"}`);
             if (result.snapshotBefore) console.log(`重启前的快照：${result.snapshotBefore}\n重启后的快照：${result.snapshotAfter}`);

@@ -47,7 +47,7 @@ allowed-tools: Bash(ma-browser:*)
 ma-browser mode status --json             # 查询当前模式和托盘状态
 ma-browser mode headed --focus --json     # 切到有头并置前窗口，供用户交互登录/过验证
 ma-browser mode headless --json           # 切回无头（不显示窗口）
-ma-browser mode restart --json            # 重启受管浏览器：先拍标签快照，重启后按快照复原并比对
+ma-browser mode restart --json            # 重启受管浏览器：先拍标签快照，重启后与 Chrome 自己恢复的标签比对，不一样才按快照重开
 ```
 
 MCP 使用 `browser_mode`，参数 `mode` 为 `status`、`headed`、`headless` 或 `restart`（默认 `status`，可选 `focus: true` 置前窗口）。切换不重启 daemon，标签页、独占租约和短 tab ID 都保留；只读会话仅可查询。
@@ -56,7 +56,7 @@ MCP 使用 `browser_mode`，参数 `mode` 为 `status`、`headed`、`headless` �
 - **Linux 上切换会重启浏览器**：PID 会变，页面重新加载，填了没提交的内容会丢。
 - **别人的浏览器不能切换**：用 `cdp attach` 接管的，或默认浏览器不是 ma 自己起的，`mode headed` 和 `mode headless` 会报 `unsupported`，`mode status` 照常能查。只有一种例外：Windows 上用独立配置目录启动的本机浏览器，可以加 `--browser <id>` 隐藏或显示窗口。
 - **窗口已经是有头时，`--focus`（MCP 的 `focus: true`）只在 Windows 上生效**，Linux 上不会把它带到前台。
-- **会重启浏览器的切换（Linux 上的 `headed`/`headless`、`restart`）先拍标签快照**，存进 `~/.bb-browser/backups/<日期>/`；拍不出完整快照就报 `snapshot_failed`，不重启。重启后按快照复原窗口、顺序、分组和组外标签，返回 `snapshotBefore`、`snapshotAfter` 和比对报告。不要用别的办法关掉或重启用户的浏览器。
+- **会重启浏览器的切换（Linux 上的 `headed`/`headless`、`restart`）先拍标签快照**，存进 `~/.bb-browser/backups/<日期>/`；拍不出完整快照就报 `snapshot_failed`，不重启。重启后先等 Chrome 自己的会话恢复，拍一张快照和重启前比对：一样就不动（`restartReport.restoredBy` 为 `chrome`），标签的前进/后退历史和窗口状态都留着；不一样才按快照重开窗口、顺序、分组和组外标签（`restoredBy` 为 `snapshot`，`chromeDifferences` 列出 Chrome 没恢复好的地方），这时前进/后退历史会没。`lost` 列出丢了的历史和窗口状态（如最大化变成普通），有 `confirm` 时把它原样转给用户确认。无头模式下 Chrome 会把每个窗口恢复成最大化，也列在 `lost` 里。返回 `snapshotBefore`、`snapshotAfter` 和比对报告。不要用别的办法关掉或重启用户的浏览器。
 
 ## 快速开始
 

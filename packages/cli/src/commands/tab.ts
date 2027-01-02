@@ -230,6 +230,9 @@ export function snapshotReportLines(report: TabSnapshotReport): string[] {
     report.identical ? "比对：没有差异" : `比对：${report.differences.length} 处差异`,
     `  窗口 ${w[0]} → ${w[1]}，标签 ${t[0]} → ${t[1]}，标签组 ${g[0]} → ${g[1]}`,
     ...report.differences.map((d) => `  - ${d}`),
+    ...(report.chromeDifferences?.length ? ["Chrome 自己恢复会话时和快照的差异（所以按快照重开了标签）：", ...report.chromeDifferences.map((d) => `  - ${d}`)] : []),
+    ...(report.lost?.length ? ["重启丢掉的（不算差异，单独列出）：", ...report.lost.map((d) => `  - ${d}`)] : []),
+    ...(report.confirm ? [`⚠️ 请确认：${report.confirm}`] : []),
     "页面内状态（单独列出，不算差异）：",
     ...report.pageState.map((p) => `  - ${p}`),
   ];

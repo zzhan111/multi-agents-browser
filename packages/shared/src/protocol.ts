@@ -235,7 +235,7 @@ export interface BrowserModeInfo {
   windowFocused?: boolean;
   /** 重启时：重启前拍的标签快照文件（拍不出就不重启） */
   snapshotBefore?: string;
-  /** 重启时：重启并按快照复原后拍的快照文件 */
+  /** 重启时：Chrome 自己恢复（或按快照重开）之后拍的快照文件 */
   snapshotAfter?: string;
   /** 重启时：前后快照的比对 */
   restartReport?: TabSnapshotReport;

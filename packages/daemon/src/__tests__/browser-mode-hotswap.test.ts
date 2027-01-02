@@ -566,6 +566,11 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       t0 = Date.now();
       const first = await f.post({ action: "browser_mode", modeAction: "restart" });
       assert.equal(first.success, true, JSON.stringify(first));
+      // Chrome's own restore showed the snapshot: nothing is reopened or closed, nothing is lost.
+      const report = (first.data?.browserMode as Json).restartReport as Json;
+      assert.equal(report.restoredBy, "chrome", JSON.stringify(report));
+      assert.deepEqual([report.lost, report.confirm], [undefined, undefined]);
+      assert.deepEqual([f.replacements[0].createdUrls, f.replacements[0].closedUrls], [[], []]);
       // The browser changed before the next restart: its snapshot must show the change.
       const now = f.replacements[0].targets.filter((t) => t.type === "page");
       now[1].title = "Board (3)";
@@ -671,6 +676,12 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       assert.deepEqual([mode.mode, mode.restarted, f.oldBrowser.browserClosedCount], ["headless", true, 1]);
       assert.deepEqual(f.replacements[0].createdUrls, ["https://app.example.com/a", "https://app.example.com/b"], "every snapshot tab is opened anew");
       assert.deepEqual(f.replacements[0].closedUrls, ["https://app.example.com/b"], "the tab Chrome restored is closed");
+      // Chrome's own restore missed tab a: the fallback reopened both and says what that cost.
+      const report = mode.restartReport as Json;
+      assert.equal(report.restoredBy, "snapshot");
+      assert.deepEqual(report.chromeDifferences, ["窗口 1 少了标签 https://app.example.com/a"]);
+      assert.match(String((report.lost as string[])[0]), /按快照重开了 2 个标签：它们的前进\/后退历史没有了/);
+      assert.match(String(report.confirm), /前进\/后退历史和窗口状态/);
       for (const [shortId, url] of [["a111", "https://app.example.com/a"], ["b222", "https://app.example.com/b"]]) {
         const read = await f.post({ action: "eval", script: "location.href", tabId: shortId });
         assert.equal(read.data?.result, url, JSON.stringify(read));
