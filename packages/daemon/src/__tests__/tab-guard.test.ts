@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer } from "ws";
+import { BrowserPool } from "../browser-pool.js";
 import { CdpConnection } from "../cdp-connection.js";
 import { HttpServer } from "../http-server.js";
 import { TabStateManager } from "../tab-state.js";
@@ -26,12 +27,14 @@ interface FakeBrowser {
   close: () => Promise<void>;
 }
 
-function startFakeBrowser(): Promise<FakeBrowser> {
+const USER_TABS = [
+  { targetId: "USER0000AAAA1111", type: "page", title: "user mail", url: "https://mail.example/" },
+  { targetId: "USER0000BBBB2222", type: "page", title: "user erp", url: "https://erp.example/" },
+];
+
+function startFakeBrowser(initial = USER_TABS): Promise<FakeBrowser> {
   return new Promise((resolve) => {
-    const targets = [
-      { targetId: "USER0000AAAA1111", type: "page", title: "user mail", url: "https://mail.example/" },
-      { targetId: "USER0000BBBB2222", type: "page", title: "user erp", url: "https://erp.example/" },
-    ];
+    const targets = initial.map((t) => ({ ...t }));
     const calls: Array<[string, string]> = [];
     let created = 0;
     const server: Server = createServer((_req, res) => {
@@ -173,5 +176,56 @@ describe("tab select / close without a tab (batch 3 item 19)", () => {
     assert.ok(!fake.targetIds().includes(String(opened.data?.tabId)));
     assert.deepEqual(fake.targetIds(), USERS);
     usersUntouched();
+  });
+});
+
+describe("the last tab of the managed browser is never closed (B8r6 item 1)", () => {
+  const ONLY = "ONLY0000DDDD4444";
+  let fake: FakeBrowser;
+  let cdp: CdpConnection;
+  let http: HttpServer;
+  let port: number;
+  const post = async (body: Json) => {
+    const res = await fetch(`http://127.0.0.1:${port}/command`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json", "X-BB-Session": "agent-last" },
+      body: JSON.stringify({ id: `t-${Math.random()}`, ...body }),
+    });
+    return await res.json() as { success: boolean; data?: Json; error?: string; hint?: string; action?: string; code?: string };
+  };
+
+  before(async () => {
+    fake = await startFakeBrowser([{ targetId: ONLY, type: "page", title: "user", url: "https://mail.example/" }]);
+    cdp = new CdpConnection("127.0.0.1", fake.port, new TabStateManager());
+    await cdp.connect();
+    port = await freePort();
+    http = new HttpServer({ host: "127.0.0.1", port, cdp: new BrowserPool(cdp, undefined, { forceManaged: true }), token: TOKEN });
+    await http.start();
+  });
+
+  after(async () => {
+    await http.stop();
+    cdp.disconnect();
+    await fake.close();
+  });
+
+  it("close --id, tab close --id and tab close <index> refuse and point at mode restart", async () => {
+    for (const body of [{ action: "close", tabId: ONLY }, { action: "tab_close", tabId: ONLY }, { action: "tab_close", index: 0 }]) {
+      const r = await post(body);
+      assert.equal(r.success, false, JSON.stringify(body));
+      assert.equal(r.code, "last_tab", JSON.stringify(r));
+      assert.equal(r.action, "ma-browser mode restart");
+      assert.match(String(r.hint), /最后一个标签/);
+    }
+    assert.deepEqual(fake.calls.filter(([m]) => m === "Target.closeTarget"), [], "nothing was closed");
+    assert.deepEqual(fake.targetIds(), [ONLY]);
+  });
+
+  it("with a second tab open, the same tab closes", async () => {
+    assert.equal((await post({ action: "tab_new" })).success, true);
+    const r = await post({ action: "tab_close", tabId: ONLY });
+    assert.equal(r.success, true, JSON.stringify(r));
+    assert.ok(!fake.targetIds().includes(ONLY));
+    assert.equal(fake.targetIds().length, 1);
   });
 });

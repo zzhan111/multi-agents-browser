@@ -792,10 +792,22 @@ export class BrowserPool {
    * Target.closeTarget while still listing the closing tab, so a caller that
    * lists tabs right afterwards (e.g. a site run after auto-heal closed its
    * probe tabs) could pick the dying tab and fail with "Session with given id
-   * not found".
+   * not found". The last tab of ma-browser's own browser is refused: closing it quits the
+   * browser, with no snapshot, outside closeManagedBrowser (the way to close or restart it).
    */
   async closeTarget(targetId: string): Promise<void> {
     const conn = await this.connFor(targetId);
+    if (await this.isConnectionManaged(conn)) {
+      const pages = (await conn.getTargets()).filter((t) => t.type === "page");
+      if (pages.length <= 1 && pages.some((t) => t.id === targetId)) {
+        throw new HintedError(
+          "last_tab",
+          `Tab ${targetId} is the last tab of ma-browser's managed browser ${conn.browserId}; closing it would quit the browser without a tab snapshot`,
+          "这是受管浏览器的最后一个标签，关掉它浏览器会直接退出，也不会先拍标签快照，所以没有关。要重启浏览器请用 mode restart，它会先拍快照再关。",
+          "ma-browser mode restart",
+        );
+      }
+    }
     await conn.browserCommand("Target.closeTarget", { targetId });
     for (let i = 0; i < 60; i++) {
       const listed = await conn.getTargets().then((ts) => ts.some((t) => t.id === targetId), () => false);
