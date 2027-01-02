@@ -613,7 +613,9 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
     // B8r6 item 2: a tab strip Chrome cannot have, or a URL restore must not open; each with the reason it gives.
     const impossible: Array<[string, (s: typeof good) => void, RegExp]> = [
       ["a javascript: URL", (s) => { s.windows[0].tabs[0].url = "javascript:alert(1)"; }, /URL "javascript:alert\(1\)", which restore does not open/],
-      ["a file: URL", (s) => { s.windows[0].tabs[0].url = "file:///etc/passwd"; }, /URL "file:\/\/\/etc\/passwd", which restore does not open/],
+      ["a data: URL", (s) => { s.windows[0].tabs[0].url = "data:text/html,hi"; }, /URL "data:text\/html,hi", which restore does not open/],
+      ["a blob: URL", (s) => { s.windows[0].tabs[0].url = "blob:https://app.example.com/0b1e"; }, /URL "blob:https:\/\/app\.example\.com\/0b1e", which restore does not open/],
+      ["a view-source: URL", (s) => { s.windows[0].tabs[0].url = "view-source:https://app.example.com/"; }, /which restore does not open/],
       ["a pinned tab in a group", (s) => { (s.windows[0].tabs[0] as { group: number | null }).group = 0; }, /is pinned and in group 0/],
       ["a group spanning two windows", (s) => { s.windows.push({ type: "normal", state: "normal", focused: false, tabs: [tabOf("https://app.example.com/c", 0, true)] }); }, /group 0 spans windows 1 and 2/],
       ["a group split by a loose tab", (s) => { s.windows[0].tabs.push(tabOf("https://app.example.com/c", null), tabOf("https://app.example.com/d", 0)); }, /group 0 is split in window 1/],
@@ -647,6 +649,14 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       writeFileSync(file, JSON.stringify(good));
       const r = await f.post({ action: "tab_snapshot", snapshotCommand: "restore", path: file });
       assert.equal(r.success, true, `the unbroken snapshot restores: ${JSON.stringify(r)}`);
+      // A local file and an extension's page are restored too.
+      const local = structuredClone(good);
+      local.windows[0].tabs.push({ url: "file:///home/user/notes.html", title: "notes", pinned: false, active: false, group: null });
+      local.windows[0].tabs.push({ url: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html", title: "options", pinned: false, active: false, group: null });
+      const localFile = join(testHome, "local.json");
+      writeFileSync(localFile, JSON.stringify(local));
+      const rl = await f.post({ action: "tab_snapshot", snapshotCommand: "restore", path: localFile });
+      assert.equal(rl.success, true, `file: and chrome-extension: tabs restore: ${JSON.stringify(rl)}`);
     } finally {
       await f.close();
     }
@@ -668,6 +678,44 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
         const read = await f.post({ action: "eval", script: "location.href", tabId: shortId });
         assert.equal(read.data?.result, url, JSON.stringify(read));
       }
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("mode restart puts file: and chrome-extension: tabs back", async () => {
+    const urls = ["file:///home/user/notes.html", "chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html"];
+    const f = await fixture({
+      native: true,
+      targets: [page("OLD_A111", "https://app.example.com/a"), page("OLD_F666", urls[0]), page("OLD_E777", urls[1])],
+      restored: [page("NEW_9001", "https://app.example.com/a")],
+    });
+    try {
+      const restarted = await f.post({ action: "browser_mode", modeAction: "restart" });
+      assert.equal(restarted.success, true, JSON.stringify(restarted));
+      assert.equal(f.oldBrowser.browserClosedCount, 1);
+      assert.deepEqual(f.replacements[0].createdUrls, urls, "both are opened again");
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("mode restart refuses while a blob: or javascript: tab is open, names each tab, and closes nothing", async () => {
+    const blob = { ...page("OLD_D444", "blob:https://app.example.com/0b1e"), title: "Export" };
+    const js = { ...page("OLD_E555", "javascript:void(0)"), title: "Bookmarklet" };
+    const f = await fixture({ native: true, targets: [page("OLD_A111", "https://app.example.com/a"), blob, js] });
+    try {
+      const refused = await f.post({ action: "browser_mode", modeAction: "restart" }) as { success: boolean; code?: string; error?: string; hint?: string; action?: string };
+      assert.equal(refused.success, false, JSON.stringify(refused));
+      assert.equal(refused.code, "unrestorable_tabs", JSON.stringify(refused));
+      assert.match(refused.error ?? "", /tab d444 "Export" \(blob:\)/);
+      assert.match(refused.error ?? "", /tab e555 "Bookmarklet" \(javascript:\)/);
+      assert.doesNotMatch(refused.error ?? "", /a111/, "a tab that restores is not listed");
+      assert.match(refused.hint ?? "", /先关掉这些标签，再重启/);
+      assert.equal(refused.action, "ma-browser tab list");
+      assert.equal(f.oldBrowser.browserClosedCount, 0, "Browser.close never sent");
+      assert.equal(f.replacements.length, 0, "nothing launched");
+      assert.equal((await f.post({ action: "eval", script: "still-here", tabId: "a111" })).success, true);
     } finally {
       await f.close();
     }

@@ -253,6 +253,8 @@ export {
   loadTabSnapshot,
   saveTabSnapshot,
   snapshotProblems,
+  restorableUrl,
+  RESTORABLE_SCHEMES,
   type SnapshotGroup,
   type SnapshotTab,
   type SnapshotWindow,

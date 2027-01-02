@@ -44,6 +44,8 @@ import {
   saveTabSnapshot,
   loadTabSnapshot,
   snapshotProblems,
+  restorableUrl,
+  RESTORABLE_SCHEMES,
   windowsStealth,
   writePersistedBrowserMode,
   type BrowserDisplayMode,
@@ -1865,6 +1867,26 @@ export class BrowserPool {
    */
   private async closeManagedBrowser(prepare: (saved: TabSnapshot) => Promise<void>): Promise<{ snapshot: TabSnapshot; file: string }> {
     const since = Date.now();
+    // A tab restore would not open again (javascript:, data:, blob:, view-source:, ...) would be lost:
+    // refuse before anything is saved or closed, naming each such tab so the user can close it.
+    const shown = await this.tabGroups.snapshot(this.main).catch((err) => {
+      if (err instanceof CommandCancelledError) throw err;
+      return null; // unreadable: saveTabSnapshot below reports it
+    });
+    const lost = (shown?.windows ?? []).flatMap((w) => w.tabs).filter((t) => !restorableUrl(t.url));
+    if (lost.length) {
+      const list = lost.map((t) => {
+        const id = (t.targetId && this.tabManager.getShortId(t.targetId)) ?? t.targetId ?? "?";
+        const scheme = /^[a-z][a-z0-9+.-]*:/i.exec(t.url)?.[0] ?? t.url.slice(0, 20);
+        return `tab ${id} ${JSON.stringify(t.title)} (${scheme})`;
+      });
+      throw new HintedError(
+        "unrestorable_tabs",
+        `${lost.length} tab(s) could not be opened again after the restart: ${list.join("; ")}; the browser was not closed`,
+        `这些标签重启后打不开（只能恢复 about:blank 和 ${RESTORABLE_SCHEMES.join("、")}），所以没有重启，浏览器保持原样：${list.join("；")}。请先关掉这些标签，再重启。`,
+        "ma-browser tab list",
+      );
+    }
     let problems: string[] = [];
     for (let attempt = 1; attempt <= 3; attempt++) {
       const { file } = await this.saveTabSnapshot("before-restart");

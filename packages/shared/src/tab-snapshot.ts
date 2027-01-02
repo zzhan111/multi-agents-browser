@@ -182,11 +182,14 @@ const GROUP_COLORS = new Set(["grey", "blue", "red", "yellow", "green", "pink", 
 const WINDOW_TYPES = new Set(["normal", "popup"]);
 const WINDOW_STATES = new Set(["normal", "minimized", "maximized", "fullscreen", "locked-fullscreen"]);
 
-/** A URL restore may open: a web page, a blank tab or one of Chrome's own pages, never javascript:, data: or file:. */
-function restorableUrl(url: string): boolean {
+/** The schemes restore opens again, besides about:blank. javascript:, data:, blob:, view-source: and the rest are refused. */
+export const RESTORABLE_SCHEMES = ["http:", "https:", "chrome:", "file:", "chrome-extension:"];
+
+/** Whether restore may open `url`: a web page, a local file, a blank tab, one of Chrome's or an extension's pages. */
+export function restorableUrl(url: string): boolean {
   if (url === "about:blank") return true;
   try {
-    return ["http:", "https:", "chrome:"].includes(new URL(url).protocol);
+    return RESTORABLE_SCHEMES.includes(new URL(url).protocol);
   } catch {
     return false;
   }
@@ -225,7 +228,7 @@ export function snapshotProblems(data: unknown): string[] {
       const before = j > 0 ? w.tabs[j - 1]?.group : null;
       if (before !== null && before !== undefined && before !== t?.group) ended.add(before);
       if (typeof t?.url !== "string" || !t.url || typeof t.title !== "string" || typeof t.pinned !== "boolean" || typeof t.active !== "boolean") problems.push(`${where} is not a tab: ${JSON.stringify(t)}`);
-      else if (!restorableUrl(t.url)) problems.push(`${where} has URL ${JSON.stringify(t.url)}, which restore does not open (only http, https, about:blank and chrome:)`);
+      else if (!restorableUrl(t.url)) problems.push(`${where} has URL ${JSON.stringify(t.url)}, which restore does not open (only about:blank and ${RESTORABLE_SCHEMES.join(", ")})`);
       else if (t.group !== null && !(Number.isInteger(t.group) && t.group >= 0 && t.group < groups.length)) problems.push(`${where} (${t.url}) names group ${JSON.stringify(t.group)}, which does not exist`);
       else if (t.group !== null) {
         used.add(t.group);

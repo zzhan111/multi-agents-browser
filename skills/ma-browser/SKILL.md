@@ -298,6 +298,7 @@ ma-browser tab compare <before> <after>          # 比对两个快照
 
 - 快照记下每个标签的网址、标题、顺序、所在窗口、是否固定，以及分组名、颜色、是否折叠和哪些标签不在组里。分组靠 ma 自己起的浏览器里的扩展读取，用 `cdp attach` 接入的浏览器拍不了快照，报 `snapshot_failed`。
 - `tab restore` 让浏览器和快照一致：已开着的同网址标签留用，缺的补开，**快照里没有的标签会被关掉**，所以只用当次重启前拍的快照。组外的标签不进任何组，复原出的标签不归任何 agent 会话。比对报告把单页应用里打开的模块、填了一半的表单这类页面内状态单独列出，不算差异。
+- 能复原的标签只有网址是 `http:`、`https:`、`file:`、`chrome:`、`chrome-extension:` 或 `about:blank` 的。`javascript:`、`data:`、`blob:`、`view-source:` 等标签重启后打不开，所以开着这类标签时 `mode restart`（以及会重启浏览器的 `mode headed`/`mode headless`）拒绝执行，报 `unrestorable_tabs`，浏览器保持原样；报错里逐个列出这些标签的 tab id、标题和网址协议。请用户先关掉这些标签，再重启。`tab restore` 遇到含这类网址的快照也拒绝，不做任何改动。
 - MCP 用 `browser_tab_snapshot`：`command` 为 `save`、`restore`（带 `file`）或 `compare`（带 `files: [before, after]`）。
 
 ### 截图

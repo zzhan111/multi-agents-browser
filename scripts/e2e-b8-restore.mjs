@@ -11,8 +11,9 @@
 // The layout is made and read with chrome.* through an observer connection, as the
 // user's own clicks would, never through the daemon under test. CLI and MCP.
 // Usage: [E2E_HEADED=1] node scripts/e2e-b8-restore.mjs [dist]
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { assert, connectSpy, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { savedGroupTitles } from "./lib/saved-tab-groups.mjs";
 import { ownGroup, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
@@ -161,6 +162,53 @@ await runBatch4(async (h) => {
     assert.deepEqual(savedGroupTitles(profile, ["B8AGENTGROUP", "B8USERGROUP"]), ["B8USERGROUP"], "and no longer among the saved tab groups");
     const pages = (await layout()).flat();
     assert.ok(pages.includes("/b8/agent-1 none") && pages.includes("/b8/agent-2 none"), `released tabs stay open, in no group: ${pages}`);
+  });
+
+  await h.check("B8r6 allow-list (CLI and MCP): file: and chrome-extension: tabs are in the snapshot and come back after mode restart; a blob: tab makes mode restart refuse, naming it, and the browser stays as it was", async () => {
+    const waitLayout = async (ok, what) => {
+      for (let i = 0; i < 100; i++) { const l = await layout(); if (ok(l.flat())) return l; await sleep(100); }
+      throw new Error(`${what}: ${JSON.stringify(await layout())}`);
+    };
+    const local = join(h.home, "local-notes.html");
+    writeFileSync(local, "<title>local notes</title><p>a file of the user's</p>");
+    const fileUrl = pathToFileURL(local).href;
+    const extUrl = await h.spy.inExtension(`chrome.runtime.getURL("manifest.json")`);
+    assert.match(extUrl, /^chrome-extension:\/\/[a-p]{32}\/manifest\.json$/);
+    await h.spy.inExtension(`Promise.all([chrome.tabs.create({ url: ${JSON.stringify(fileUrl)}, active: false }), chrome.tabs.create({ url: ${JSON.stringify(extUrl)}, active: false })])`);
+    const before = await waitLayout((l) => l.some((t) => t.startsWith(fileUrl)) && l.some((t) => t.startsWith(extUrl)), "the file: and chrome-extension: tabs did not open");
+    const viaMcp = await mcp.call("tab_snapshot", {});
+    const snap = readFileSync(viaMcp.snapshotFile, "utf8");
+    assert.ok(snap.includes(fileUrl) && snap.includes(extUrl), "both are in the snapshot");
+    const pidBefore = pid();
+    const r = await cli.raw(["mode", "restart"]);
+    assert.equal(r.restarted, true, JSON.stringify(r));
+    assert.notEqual(pid(), pidBefore, "a new browser process");
+    await respy();
+    assert.deepEqual(r.restartReport.differences, [], JSON.stringify(r.restartReport));
+    assert.deepEqual(await layout(), before, "the file: and chrome-extension: tabs came back where they were");
+    console.log(`  restored ${fileUrl} and ${extUrl}; pid ${pidBefore} -> ${pid()}, 0 differences`);
+
+    // A blob: tab: restore could not open it again, so the restart is refused before anything changes.
+    await h.spy.inExtension(`chrome.tabs.create({ url: ${JSON.stringify(u("blob-host"))}, active: false })`);
+    await waitLayout((l) => l.some((t) => t.startsWith("/b8/blob-host")), "the blob host did not open");
+    const host = (await h.spy.pages()).find((t) => t.url.endsWith("/b8/blob-host"));
+    await h.spy.evalIn(host.targetId, `location.href = URL.createObjectURL(new Blob(["<title>Export</title><p>blob</p>"], { type: "text/html" })), true`);
+    const withBlob = await waitLayout((l) => l.some((t) => t.startsWith("blob:")), "the tab did not reach its blob: URL");
+    for (let i = 0; i < 50 && !(await h.spy.pages()).some((t) => t.url.startsWith("blob:") && t.title === "Export"); i++) await sleep(100);
+    const kept = pid();
+    const blobTab = (await cli.raw(["tab", "list"])).tabs?.find((t) => String(t.url).startsWith("blob:"));
+    assert.ok(blobTab, "tab list shows the blob: tab");
+    for (const [name, run] of [["CLI", () => cli.raw(["mode", "restart"])], ["MCP", () => mcp.try("mode", { mode: "restart" })]]) {
+      const refused = await run();
+      const text = JSON.stringify(refused);
+      assert.equal(refused.success, false, `${name}: ${text}`);
+      assert.match(text, /unrestorable_tabs|could not be opened again/, `${name}: ${text}`);
+      assert.ok(text.includes(`tab ${blobTab.tab ?? blobTab.shortId}`) && text.includes("Export") && text.includes("(blob:)"), `${name} names the tab, its title and scheme: ${text}`);
+      assert.match(text, /先关掉这些标签，再重启/, `${name}: ${text}`);
+      assert.equal(pid(), kept, `${name}: the browser was not restarted`);
+      assert.deepEqual(await layout(), withBlob, `${name}: the browser shows what it showed`);
+      console.log(`  ${name} refused: ${refused.error ?? text.slice(0, 200)}`);
+    }
   });
 
   await h.check("no process of this run connected to the user's browsers' ports or ran the real systemctl (scripts/lib/test-guard.mjs)", () => guardClean());
