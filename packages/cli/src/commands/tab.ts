@@ -209,7 +209,7 @@ export async function tabCommand(
           if (d?.restored) {
             const r = d.restored;
             console.log(`已按快照复原: ${d.snapshotFile}`);
-            console.log(`  新开 ${r.created} 个标签（${r.windowsCreated} 个窗口），关掉 ${r.closed} 个，挪窗口 ${r.moved} 个，建组 ${r.grouped} 个，移出组 ${r.ungrouped} 个`);
+            console.log(`  新开 ${r.windowsCreated} 个窗口、${r.created} 个标签、${r.grouped} 个组，核对无误后关掉原来的 ${r.closed} 个标签`);
             console.log(`  复原后的快照: ${d.snapshotAfterFile}`);
           }
           if (d?.snapshotReport) for (const line of snapshotReportLines(d.snapshotReport)) console.log(line);

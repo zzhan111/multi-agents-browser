@@ -21,15 +21,13 @@ const RECONCILE_TIMEOUT_MS = 120_000;
 /** How long to keep trying to reach the extension's worker. */
 const WORKER_TIMEOUT_MS = 5_000;
 
-/** What reconcile in extension/sw.js reports: each snapshot tab's target ID, window by window, and what it changed. */
+/** What reconcile in extension/sw.js reports: each snapshot tab's target ID, window by window, what it opened and how many tabs that were open before it closed. */
 export interface ReconcileResult {
   targets: Array<Array<string | null>>;
-  created: number;
-  closed: number;
   windowsCreated: number;
+  created: number;
   grouped: number;
-  ungrouped: number;
-  moved: number;
+  closed: number;
 }
 
 /** Chrome's group colors, without grey (its default) and red (reads as an error). */

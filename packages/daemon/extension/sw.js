@@ -78,160 +78,110 @@ async function snapshot() {
 }
 
 /**
- * Make the browser show `snap`: the same windows, the same tabs in the same
- * order, pinned as they were, the same groups with their names, colors and
- * collapsed state, and every other tab in no group. Tabs already open with a
- * snapshot URL are kept (so Chrome's own session restore loses nothing),
- * missing ones are created, and tabs the snapshot does not have are closed.
- * Groups that already match are left alone. Returns the target ID of each
- * snapshot tab, window by window, and what it changed.
+ * Make the browser show `snap`, in two phases, adding only.
+ * Phase 1 opens every window, tab and group the snapshot has as new ones, and touches no tab that
+ * was open before. Then it checks the new windows against the snapshot, tab by tab. When anything
+ * fails, it closes what it opened, one tab at a time, and checks that each one is gone. Only when
+ * the new windows match does phase 2 close the tabs that were open before.
+ * Returns the target ID of each snapshot tab, window by window, and what it did.
+ * A failure says what was done and what was undone.
  */
 async function reconcile(snap) {
-  const done = { created: 0, closed: 0, windowsCreated: 0, grouped: 0, ungrouped: 0, moved: 0 };
-  const wins = await chrome.windows.getAll({ populate: true, windowTypes: WINDOW_TYPES });
-  const all = wins.flatMap((w) => w.tabs);
-  const taken = new Set();
-
-  // 1. Pair windows by shared URLs; a snapshot window left over takes a window
-  //    still free (the startup window), else a new one.
-  const free = new Map(wins.map((w) => [w.id, w]));
-  const winFor = snap.windows.map((sw) => {
-    const urls = new Set(sw.tabs.map((t) => t.url));
-    let best = null;
-    let score = 0;
-    for (const w of free.values()) {
-      const s = w.tabs.filter((t) => urls.has(urlOf(t))).length;
-      if (s > score) [best, score] = [w, s];
-    }
-    best ??= [...free.values()].find((w) => w.type === sw.type) ?? null;
-    if (best) free.delete(best.id);
-    return best?.id ?? null;
-  });
-
-  // 2. A tab for every snapshot tab: one already showing its URL (in its window first), else a new one.
-  //    Nothing is closed yet, so when Chrome refuses one, the tabs opened and moved so far are put
-  //    back and the browser shows what it showed before.
-  const placed = [];
+  const done = { windowsCreated: 0, created: 0, grouped: 0, closed: 0 };
+  const before = (await chrome.windows.getAll({ populate: true, windowTypes: WINDOW_TYPES })).flatMap((w) => w.tabs.map((t) => t.id));
   const opened = [];
-  const movedFrom = [];
+  const placed = [];
+  const groupIds = new Map();
   try {
-    for (const [i, sw] of snap.windows.entries()) {
-      const ids = [];
-      for (const st of sw.tabs) {
-        if (winFor[i] === null) {
-          const w = await chrome.windows.create({ url: st.url, focused: false, type: sw.type === "popup" ? "popup" : "normal" });
-          winFor[i] = w.id;
-          opened.push(w.tabs[0].id);
-          done.windowsCreated++;
-          done.created++;
-          ids.push(w.tabs[0].id);
-          taken.add(w.tabs[0].id);
-          continue;
-        }
-        let tab = all.find((t) => !taken.has(t.id) && t.windowId === winFor[i] && urlOf(t) === st.url)
-          ?? all.find((t) => !taken.has(t.id) && urlOf(t) === st.url);
-        if (tab && tab.windowId !== winFor[i]) {
-          const { windowId, index } = await chrome.tabs.get(tab.id);
-          await chrome.tabs.move(tab.id, { windowId: winFor[i], index: -1 });
-          movedFrom.push({ id: tab.id, windowId, index });
-          done.moved++;
-        }
-        if (!tab) {
-          tab = await chrome.tabs.create({ windowId: winFor[i], url: st.url, active: false });
-          opened.push(tab.id);
-          done.created++;
-        }
-        taken.add(tab.id);
+    // Phase 1: new windows, in them new tabs in the snapshot's order, then pinning, groups, the active tab, collapse.
+    for (const sw of snap.windows) {
+      const [first, ...rest] = sw.tabs;
+      const w = await chrome.windows.create({ url: first.url, focused: false, type: sw.type === "popup" ? "popup" : "normal" });
+      opened.push(w.tabs[0].id);
+      done.windowsCreated++;
+      done.created++;
+      const ids = [w.tabs[0].id];
+      for (const st of rest) {
+        const tab = await chrome.tabs.create({ windowId: w.id, url: st.url, active: false });
+        opened.push(tab.id);
+        done.created++;
         ids.push(tab.id);
       }
-      placed.push(ids);
+      for (const [j, st] of sw.tabs.entries()) if (st.pinned) await chrome.tabs.update(ids[j], { pinned: true });
+      for (const [g, sg] of snap.groups.entries()) {
+        const tabIds = sw.tabs.flatMap((t, j) => (t.group === g ? [ids[j]] : []));
+        if (!tabIds.length) continue;
+        const gid = await chrome.tabs.group({ tabIds, createProperties: { windowId: w.id } });
+        await chrome.tabGroups.update(gid, { title: sg.title, color: sg.color });
+        groupIds.set(g, gid);
+        done.grouped++;
+      }
+      await chrome.tabs.update(ids[sw.tabs.findIndex((t) => t.active)], { active: true });
+      placed.push({ windowId: w.id, ids });
     }
+    for (const [g, gid] of groupIds) if (snap.groups[g].collapsed) await chrome.tabGroups.update(gid, { collapsed: true });
+    const problems = await differences(snap, placed, groupIds);
+    if (problems.length) throw new Error(`the new windows do not match the snapshot: ${problems.join("; ")}`);
   } catch (err) {
-    if (opened.length) await chrome.tabs.remove(opened).catch(() => {});
-    for (const { id, windowId, index } of movedFrom.reverse()) await chrome.tabs.move(id, { windowId, index }).catch(() => {});
-    throw new Error(`${err?.message ?? err} (nothing was changed: the ${opened.length} tab(s) opened for the snapshot were closed again)`);
+    throw new Error(`${err?.message ?? err} (restore ${await undo(opened)}; the tabs that were open before were not touched)`);
   }
 
-  // 3. Close what the snapshot does not have (after creating, so no window empties early).
-  const extra = (await chrome.windows.getAll({ populate: true, windowTypes: WINDOW_TYPES })).flatMap((w) => w.tabs).filter((t) => !taken.has(t.id));
-  if (extra.length) {
-    await chrome.tabs.remove(extra.map((t) => t.id));
-    done.closed += extra.length;
+  // Phase 2: close the tabs that were open before, one at a time, each checked.
+  const old = before.filter((id) => !opened.includes(id));
+  for (const id of old) {
+    try {
+      await chrome.tabs.remove(id);
+      if (await exists(id)) throw new Error("it is still open");
+    } catch (err) {
+      const left = [];
+      for (const o of old) if (await exists(o)) left.push(urlOf(await chrome.tabs.get(o)));
+      throw new Error(`restore opened the snapshot's ${opened.length} tab(s) in ${placed.length} new window(s) and checked them, then closing a tab that was open before failed (${err?.message ?? err}): ${done.closed} of the ${old.length} were closed, ${left.length} are still open: ${left.join(", ")}`);
+    }
+    done.closed++;
   }
+  const ids = await targetIds();
+  return { targets: placed.map((p) => p.ids.map((id) => ids.get(id) ?? null)), ...done };
+}
 
-  // 4. Pinned first: pinning moves a tab into the pinned area, and pinned tabs take no group.
+const exists = (id) => chrome.tabs.get(id).then(() => true, () => false);
+
+/** Close `opened`, one tab at a time, each checked; say what was opened and how much of it is gone. */
+async function undo(opened) {
+  const left = [];
+  for (const id of [...opened].reverse()) {
+    await chrome.tabs.remove(id).catch(() => {});
+    if (await exists(id)) left.push(id);
+  }
+  return left.length
+    ? `had opened ${opened.length} tab(s); ${opened.length - left.length} are gone again, ${left.length} could not be closed (Chrome tab IDs ${left.join(", ")})`
+    : `had opened ${opened.length} tab(s); all ${opened.length} are gone again`;
+}
+
+/** How the new windows differ from the snapshot: per tab URL, position, pinning, group (name, color, collapsed) and the active tab. */
+async function differences(snap, placed, groupIds) {
+  const problems = [];
   for (const [i, sw] of snap.windows.entries()) {
+    const { windowId, ids } = placed[i];
+    const tabs = (await chrome.windows.getAll({ populate: true, windowTypes: WINDOW_TYPES })).find((w) => w.id === windowId)?.tabs ?? [];
+    if (tabs.length !== sw.tabs.length) problems.push(`window ${i + 1} has ${tabs.length} tab(s), the snapshot ${sw.tabs.length}`);
     for (const [j, st] of sw.tabs.entries()) {
-      const t = await chrome.tabs.get(placed[i][j]);
-      if (t.pinned !== st.pinned) await chrome.tabs.update(t.id, { pinned: st.pinned });
+      const t = tabs.find((x) => x.id === ids[j]);
+      const where = `window ${i + 1} tab ${j + 1} (${st.url})`;
+      if (!t) { problems.push(`${where} is gone`); continue; }
+      if (urlOf(t) !== st.url) problems.push(`${where} shows ${urlOf(t)}`);
+      if (t.index !== j) problems.push(`${where} is at position ${t.index + 1}`);
+      if (t.pinned !== st.pinned) problems.push(`${where} is ${t.pinned ? "" : "not "}pinned`);
+      if (t.active !== st.active) problems.push(`${where} is ${t.active ? "" : "not "}the active tab`);
+      const want = st.group === null ? -1 : groupIds.get(st.group);
+      if (t.groupId !== want) problems.push(`${where} is in the wrong group`);
     }
-  }
-
-  // 5. Groups: tabs that belong in none leave theirs; each snapshot group gets
-  //    its tabs, reusing a group that holds exactly them.
-  const loose = [];
-  for (const [i, sw] of snap.windows.entries()) {
-    for (const [j, st] of sw.tabs.entries()) {
-      if (st.group === null && (await chrome.tabs.get(placed[i][j])).groupId !== -1) loose.push(placed[i][j]);
-    }
-  }
-  if (loose.length) {
-    await chrome.tabs.ungroup(loose);
-    done.ungrouped += loose.length;
-  }
-  const groupIds = new Map();
-  for (const [g, sg] of snap.groups.entries()) {
-    const at = snap.windows.findIndex((sw) => sw.tabs.some((t) => t.group === g));
-    if (at < 0) continue;
-    const tabIds = snap.windows[at].tabs.flatMap((t, j) => (t.group === g ? [placed[at][j]] : []));
-    const current = new Set(await Promise.all(tabIds.map(async (id) => (await chrome.tabs.get(id)).groupId)));
-    const [only] = current;
-    let gid = current.size === 1 && only !== -1 && (await chrome.tabs.query({ groupId: only })).length === tabIds.length ? only : null;
-    if (gid === null) {
-      gid = await chrome.tabs.group({ tabIds, createProperties: { windowId: winFor[at] } });
-      done.grouped++;
-    }
-    groupIds.set(g, gid);
-    const now = await chrome.tabGroups.get(gid);
-    if (now.title !== sg.title || now.color !== sg.color) await chrome.tabGroups.update(gid, { title: sg.title, color: sg.color });
-  }
-
-  // 6. Order, left to right: each loose tab or whole group goes to the next
-  //    position. Everything left of it is final and groups are contiguous, so
-  //    a loose tab never lands inside a group and joins it.
-  for (const [i, sw] of snap.windows.entries()) {
-    let pos = 0;
-    const seen = new Set();
-    for (const [j, st] of sw.tabs.entries()) {
-      const id = placed[i][j];
-      if (st.group === null) {
-        if ((await chrome.tabs.get(id)).index !== pos) await chrome.tabs.move(id, { index: pos });
-        pos++;
-        continue;
-      }
-      if (seen.has(st.group)) continue;
-      seen.add(st.group);
-      const gid = groupIds.get(st.group);
-      const members = sw.tabs.flatMap((t, k) => (t.group === st.group ? [placed[i][k]] : []));
-      if ((await chrome.tabs.get(members[0])).index !== pos) await chrome.tabGroups.move(gid, { index: pos });
-      for (const [k, mid] of members.entries()) {
-        if ((await chrome.tabs.get(mid)).index !== pos + k) await chrome.tabs.move(mid, { index: pos + k });
-      }
-      pos += members.length;
-    }
-  }
-
-  // 7. The tab each window showed, then collapse (Chrome opens a group whose tab becomes active).
-  for (const [i, sw] of snap.windows.entries()) {
-    const j = sw.tabs.findIndex((t) => t.active);
-    if (j >= 0 && !(await chrome.tabs.get(placed[i][j])).active) await chrome.tabs.update(placed[i][j], { active: true });
   }
   for (const [g, gid] of groupIds) {
-    if ((await chrome.tabGroups.get(gid)).collapsed !== snap.groups[g].collapsed) await chrome.tabGroups.update(gid, { collapsed: snap.groups[g].collapsed });
+    const now = await chrome.tabGroups.get(gid);
+    const sg = snap.groups[g];
+    if (now.title !== sg.title || now.color !== sg.color || !!now.collapsed !== sg.collapsed) problems.push(`group ${JSON.stringify(sg.title)} is ${JSON.stringify(now.title)}/${now.color}${now.collapsed ? "/collapsed" : ""}`);
   }
-
-  const ids = await targetIds();
-  return { targets: placed.map((row) => row.map((id) => ids.get(id) ?? null)), ...done };
+  return problems;
 }
 
 // Chrome stops an idle worker after 30 s. With this listener it starts again

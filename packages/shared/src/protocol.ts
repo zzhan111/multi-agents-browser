@@ -455,7 +455,7 @@ export interface ResponseData {
   /** tab_snapshot restore/compare：比对报告 */
   snapshotReport?: TabSnapshotReport;
   /** tab_snapshot restore：复原时做了什么 */
-  restored?: { created: number; closed: number; windowsCreated: number; grouped: number; ungrouped: number; moved: number };
+  restored?: { windowsCreated: number; created: number; grouped: number; closed: number };
   /** click/press：页面自己要开新标签，已改为在后台打开的标签 */
   openedTabs?: Array<{ tab: string; tabId: string; url: string }>;
   /** 租约模式（tab_claim 命令返回） */

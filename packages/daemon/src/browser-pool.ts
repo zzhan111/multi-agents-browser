@@ -2017,8 +2017,9 @@ export class BrowserPool {
       this.main.repoint(launched.host, launched.port);
       await this.main.connect();
 
-      // 5. Chrome restores its own session first (it keeps each tab's history);
-      //    wait for it to settle, then make the browser match the snapshot.
+      // 5. Chrome restores its own session first; wait for it to settle, so no tab it
+      //    opens later is left over. Restore then opens the snapshot's tabs anew and
+      //    closes every tab Chrome restored (their back/forward history goes with them).
       let count = -1;
       for (let stable = 0, i = 0; stable < 4 && i < 40; i++) {
         const now = (await this.main.getTargets().catch(() => [])).filter((t) => t.type === "page").length;
@@ -2053,7 +2054,7 @@ export class BrowserPool {
         }
       }
       // Drop any un-rebound stale entries from the previous browser instance, and
-      // the tabs reconcile closed (their targetDestroyed was held back during the swap).
+      // the tabs restore closed (their targetDestroyed was held back during the swap).
       for (const id of oldIds.flat()) if (id && !reboundOldIds.has(id)) this.tabManager.removeTab(id);
       const live = new Set((await this.main.getTargets().catch(() => [])).map((t) => t.id));
       for (const tab of this.tabManager.allTabs()) {

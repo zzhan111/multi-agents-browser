@@ -69,10 +69,10 @@ function startFakeBrowser(opts: {
     const closedUrls: string[] = [];
     let socket: WebSocket | undefined;
     const pages = () => targets.filter((t) => t.type === "page");
-    const create = (url: string) => {
+    const create = (url: string, like: Partial<FakeTarget> = {}) => {
       const targetId = `CREATED_${nextTargetSeq++}_${Math.random().toString(16).slice(2, 6).toUpperCase()}`;
       createdUrls.push(url);
-      targets.push({ targetId, type: "page", title: url, url });
+      targets.push({ title: url, ...like, targetId, type: "page", url });
       return targetId;
     };
     const extensionCall = (method: string, args: Json[]): unknown => {
@@ -84,20 +84,16 @@ function startFakeBrowser(opts: {
         return { windows: [{ type: "normal", state: "normal", focused: true, tabs }], groups: structuredClone(opts.groups ?? []) };
       }
       if (method === "reconcile") {
-        const snap = args[0] as { windows: Array<{ tabs: Array<{ url: string }> }> };
-        const taken = new Set<string>();
-        const ids = snap.windows.map((w) => w.tabs.map((st) => {
-          const id = pages().find((t) => !taken.has(t.targetId) && t.url === st.url)?.targetId ?? create(st.url);
-          taken.add(id);
-          return id;
-        }));
-        const extra = pages().filter((t) => !taken.has(t.targetId));
+        const snap = args[0] as { windows: Array<{ tabs: Array<{ url: string; title: string; pinned: boolean; active: boolean; group: number | null }> }> };
+        // As extension/sw.js does: every snapshot tab opens anew, then every tab open before closes.
+        const extra = pages();
+        const ids = snap.windows.map((w) => w.tabs.map(({ url, title, pinned, active, group }) => create(url, { title, pinned, active, group })));
         for (const t of extra) {
           closedUrls.push(t.url);
           targets.splice(targets.indexOf(t), 1);
           socket?.send(JSON.stringify({ method: "Target.targetDestroyed", params: { targetId: t.targetId } }));
         }
-        return { targets: ids, created: 0, closed: extra.length, windowsCreated: 0, grouped: 0, ungrouped: 0, moved: 0 };
+        return { targets: ids, windowsCreated: snap.windows.length, created: ids.flat().length, grouped: 0, closed: extra.length };
       }
       return { groupId: 1, reused: false };
     };
@@ -500,9 +496,9 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
         assert.match(intruder.error ?? "", /exclusively held/);
       }
       assert.equal(targetIds.size, 4, "duplicate blank pages must remain distinct logical tabs");
-      assert.deepEqual(f.replacements[0].createdUrls.sort(), ["about:blank", "about:blank", "chrome://newtab"].sort());
-      // A page Chrome restored that the snapshot does not have (an old session) is closed, not bound to a blank tab.
-      assert.deepEqual(f.replacements[0].closedUrls, ["https://unrelated.example.com/"]);
+      // Restore adds only: every snapshot tab opens anew, then every tab Chrome restored closes.
+      assert.deepEqual(f.replacements[0].createdUrls.sort(), ["https://app.example.com/a", "about:blank", "about:blank", "chrome://newtab"].sort());
+      assert.deepEqual(f.replacements[0].closedUrls, ["https://app.example.com/a", "https://unrelated.example.com/"]);
       assert.equal(f.tabManager.allTabs().length, 4);
     } finally {
       await f.close();
@@ -673,7 +669,8 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       assert.equal(restarted.success, true, JSON.stringify(restarted));
       const mode = restarted.data?.browserMode as Json;
       assert.deepEqual([mode.mode, mode.restarted, f.oldBrowser.browserClosedCount], ["headless", true, 1]);
-      assert.deepEqual(f.replacements[0].createdUrls, ["https://app.example.com/a"], "only the tab Chrome did not restore is opened");
+      assert.deepEqual(f.replacements[0].createdUrls, ["https://app.example.com/a", "https://app.example.com/b"], "every snapshot tab is opened anew");
+      assert.deepEqual(f.replacements[0].closedUrls, ["https://app.example.com/b"], "the tab Chrome restored is closed");
       for (const [shortId, url] of [["a111", "https://app.example.com/a"], ["b222", "https://app.example.com/b"]]) {
         const read = await f.post({ action: "eval", script: "location.href", tabId: shortId });
         assert.equal(read.data?.result, url, JSON.stringify(read));
@@ -694,7 +691,7 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       const restarted = await f.post({ action: "browser_mode", modeAction: "restart" });
       assert.equal(restarted.success, true, JSON.stringify(restarted));
       assert.equal(f.oldBrowser.browserClosedCount, 1);
-      assert.deepEqual(f.replacements[0].createdUrls, urls, "both are opened again");
+      assert.deepEqual(f.replacements[0].createdUrls, ["https://app.example.com/a", ...urls], "every snapshot tab is opened anew");
     } finally {
       await f.close();
     }
@@ -956,9 +953,9 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       assert.equal(midRes.data?.tab, "b222");
       assert.ok(Number(midRes.data?.seq) > seqBefore, "seq remained monotonically increasing");
 
-      // Missing background tab URL was automatically recreated via Target.createTarget!
+      // Both tabs open anew, the one Chrome's session restore dropped too.
       assert.ok(newBrowser !== null);
-      assert.deepEqual((newBrowser as FakeCdpHandle).createdUrls, ["https://app.example.com/background-task"]);
+      assert.deepEqual((newBrowser as FakeCdpHandle).createdUrls, ["https://app.example.com/dashboard", "https://app.example.com/background-task"]);
 
       // Both original shortIds ("a111" and "b222") still resolve cleanly!
       const listAfter = await post({ action: "tab_list" }, "agent-1");
