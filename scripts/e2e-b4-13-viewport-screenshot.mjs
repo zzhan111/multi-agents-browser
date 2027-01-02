@@ -3,6 +3,9 @@
 // screenshots at 1170x2532 and stays in the background. CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-13-viewport-screenshot.mjs [dist]
 import { assert, runBatch4 } from "./lib/e2e-batch4.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 await runBatch4(async (h) => {
   const user = await h.surface("CLI", "the-user");

@@ -24,8 +24,8 @@ import { alive, daemonStatus, freePort, ownGroup, sleep, startHarness, useOwnTmp
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
 import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
-const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 await useOwnNamespaces();
+const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 useOwnTmpdir();
 // Refuses and records any connection to the user's browsers' ports; the last check fails on one.
 const guardClean = await useTestGuard();

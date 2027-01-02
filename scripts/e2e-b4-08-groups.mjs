@@ -14,6 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort } from "./lib/e2e-sessions-harness.mjs";
 import { HEADED, assert, connectSpy, runBatch4, sleep, xdo } from "./lib/e2e-batch4.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 const EXTENSION = "ma-browser tab groups";
 

@@ -11,6 +11,9 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 // The wording rule itself, from this checkout's build (also when testing another dist).
 const { errorInfoProblems } = await import(new URL("../packages/shared/dist/index.js", import.meta.url).href);

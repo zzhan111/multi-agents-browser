@@ -14,6 +14,9 @@ import { join } from "node:path";
 import { errorInfoProblems } from "../packages/shared/dist/index.js";
 import { HEADED, connectSpy, readPng, xdo } from "./lib/e2e-batch4.mjs";
 import { sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 const CLASS = "ma-browser-gray";
 /** Ids of the gray windows on the private X server. */

@@ -16,6 +16,9 @@ import { freePort } from "./lib/e2e-sessions-harness.mjs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 const dist = resolve(process.argv[2] ?? "dist");
 const chromium = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";

@@ -5,6 +5,9 @@
 // CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-06-isolation.mjs [dist]
 import { assert, runBatch4 } from "./lib/e2e-batch4.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 await runBatch4(async (h) => {
   const as = await h.surfaces("a");

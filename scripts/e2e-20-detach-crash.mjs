@@ -6,6 +6,9 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 const h = await startHarness();
 const { cli, origin, check } = h;

@@ -7,6 +7,9 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { assert, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { everydayCommands } from "./lib/e2e-batch4-foreground.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 await runBatch4(async (h) => {
   const user = await h.surface("CLI", "the-user");

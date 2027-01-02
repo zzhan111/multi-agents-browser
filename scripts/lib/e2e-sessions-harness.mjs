@@ -211,6 +211,9 @@ const baseEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k])
  */
 export async function startHarness({ daemonEnv = {}, headed = false, browserArgs = [], noBrowser = false, ownBrowser = noBrowser } = {}) {
   if (headed && !PRIVATE_DISPLAY) throw new Error("a browser with a window needs a private X server on display :100 to :999: run `pnpm test:e2e:headed`");
+  // The run's own ports for the orange and the tray tier: no daemon or client of it ever tries 19901 or 19825.
+  baseEnv.MA_BROWSER_ORANGE_PORT ??= String(await freePort());
+  baseEnv.MA_BROWSER_MANAGED_PORT ??= String(await freePort());
   const dist = resolve(process.argv[2] ?? "dist");
   const home = mkdtempSync(join(tmpdir(), "ma-e2e-s-"));
   let cdpPort = await freePort();

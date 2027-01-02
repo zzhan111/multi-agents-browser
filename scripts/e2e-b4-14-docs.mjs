@@ -9,6 +9,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ACTIVE_TAB_CLICK_NOTE } from "../packages/shared/dist/index.js";
 import { assert, readPng, runBatch4 } from "./lib/e2e-batch4.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 const skill = readFileSync(new URL("../skills/ma-browser/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const section = (heading) => {

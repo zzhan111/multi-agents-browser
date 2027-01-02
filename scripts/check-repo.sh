@@ -59,6 +59,24 @@ else
   echo "check-repo: Browser.close only in closeManagedBrowser; $(printf '%s\n' "$kill_files" | wc -l | tr -d ' ') files scanned, $(printf '%s\n' "$found" | sed '/^$/d' | wc -l | tr -d ' ') lines that end a process, all registered"
 fi
 
+# Every test entry point on Linux runs in its own namespaces (scripts/lib/own-namespaces.mjs): its
+# first statement after the imports is `await useOwnNamespaces();`, which refuses to run outside them.
+unsandboxed="$(git ls-files -- 'scripts/e2e*.mjs' 'scripts/driveby-check.mjs' ':!scripts/e2e.d/**' | while IFS= read -r f; do
+  awk -v f="$f" '
+    imp { if ($0 ~ /;[[:space:]]*$/) imp = 0; next }
+    /^[[:space:]]*$/ || /^[[:space:]]*\/\// || /^#!/ { next }
+    /^import[[:space:]]/ { if ($0 !~ /;[[:space:]]*$/) imp = 1; next }
+    { if ($0 != "await useOwnNamespaces();") print "  " f ": the first statement is not await useOwnNamespaces(); but: " $0; found = 1; exit }
+    END { if (!found) print "  " f ": no statement after the imports" }' "$f"
+done)"
+if [ -n "$unsandboxed" ]; then
+  echo "check-repo: every scripts/e2e*.mjs and driveby-check.mjs starts with await useOwnNamespaces(); after its imports:"
+  printf '%s\n' "$unsandboxed"
+  fail=1
+else
+  echo "check-repo: $(git ls-files -- 'scripts/e2e*.mjs' 'scripts/driveby-check.mjs' ':!scripts/e2e.d/**' | wc -l | tr -d ' ') test entry points start in their own namespaces"
+fi
+
 # Reopening the user's tabs with a plain `open` put them all into the folder's group
 # (v0.14.6 deploy). SKILL.md must keep the rule: restore or --no-group, nothing else.
 if ! grep -q '重开用户自己的标签时，只能用 `tab restore <快照文件>`，或者 `open --no-group`' skills/ma-browser/SKILL.md; then

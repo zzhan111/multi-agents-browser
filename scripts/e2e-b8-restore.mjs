@@ -15,12 +15,15 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, connectSpy, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { savedGroupTitles } from "./lib/saved-tab-groups.mjs";
-import { ownGroup, useOwnTmpdir } from "./lib/e2e-sessions-harness.mjs";
+import { ownGroup, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
 import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
 await useOwnNamespaces();
 // Chromium keeps org.chromium.Chromium.* folders in TMPDIR, and item 4 ends it with SIGTERM.
 useOwnTmpdir();
+// Refuses and records any connection to the user's browsers' ports and any use of the real
+// systemctl, and drops XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS; the last check fails on one.
+const guardClean = await useTestGuard();
 
 /** Per window, left to right: "path [pinned] group/color[/collapsed] | none", read with chrome.* directly. */
 const LAYOUT = `(async () => {
@@ -159,4 +162,6 @@ await runBatch4(async (h) => {
     const pages = (await layout()).flat();
     assert.ok(pages.includes("/b8/agent-1 none") && pages.includes("/b8/agent-2 none"), `released tabs stay open, in no group: ${pages}`);
   });
+
+  await h.check("no process of this run connected to the user's browsers' ports or ran the real systemctl (scripts/lib/test-guard.mjs)", () => guardClean());
 }, { ownBrowser: true });

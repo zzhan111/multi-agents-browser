@@ -4,6 +4,9 @@
 // of three scrolls has arrived when the command returns. CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-07-input.mjs [dist]
 import { assert, runBatch4 } from "./lib/e2e-batch4.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 // The build's own rule for error texts, so the check cannot drift from it.
 const { errorInfoProblems } = await import(new URL("../packages/shared/dist/index.js", import.meta.url).href);

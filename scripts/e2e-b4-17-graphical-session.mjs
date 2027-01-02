@@ -18,7 +18,10 @@ import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { freePort, sleep } from "./lib/e2e-sessions-harness.mjs";
+import { freePort, ownGroup, sleep } from "./lib/e2e-sessions-harness.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 const dist = resolve(process.argv[2] ?? "dist");
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
@@ -38,6 +41,8 @@ async function startDaemon(name, browserScript) {
     BB_BROWSER_HOME: home,
     MA_BROWSER_EXECUTABLE: script("browser.sh", browserScript(home)),
     MA_BROWSER_SYSTEMCTL: script("systemctl", `echo "$*" >> ${home}/systemctl-calls\ncat ${home}/manager-env`),
+    // Its own port for the orange tier, never 19901.
+    MA_BROWSER_ORANGE_PORT: String(await freePort()),
   });
   const port = await freePort();
   const proc = spawn(process.execPath, [join(dist, "daemon.js"), "--port", String(port)], { env, stdio: "ignore" });
@@ -54,11 +59,12 @@ async function startDaemon(name, browserScript) {
       const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
       proc.kill();
       await new Promise((r) => (proc.exitCode !== null || proc.signalCode !== null ? r() : proc.once("exit", r)));
-      if (pid && alive(pid)) {
-        try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }
+      // Only this run's browser group: every member names this run's home (ownGroup).
+      if (pid && alive(pid) && ownGroup(pid, home)) {
+        try { process.kill(-pid, "SIGTERM"); } catch { /* gone */ }
         for (let i = 0; i < 50 && alive(pid); i++) await sleep(100);
-        try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
-      }
+        if (ownGroup(pid, home)) try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }
+      } else if (pid && alive(pid)) console.log(`  browser-pid ${pid} is not this run's browser group (${home}); not signalled`);
       await sleep(200);
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },

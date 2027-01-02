@@ -5,6 +5,9 @@
 // workspace. A picture from the foreground is the same picture. CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-11-background-screenshots.mjs [dist]
 import { HEADED, assert, diffPng, runBatch4, sleep, xdo } from "./lib/e2e-batch4.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 await runBatch4(async (h) => {
   const user = await h.surface("CLI", "the-user");

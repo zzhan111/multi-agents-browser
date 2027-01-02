@@ -9,6 +9,9 @@
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-09-front.mjs [dist]
 import { HEADED, assert, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { everydayCommands } from "./lib/e2e-batch4-foreground.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 await runBatch4(async (h) => {
   const surfaces = await h.surfaces("fr");

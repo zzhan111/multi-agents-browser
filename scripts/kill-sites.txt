@@ -44,10 +44,10 @@ scripts/e2e-b3-09-remote.mjs	try { process.kill(frozen, "SIGCONT"); } catch { /*
 scripts/e2e-b3-15-headed-window.mjs	const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };	signal 0: checks a pid is alive, ends nothing
 scripts/e2e-b3-startup-logs.mjs	daemon.proc.kill();	the test's own daemon child
 scripts/e2e-b4-17-graphical-session.mjs	const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };	signal 0: checks a pid is alive, ends nothing
+scripts/e2e-b4-17-graphical-session.mjs	if (ownGroup(pid, home)) try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }	the test's own browser group, only while ownGroup says every member names this run's home
 scripts/e2e-b4-17-graphical-session.mjs	proc.kill();	the test's own child process
 scripts/e2e-b4-17-graphical-session.mjs	process.kill(first, "SIGTERM");	the test's own first daemon, by the pid it spawned
-scripts/e2e-b4-17-graphical-session.mjs	try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }	the test's own browser group, only after ownGroup says every member names this run's home
-scripts/e2e-b4-17-graphical-session.mjs	try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }	the test's own browser group, only after ownGroup says every member names this run's home
+scripts/e2e-b4-17-graphical-session.mjs	try { process.kill(-pid, "SIGTERM"); } catch { /* gone */ }	the test's own browser group, only after ownGroup says every member names this run's home
 scripts/e2e-b5-fixes.mjs	daemonProc.kill("SIGTERM");	the test's own daemon child
 scripts/e2e-b5-fixes.mjs	for (const ws of wss.clients) ws.terminate();	the test's own fake CDP WebSocket, not a process
 scripts/e2e-b8-restart-behavior.mjs	assert.equal(end, "Browser.close", `the old browser ended by Browser.close, not ${end}`);	an assertion naming Browser.close, ends nothing
@@ -89,7 +89,7 @@ scripts/lib/fake-browser.mjs	end("Browser.close");	the stand-in browser answerin
 scripts/lib/fake-systemctl.mjs	for (const pid of [main, ...others]) if (pid && alive(pid)) try { process.kill(pid, "SIGKILL"); } catch {}	the systemctl stand-in stopping the test's own daemon unit (pids it started)
 scripts/lib/fake-systemctl.mjs	for (const pid of others) try { process.kill(pid, "SIGTERM"); } catch {}	the systemctl stand-in stopping the test's own daemon unit (pids it started)
 scripts/lib/fake-systemctl.mjs	if (main && alive(main)) process.kill(main, "SIGTERM");	the systemctl stand-in stopping the test's own daemon unit (pids it started)
-scripts/lib/own-namespaces.mjs	const init = `ip link set lo up || exit 1; ${drop} "$@" & c=$!; for s in INT TERM HUP; do trap "kill -$s $c 2>/dev/null" $s; done; while :; do wait $c; s=$?; kill -0 $c 2>/dev/null || exit $s; done`;	the namespace's init forwarding a signal to its one child
+scripts/lib/own-namespaces.mjs	const init = `ip link set lo up || exit 1; ${PRIVATE_TMP}${drop} "$@" & c=$!; for s in INT TERM HUP; do trap "kill -$s $c 2>/dev/null" $s; done; while :; do wait $c; s=$?; kill -0 $c 2>/dev/null || exit $s; done`;	the namespace's init forwarding a signal to its one child
 scripts/lib/unit-test.mjs	child.kill(signal);	the unit-test run's own node --test child, forwarding a signal
 scripts/lib/win-job.mjs	TerminateProcess(h, 1); WaitForSingleObject(h, 5000);	a member of the test's own Job Object, by a handle the holder opened
 scripts/lib/win-job.mjs	[DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr h, uint code);	a declaration

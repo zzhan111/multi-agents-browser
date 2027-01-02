@@ -5,6 +5,9 @@
 // Usage: CHROMIUM=<chrome> node scripts/e2e-19-host-sessions.mjs [dist]
 import assert from "node:assert/strict";
 import { startHarness } from "./lib/e2e-sessions-harness.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 const h = await startHarness();
 const { cli, origin, check } = h;

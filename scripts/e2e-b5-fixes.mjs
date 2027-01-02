@@ -19,6 +19,9 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import WebSocket, { WebSocketServer } from "ws";
 import { connectSpy, sleep } from "./lib/e2e-batch4.mjs";
 import { startHarness } from "./lib/e2e-sessions-harness.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SPECIAL_JSON = '{"q":"a&b|c>d e<f"}';
