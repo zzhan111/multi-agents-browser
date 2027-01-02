@@ -73,10 +73,10 @@ test("unknown, repeated and misplaced options and extra arguments are refused be
   assert.equal((await run(dir, ["tab", "list", "--tab", "a1f3", "--json"])).code, 0);
 });
 
-test("click takes a CSS selector as MCP does, and tab select takes --tab as --id", async () => {
+test("click takes a CSS selector as MCP does, tab select takes --tab as --id, and close takes --id", async () => {
   const dir = home(true);
   requests.length = 0;
-  for (const args of [["click", "button.go"], ["click", "@3"], ["tab", "select", "--tab", "a1f3"], ["tab", "select", "--id", "b2c4"]]) {
+  for (const args of [["click", "button.go"], ["click", "@3"], ["tab", "select", "--tab", "a1f3"], ["tab", "select", "--id", "b2c4"], ["close", "--id", "c3d5"]]) {
     const r = await run(dir, [...args, "--json"]);
     assert.equal(r.code, 0, `${args.join(" ")}: ${r.text}`);
   }
@@ -85,6 +85,7 @@ test("click takes a CSS selector as MCP does, and tab select takes --tab as --id
     { action: "click", ref: "3", selector: undefined, tabId: undefined },
     { action: "tab_select", ref: undefined, selector: undefined, tabId: "a1f3" },
     { action: "tab_select", ref: undefined, selector: undefined, tabId: "b2c4" },
+    { action: "close", ref: undefined, selector: undefined, tabId: "c3d5" },
   ]);
 });
 

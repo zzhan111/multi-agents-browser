@@ -695,7 +695,9 @@ async function main(): Promise<void> {
       }
 
       case "close": {
-        await closeCommand({ json: parsed.flags.json, tabId: globalTabId });
+        // close --id <tab> names the tab as --tab does (the option parser leaves --id to the command).
+        const idAt = process.argv.indexOf("--id");
+        await closeCommand({ json: parsed.flags.json, tabId: globalTabId ?? (idAt >= 0 ? process.argv[idAt + 1] : undefined) });
         break;
       }
 

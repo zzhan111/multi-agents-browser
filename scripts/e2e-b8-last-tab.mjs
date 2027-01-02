@@ -30,19 +30,28 @@ await runBatch4(async (h) => {
     for (let i = 0; i < 50 && (await pages()).length > 1; i++) await sleep(100);
     const [only] = await pages();
     assert.equal((await pages()).length, 1, "one tab left");
+    const refused = (name, r) => {
+      assert.equal(r.success, false, `${name}: ${JSON.stringify(r)}`);
+      assert.match(JSON.stringify(r), /last_tab|last tab/, name);
+      assert.match(JSON.stringify(r), /mode restart/, name);
+      console.log(`  ${name}: refused (${r.code ?? ""} ${r.action ?? ""})`);
+    };
+    refused("CLI close (its own current tab)", await cli.raw(["close"]));
+    // close --id names the tab: the session's current tab is now another one, closed by the user,
+    // so a close that ignored --id would find no current tab instead of the last one.
+    const { tab: other } = await cli.call("open", { url: `${h.origin}/other` });
+    await h.spy.send("Target.closeTarget", { targetId: await h.targetOf(other) });
+    for (let i = 0; i < 50 && (await pages()).length > 1; i++) await sleep(100);
+    const plain = await cli.raw(["close"]);
+    assert.equal(plain.code, "no_current_tab", `plain close after its current tab went: ${JSON.stringify(plain)}`);
     const tries = [
-      ["CLI close (its own current tab)", () => cli.raw(["close"])],
       ["CLI close --id", () => cli.raw(["close", "--id", tab])],
       ["CLI tab close --id", () => cli.raw(["tab", "close", "--id", tab])],
       ["CLI tab close 0", () => cli.raw(["tab", "close", "0"])],
       ["MCP close {tab}", () => mcp.try("close", { tab })],
     ];
     for (const [name, run] of tries) {
-      const r = await run();
-      assert.equal(r.success, false, `${name}: ${JSON.stringify(r)}`);
-      assert.match(JSON.stringify(r), /last_tab|last tab/, name);
-      assert.match(JSON.stringify(r), /mode restart/, name);
-      console.log(`  ${name}: refused (${r.code ?? ""} ${r.action ?? ""})`);
+      refused(name, await run());
     }
     await sleep(1500);
     assert.deepEqual((await pages()).map((t) => t.targetId), [only.targetId], "the tab is still open");
