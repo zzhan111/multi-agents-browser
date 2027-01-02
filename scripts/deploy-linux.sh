@@ -41,6 +41,8 @@ main() {
   [ -x "$prefix/lib/ma-browser/node" ] && node_args=(--node "$prefix/lib/ma-browser/node")
   "$repo/scripts/install-linux.sh" --no-systemd --prefix "$prefix" ${node_args[@]+"${node_args[@]}"}
 
+  # Already changed by now, whatever happens next.
+  done_so_far="pulled $repo to $(git -C "$repo" rev-parse --short HEAD), built it and installed the commands in $prefix/bin"
   unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/ma-browser-daemon.service"
   if [ -f "$unit" ]; then
     read -r -a systemctl <<< "${MA_BROWSER_SYSTEMCTL:-systemctl}"
@@ -51,14 +53,25 @@ main() {
     echo $(( $(date +%s) + 60 )) > "$handover"
     trap 'rm -f "$handover"' EXIT
     "${systemctl[@]}" --user restart ma-browser-daemon
+    up=0
     for _ in $(seq 1 150); do
-      MA_BROWSER_CONNECT_ONLY=1 "$prefix/bin/ma-browser" daemon status --json 2>/dev/null | grep -q '"running": true' && break
+      MA_BROWSER_CONNECT_ONLY=1 "$prefix/bin/ma-browser" daemon status --json 2>/dev/null | grep -q '"running": true' && { up=1; break; }
       sleep 0.2
     done
     rm -f "$handover"
+    if [ "$up" != 1 ]; then
+      echo "deploy-linux: ma-browser-daemon was restarted but its daemon did not answer within 30 s. Already done: $done_so_far." >&2
+      echo "  See: systemctl --user status ma-browser-daemon; journalctl --user -u ma-browser-daemon" >&2
+      exit 1
+    fi
     echo "restarted: ma-browser-daemon"
   else
-    "$prefix/bin/ma-browser" daemon shutdown >/dev/null 2>&1 || true
+    if ! stopped="$("$prefix/bin/ma-browser" daemon shutdown 2>&1)"; then
+      echo "deploy-linux: the daemon did not stop, so it still runs the old build. Already done: $done_so_far." >&2
+      printf '  ma-browser daemon shutdown: %s\n' "$stopped" >&2
+      echo "  Stop it, then run any ma-browser command to start the new build." >&2
+      exit 1
+    fi
     echo "stopped the daemon; the next ma-browser command starts the new build"
   fi
   echo "deployed: $("$prefix/bin/ma-browser" --version)"

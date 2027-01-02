@@ -661,6 +661,12 @@ if ($Command -eq 'stop') {
   # Windows PowerShell 5.1 turns a native command's stderr into errors, which 'Stop' would throw.
   $ErrorActionPreference = 'Continue'
   & (Get-Command node.exe).Source (Join-Path $root 'dist\cli.js') daemon shutdown 2>&1 | ForEach-Object { "daemon: $_" }
+  $shutdownExit = $LASTEXITCODE
+  if ($shutdownExit -ne 0) {
+    # The tray is already stopped and ensure paused; only the daemon is left as it was.
+    Write-Output "daemon shutdown failed (exit $shutdownExit): the daemon still runs. Already done: the tray is stopped and ensure starts nothing until: windows-tray.ps1 -Command start"
+    exit 1
+  }
   Write-Output "stopped; ensure starts nothing until: windows-tray.ps1 -Command start"
   if ($mismatch) { exit 1 }
   return

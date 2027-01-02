@@ -236,16 +236,29 @@ if [ "$systemd" = 1 ]; then
       mkdir -p "$(dirname "$handover")"
       echo $(( $(date +%s) + 60 )) > "$handover"
       trap 'rm -f "$handover"' EXIT
+      # Already installed by now, whatever happens next: the files in $prefix and the enabled unit.
+      done_so_far="installed the commands in $bindir, the runtime in $prefix/lib/ma-browser and the unit $unit (enabled)"
       if ! "${systemctl[@]}" --user is-active --quiet "$unit_name"; then
         # A daemon started outside systemd would hold the port; let it go first.
-        "$bindir/ma-browser" daemon shutdown >/dev/null 2>&1 || true
+        if ! stopped="$("$bindir/ma-browser" daemon shutdown 2>&1)"; then
+          echo "install-linux: the daemon running outside systemd did not stop, so $unit_name was not started (the old daemon still runs). Already done: $done_so_far." >&2
+          printf '  ma-browser daemon shutdown: %s\n' "$stopped" >&2
+          echo "  Stop that daemon, then run: systemctl --user restart $unit_name" >&2
+          exit 1
+        fi
       fi
       "${systemctl[@]}" --user restart "$unit_name"
+      up=0
       for _ in $(seq 1 150); do
-        MA_BROWSER_CONNECT_ONLY=1 "$bindir/ma-browser" daemon status --json 2>/dev/null | grep -q '"running": true' && break
+        MA_BROWSER_CONNECT_ONLY=1 "$bindir/ma-browser" daemon status --json 2>/dev/null | grep -q '"running": true' && { up=1; break; }
         sleep 0.2
       done
       rm -f "$handover"
+      if [ "$up" != 1 ]; then
+        echo "install-linux: $unit_name was restarted but its daemon did not answer within 30 s. Already done: $done_so_far." >&2
+        echo "  See: systemctl --user status $unit_name; journalctl --user -u $unit_name" >&2
+        exit 1
+      fi
       echo "restarted: $unit_name (systemctl --user status $unit_name)"
     fi
   fi

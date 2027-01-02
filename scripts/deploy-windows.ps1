@@ -72,7 +72,12 @@ Write-Output "code: $head -> $Commit"
 # Only scripts and sources changed so far: the running tray and daemon keep what they loaded.
 $tray = Join-Path $Repo 'scripts\windows-tray.ps1'
 if (-not $GitOnly) {
-  Native 'tray stop' { powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tray -Command stop } | ForEach-Object { Write-Output "  $_" }
+  try {
+    Native 'tray stop' { powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tray -Command stop } | ForEach-Object { Write-Output "  $_" }
+  } catch {
+    Write-Output "deploy-windows: $($_.Exception.Message). Already done: the code is at $Commit (was $head), not built, and tray-stopped is written, so ensure is paused. The lines above say which of the tray and the daemon stopped; stop the rest, then deploy again."
+    exit 1
+  }
 }
 $stale = @(Native 'git ls-files --eol' { git -C $Repo ls-files --eol } | ForEach-Object {
     if ($_ -match '^i/\S*\s+w/(\S*)\s+attr/.*\beol=(lf|crlf)\b.*\t(.+)$' -and $Matches[1] -ne $Matches[2]) { $Matches[3] }

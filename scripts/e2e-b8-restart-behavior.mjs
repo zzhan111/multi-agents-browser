@@ -20,7 +20,7 @@
 // ~/.bb-browser; the last check fails on any guard violation.
 // Usage: node scripts/e2e-b8-restart-behavior.mjs [dist]   (E2E_SKIP_DEPLOY=1 skips the deploys)
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -515,6 +515,73 @@ async function deploySystemdCase() {
 }
 
 /**
+ * B8r6 items 4 and 5: a `daemon shutdown` that fails, or a unit whose daemon never answers, makes
+ * deploy-linux.sh and install-linux.sh say so, list what they already changed and exit 1, never
+ * "stopped the daemon" or "restarted". The stuck daemon (scripts/lib/stuck-daemon.mjs) answers
+ * POST /shutdown with 200 and keeps running; the silent systemctl says the unit is active and
+ * starts nothing.
+ */
+async function deployFailuresCase() {
+  const h = await harness("deploy-failures");
+  const { clone, env } = makeClone(h);
+  const prefix = join(h.dir, "prefix");
+  const silent = join(h.dir, "silent-systemctl.sh");
+  const silentLog = join(h.dir, "silent-systemctl.log");
+  writeFileSync(silent, `#!/bin/sh\necho "$*" >> '${silentLog}'\nexit 0\n`, { mode: 0o755 });
+  const steps = [];
+  const step = async (what, file, args, extraEnv, expect) => {
+    const t = Date.now();
+    const r = await run("bash", [join(clone, "scripts", file), ...args], { ...env, ...extraEnv });
+    assert.equal(r.code, 1, `${what}: exit ${r.code}, not 1:\n${r.text.slice(-1500)}`);
+    assert.match(r.text, expect, `${what}:\n${r.text.slice(-1200)}`);
+    assert.match(r.text, /Already done: /, `${what}: it lists what it changed`);
+    assert.doesNotMatch(r.text, /stopped the daemon;|restarted: ma-browser-daemon/, `${what}: no success line`);
+    steps.push({ what, exit: r.code, seconds: Math.round((Date.now() - t) / 1000), said: r.text.split("\n").find((l) => expect.test(l))?.trim() });
+  };
+  let stuck = null;
+  try {
+    stuck = spawn(process.execPath, [join(repo, "scripts", "lib", "stuck-daemon.mjs")], { env, stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((r, j) => { stuck.stdout.once("data", r); stuck.once("exit", () => j(new Error("the stuck daemon exited"))); });
+    daemonPids.add(stuck.pid);
+    // No unit: deploy-linux.sh stops the daemon with `daemon shutdown`, which fails after 10 s.
+    await step("deploy-linux.sh, no unit, a daemon that does not stop", "deploy-linux.sh", ["--prefix", prefix], {}, /deploy-linux: the daemon did not stop/);
+    // The unit is not running, a daemon outside it is and does not stop: install must not start the unit.
+    const calls = join(env.FAKE_SYSTEMCTL_STATE, "calls.log");
+    await step("install-linux.sh, a daemon outside the unit that does not stop", "install-linux.sh", ["--prefix", prefix], {}, /install-linux: the daemon running outside systemd did not stop/);
+    assert.ok(!readFileSync(calls, "utf8").includes('"restart"'), "the unit was not restarted");
+    assert.ok(alive(stuck.pid), "the stuck daemon still runs (nothing ended it)");
+  } finally {
+    if (stuck && stuck.exitCode === null) { stuck.kill(); await new Promise((r) => stuck.once("exit", r)); }
+  }
+  rmSync(join(env.BB_BROWSER_HOME, "daemon.json"), { force: true });
+  // The unit is active and restarted, and its daemon never answers: both wait 30 s and fail.
+  const quiet = { MA_BROWSER_SYSTEMCTL: `sh ${silent}` };
+  await step("install-linux.sh, the unit's daemon never answers", "install-linux.sh", ["--prefix", prefix], quiet, /install-linux: ma-browser-daemon was restarted but its daemon did not answer within 30 s/);
+  await step("deploy-linux.sh, the unit's daemon never answers", "deploy-linux.sh", ["--prefix", prefix], quiet, /deploy-linux: ma-browser-daemon was restarted but its daemon did not answer within 30 s/);
+  assert.equal(readFileSync(silentLog, "utf8").split("\n").filter((l) => /^--user restart ma-browser-daemon$/.test(l)).length, 2, "both asked for the restart");
+  return { steps };
+}
+
+/** B8r6 item 4 on Windows: `windows-tray.ps1 -Command stop` exits 1 when `daemon shutdown` fails. */
+async function trayStopStuckDaemonCase() {
+  const h = await harness("tray-stop-stuck");
+  const stuck = spawn(process.execPath, [join(repo, "scripts", "lib", "stuck-daemon.mjs")], { env: h.env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  try {
+    await new Promise((r, j) => { stuck.stdout.once("data", r); stuck.once("exit", () => j(new Error("the stuck daemon exited"))); });
+    daemonPids.add(stuck.pid);
+    const r = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(repo, "scripts", "windows-tray.ps1"), "-Command", "stop"], h.env, { timeout: 120000 });
+    assert.equal(r.code, 1, `tray -Command stop over a daemon that does not stop: exit ${r.code}\n${r.text.slice(-1000)}`);
+    assert.match(r.text, /daemon shutdown failed \(exit 1\): the daemon still runs\. Already done: /, r.text.slice(-1000));
+    assert.doesNotMatch(r.text, /^stopped; /m, "no success line");
+    assert.ok(alive(stuck.pid), "the stuck daemon still runs");
+    return { said: r.text.split("\n").find((l) => /daemon shutdown failed/.test(l))?.trim() };
+  } finally {
+    // Started by this process and ended through its own handle.
+    if (stuck.exitCode === null) { stuck.kill(); await new Promise((r) => stuck.once("exit", r)); }
+  }
+}
+
+/**
  * deploy-windows.ps1 with no browser yet: the tray it starts launches one through its daemon, and
  * the deploy still ends (nothing it started holds its output pipe). Then the tray's reconnect
  * and restart, `-Command stop`, `-Command start` through a pipe as the deploy reads it, and stop.
@@ -650,10 +717,12 @@ try {
     if (win) {
       await check("deploy-windows.ps1 (the tray's daemon launches the browser), the tray's reconnect and restart, a second deploy, stop and start leave it running", deployWindowsCase);
       await check("deploy-windows.ps1 over a tray that does not exit changes nothing and exits 1", deployStuckTrayCase);
+      await check("windows-tray.ps1 -Command stop exits 1 and says what it did when the daemon does not stop", trayStopStuckDaemonCase);
     }
     else {
       await check("deploy-linux.sh without a unit leaves the browser running, and the next command's daemon takes it over", deployLinuxCase);
       await check("install-linux.sh (systemd, KillMode) twice, deploy-linux.sh with the unit and install-linux.sh over a daemon outside it leave the browser running", deploySystemdCase);
+      await check("deploy-linux.sh and install-linux.sh exit 1 and list what they changed when the daemon does not stop or the unit's daemon never answers", deployFailuresCase);
     }
   }
   // Self-check: the same cases on a copy that sends Browser.close before it takes the snapshot must all fail.
