@@ -18,7 +18,7 @@ const SESSION_VARS = ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
 // A tmpfs on /tmp; a private display's socket (only :100 to :999) is bound back in through a
 // descriptor of the host's /tmp/.X11-unix opened before the mount hides it (--no-canonicalize: mount
 // would resolve that path again, in the new /tmp).
-const PRIVATE_TMP = `exec 3</tmp/.X11-unix 2>/dev/null; mount -t tmpfs -o mode=1777 tmpfs /tmp || exit 1; `
+const PRIVATE_TMP = `if [ -d /tmp/.X11-unix ]; then exec 3</tmp/.X11-unix; fi; mount -t tmpfs -o mode=1777 tmpfs /tmp || exit 1; `
   + `case "$DISPLAY" in :[1-9][0-9][0-9]|:[1-9][0-9][0-9].*) d="\${DISPLAY#:}"; d="\${d%%.*}"; `
   + `if [ -S "/proc/self/fd/3/X$d" ]; then mkdir -p /tmp/.X11-unix && : > "/tmp/.X11-unix/X$d" && mount --no-canonicalize --bind "/proc/self/fd/3/X$d" "/tmp/.X11-unix/X$d" || exit 1; fi;; esac; exec 3<&-; `;
 

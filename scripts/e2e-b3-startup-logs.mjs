@@ -65,9 +65,14 @@ await h.run(async () => {
       const install = (extra = []) => run("bash", [join(repo, "scripts/install-linux.sh"), "--node", process.execPath,
         "--env", "WAYLAND_DISPLAY=wayland-1", "--env", "DISPLAY=:0", ...extra], {
         env: { HOME: home, PATH: `${fakebin}:/usr/bin:/bin`, MA_BROWSER_SYSTEMCTL: join(fakebin, "systemctl") },
+        timeout: 120000,
       });
+      // The fake systemctl starts no daemon, so the install waits 30 s for one, says so and exits 1
+      // (B8r6 item 5) after doing everything else; what it did is checked below.
       const first = await install();
-      assert.equal(first.code, 0, first.stdout + first.stderr);
+      assert.equal(first.code, 1, first.stdout + first.stderr);
+      assert.match(first.stderr, /ma-browser-daemon was restarted but its daemon did not answer within 30 s\. Already done: /, first.stderr);
+      assert.doesNotMatch(first.stdout, /^restarted: /m);
 
       // The commands run with no node on PATH at all, and report the build's commit.
       const bin = join(home, ".local/bin");
