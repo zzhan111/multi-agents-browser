@@ -69,7 +69,7 @@ await h.run(async () => {
       // (B8r6 item 5) after doing everything else; what it did is checked below.
       const first = await install();
       assert.equal(first.code, 1, first.stdout + first.stderr);
-      assert.match(first.stderr, /ma-browser-daemon was restarted but its own daemon \(MainPID none\) did not answer within 30 s\. Already done: /, first.stderr);
+      assert.match(first.stderr, /ma-browser-daemon was restarted but its own daemon \(MainPID none\) did not answer as running commit [0-9a-f]{40} within 30 s\. Already done: /, first.stderr);
       assert.doesNotMatch(first.stdout, /^restarted: /m);
 
       // The commands run with no node on PATH at all, and report the build's commit.

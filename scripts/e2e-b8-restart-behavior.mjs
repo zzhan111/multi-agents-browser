@@ -625,16 +625,16 @@ async function deployFailuresCase() {
     // the port and answers "running": that is not the unit's daemon (its MainPID), so both fail.
     stuck = await stuckDaemon(env, "200");
     const quiet = { MA_BROWSER_SYSTEMCTL: `sh ${silent}` };
-    await step("install-linux.sh, the unit restarted while an old daemon keeps the port", "install-linux.sh", ["--prefix", prefix], quiet, /install-linux: ma-browser-daemon was restarted but its own daemon \(MainPID none\) did not answer within 30 s/, [/restarted ma-browser-daemon/]);
-    await step("deploy-linux.sh, the unit restarted while an old daemon keeps the port", "deploy-linux.sh", ["--prefix", prefix], quiet, /deploy-linux: ma-browser-daemon was restarted but its own daemon \(MainPID none\) did not answer within 30 s/, [/restarted ma-browser-daemon/]);
+    await step("install-linux.sh, the unit restarted while an old daemon keeps the port", "install-linux.sh", ["--prefix", prefix], quiet, /install-linux: ma-browser-daemon was restarted but its own daemon \(MainPID none\) did not answer as running commit [0-9a-f]{40} within 30 s/, [/restarted ma-browser-daemon/]);
+    await step("deploy-linux.sh, the unit restarted while an old daemon keeps the port", "deploy-linux.sh", ["--prefix", prefix], quiet, /deploy-linux: ma-browser-daemon was restarted but its own daemon \(MainPID none\) did not answer as running commit [0-9a-f]{40} within 30 s/, [/restarted ma-browser-daemon/]);
   } finally {
     await ended(stuck);
   }
   rmSync(join(env.BB_BROWSER_HOME, "daemon.json"), { force: true });
   // The unit is active and restarted, and no daemon answers at all.
   const quiet = { MA_BROWSER_SYSTEMCTL: `sh ${silent}` };
-  await step("install-linux.sh, the unit's daemon never answers", "install-linux.sh", ["--prefix", prefix], quiet, /install-linux: ma-browser-daemon was restarted but its own daemon .* did not answer within 30 s/);
-  await step("deploy-linux.sh, the unit's daemon never answers", "deploy-linux.sh", ["--prefix", prefix], quiet, /deploy-linux: ma-browser-daemon was restarted but its own daemon .* did not answer within 30 s/);
+  await step("install-linux.sh, the unit's daemon never answers", "install-linux.sh", ["--prefix", prefix], quiet, /install-linux: ma-browser-daemon was restarted but its own daemon .* did not answer as running commit [0-9a-f]{40} within 30 s/);
+  await step("deploy-linux.sh, the unit's daemon never answers", "deploy-linux.sh", ["--prefix", prefix], quiet, /deploy-linux: ma-browser-daemon was restarted but its own daemon .* did not answer as running commit [0-9a-f]{40} within 30 s/);
   assert.equal(readFileSync(silentLog, "utf8").split("\n").filter((l) => /^--user restart ma-browser-daemon$/.test(l)).length, 4, "each asked for the restart");
   // A failed build: pnpm answers everything but `build`.
   const fakeBin = join(h.dir, "fake-bin");
