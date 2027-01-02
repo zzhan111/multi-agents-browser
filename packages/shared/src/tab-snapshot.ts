@@ -185,20 +185,40 @@ const WINDOW_STATES = new Set(["normal", "minimized", "maximized", "fullscreen",
 /** The schemes restore opens again, besides about:blank. javascript:, data:, blob:, view-source: and the rest are refused. */
 export const RESTORABLE_SCHEMES = ["http:", "https:", "chrome:", "file:", "chrome-extension:"];
 
-/** Whether restore may open `url`: a web page, a local file, a blank tab, one of Chrome's or an extension's pages. */
+/**
+ * Chrome's own pages restore opens again. Any other chrome:// page is refused: some end or crash
+ * the browser (quit, restart, inducebrowsercrashforrealz, kill, hang) and the extension API refuses others.
+ */
+export const RESTORABLE_CHROME_PAGES = [
+  "about", "accessibility", "apps", "bookmarks", "chrome-urls", "components", "credits", "downloads", "extensions",
+  "flags", "gpu", "help", "history", "inspect", "management", "net-internals", "new-tab-page", "newtab",
+  "password-manager", "policy", "settings", "system", "terms", "version", "whats-new",
+];
+
+/**
+ * Whether restore may open `url`: a web page, a local file, a blank tab, one of Chrome's pages above
+ * or an extension's page. The URL must be written as Chrome writes it, scheme and "//" in lower case
+ * ("chrome:settings" and "HTTPS://a/" are refused: Chrome would open them under another URL).
+ */
 export function restorableUrl(url: string): boolean {
   if (url === "about:blank") return true;
+  let u: URL;
   try {
-    return RESTORABLE_SCHEMES.includes(new URL(url).protocol);
+    u = new URL(url);
   } catch {
     return false;
   }
+  if (!RESTORABLE_SCHEMES.includes(u.protocol) || !url.startsWith(`${u.protocol}//`)) return false;
+  if (u.protocol === "chrome:") return RESTORABLE_CHROME_PAGES.includes(u.hostname);
+  if (u.protocol === "chrome-extension:") return /^[a-p]{32}$/.test(u.hostname);
+  return u.protocol === "file:" || u.hostname !== "";
 }
 
 /**
  * What makes `data` unusable as a version-1 snapshot, each as a sentence; empty when it is one.
  * Besides the shape, a snapshot must be a tab strip Chrome can have: restorable URLs, one active
- * tab per window, pinned tabs in no group, each group in one window and in one run of tabs.
+ * tab per window, pinned tabs first and in no group, each group in one window and in one run of
+ * tabs, and a popup window with one tab in no group.
  * Restore and the browser's close both refuse a snapshot with any problem, before they change anything.
  */
 export function snapshotProblems(data: unknown): string[] {
@@ -222,13 +242,19 @@ export function snapshotProblems(data: unknown): string[] {
     if (!Array.isArray(w?.tabs) || !w.tabs.length) return void problems.push(`window ${i + 1} has no tabs`);
     const active = w.tabs.filter((t) => t?.active).length;
     if (active !== 1) problems.push(`window ${i + 1} has ${active} active tabs, not 1`);
+    // Chrome gives a popup window one tab and no groups, and keeps pinned tabs left of the others.
+    if (w.type === "popup" && w.tabs.length !== 1) problems.push(`window ${i + 1} is a popup with ${w.tabs.length} tabs; a popup has 1`);
+    if (w.type === "popup" && w.tabs.some((t) => t?.group !== null)) problems.push(`window ${i + 1} is a popup with a tab in a group; a popup takes no group`);
+    const firstLoose = w.tabs.findIndex((t) => !t?.pinned);
+    const latePinned = firstLoose < 0 ? -1 : w.tabs.findIndex((t, j) => j > firstLoose && t?.pinned);
+    if (latePinned >= 0) problems.push(`window ${i + 1} tab ${latePinned + 1} is pinned after unpinned tab ${firstLoose + 1}; pinned tabs come first`);
     const ended = new Set<number>();
     w.tabs.forEach((t, j) => {
       const where = `window ${i + 1} tab ${j + 1}`;
       const before = j > 0 ? w.tabs[j - 1]?.group : null;
       if (before !== null && before !== undefined && before !== t?.group) ended.add(before);
       if (typeof t?.url !== "string" || !t.url || typeof t.title !== "string" || typeof t.pinned !== "boolean" || typeof t.active !== "boolean") problems.push(`${where} is not a tab: ${JSON.stringify(t)}`);
-      else if (!restorableUrl(t.url)) problems.push(`${where} has URL ${JSON.stringify(t.url)}, which restore does not open (only about:blank and ${RESTORABLE_SCHEMES.join(", ")})`);
+      else if (!restorableUrl(t.url)) problems.push(`${where} has URL ${JSON.stringify(t.url)}, which restore does not open (only about:blank, ${RESTORABLE_SCHEMES.join(", ")} written with "//", and of chrome:// only ${RESTORABLE_CHROME_PAGES.join(", ")})`);
       else if (t.group !== null && !(Number.isInteger(t.group) && t.group >= 0 && t.group < groups.length)) problems.push(`${where} (${t.url}) names group ${JSON.stringify(t.group)}, which does not exist`);
       else if (t.group !== null) {
         used.add(t.group);

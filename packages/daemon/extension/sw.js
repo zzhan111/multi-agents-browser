@@ -109,33 +109,47 @@ async function reconcile(snap) {
   });
 
   // 2. A tab for every snapshot tab: one already showing its URL (in its window first), else a new one.
+  //    Nothing is closed yet, so when Chrome refuses one, the tabs opened and moved so far are put
+  //    back and the browser shows what it showed before.
   const placed = [];
-  for (const [i, sw] of snap.windows.entries()) {
-    const ids = [];
-    for (const st of sw.tabs) {
-      if (winFor[i] === null) {
-        const w = await chrome.windows.create({ url: st.url, focused: false, type: sw.type === "popup" ? "popup" : "normal" });
-        winFor[i] = w.id;
-        done.windowsCreated++;
-        done.created++;
-        ids.push(w.tabs[0].id);
-        taken.add(w.tabs[0].id);
-        continue;
+  const opened = [];
+  const movedFrom = [];
+  try {
+    for (const [i, sw] of snap.windows.entries()) {
+      const ids = [];
+      for (const st of sw.tabs) {
+        if (winFor[i] === null) {
+          const w = await chrome.windows.create({ url: st.url, focused: false, type: sw.type === "popup" ? "popup" : "normal" });
+          winFor[i] = w.id;
+          opened.push(w.tabs[0].id);
+          done.windowsCreated++;
+          done.created++;
+          ids.push(w.tabs[0].id);
+          taken.add(w.tabs[0].id);
+          continue;
+        }
+        let tab = all.find((t) => !taken.has(t.id) && t.windowId === winFor[i] && urlOf(t) === st.url)
+          ?? all.find((t) => !taken.has(t.id) && urlOf(t) === st.url);
+        if (tab && tab.windowId !== winFor[i]) {
+          const { windowId, index } = await chrome.tabs.get(tab.id);
+          await chrome.tabs.move(tab.id, { windowId: winFor[i], index: -1 });
+          movedFrom.push({ id: tab.id, windowId, index });
+          done.moved++;
+        }
+        if (!tab) {
+          tab = await chrome.tabs.create({ windowId: winFor[i], url: st.url, active: false });
+          opened.push(tab.id);
+          done.created++;
+        }
+        taken.add(tab.id);
+        ids.push(tab.id);
       }
-      let tab = all.find((t) => !taken.has(t.id) && t.windowId === winFor[i] && urlOf(t) === st.url)
-        ?? all.find((t) => !taken.has(t.id) && urlOf(t) === st.url);
-      if (tab && tab.windowId !== winFor[i]) {
-        await chrome.tabs.move(tab.id, { windowId: winFor[i], index: -1 });
-        done.moved++;
-      }
-      if (!tab) {
-        tab = await chrome.tabs.create({ windowId: winFor[i], url: st.url, active: false });
-        done.created++;
-      }
-      taken.add(tab.id);
-      ids.push(tab.id);
+      placed.push(ids);
     }
-    placed.push(ids);
+  } catch (err) {
+    if (opened.length) await chrome.tabs.remove(opened).catch(() => {});
+    for (const { id, windowId, index } of movedFrom.reverse()) await chrome.tabs.move(id, { windowId, index }).catch(() => {});
+    throw new Error(`${err?.message ?? err} (nothing was changed: the ${opened.length} tab(s) opened for the snapshot were closed again)`);
   }
 
   // 3. Close what the snapshot does not have (after creating, so no window empties early).

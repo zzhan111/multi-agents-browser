@@ -211,5 +211,39 @@ await runBatch4(async (h) => {
     }
   });
 
+  await h.check("B8r7 item 4 (CLI and MCP): the 7 snapshots that got past a69515f's check are refused, and no tab changes", async () => {
+    // The blob: tab of the check before would make every snapshot here unusable on its own.
+    for (const t of (await h.spy.pages()).filter((p) => p.url.startsWith("blob:"))) await h.spy.send("Target.closeTarget", { targetId: t.targetId });
+    for (let i = 0; i < 50 && (await h.spy.pages()).some((p) => p.url.startsWith("blob:")); i++) await sleep(100);
+    const taken = await cli.raw(["tab", "snapshot"]);
+    const good = JSON.parse(readFileSync(taken.snapshotFile, "utf8"));
+    const main = good.windows.findIndex((w) => w.tabs.length === Math.max(...good.windows.map((x) => x.tabs.length)));
+    const url = (t) => ({ ...t, url: u("ok-1") });
+    const bad = {
+      "new_04 popup with a group": (s) => { s.groups = [s.groups[0]]; s.windows = [{ type: "popup", state: "normal", focused: true, tabs: [{ ...url(s.windows[main].tabs[0]), active: true, pinned: false, group: 0 }] }]; },
+      "new_07 chrome://": (s) => { s.windows[main].tabs.splice(1, 0, { url: "chrome://", title: "x", pinned: false, active: false, group: null }); },
+      "new_08 chrome://quit": (s) => { s.windows[main].tabs.splice(1, 0, { url: "chrome://quit", title: "x", pinned: false, active: false, group: null }); },
+      "new_09 chrome://inducebrowsercrashforrealz": (s) => { s.windows[main].tabs.splice(1, 0, { url: "chrome://inducebrowsercrashforrealz", title: "x", pinned: false, active: false, group: null }); },
+      "new_01 unpinned before pinned": (s) => { s.windows[main].tabs.push({ url: u("late-pin"), title: "x", pinned: true, active: false, group: null }); },
+      "new_02 popup with two tabs": (s) => { s.windows.push({ type: "popup", state: "normal", focused: false, tabs: [{ url: u("p1"), title: "p1", pinned: false, active: true, group: null }, { url: u("p2"), title: "p2", pinned: false, active: false, group: null }] }); },
+      "new_06 chrome:settings": (s) => { s.windows[main].tabs.splice(1, 0, { url: "chrome:settings", title: "x", pinned: false, active: false, group: null }); },
+    };
+    const pages = async () => (await h.spy.pages()).map((t) => t.url).sort();
+    const [layoutBefore, pagesBefore, kept] = [await layout(), await pages(), pid()];
+    for (const [what, change] of Object.entries(bad)) {
+      const s = structuredClone(good);
+      change(s);
+      const file = join(h.home, `bad-${what.split(" ")[0]}.json`);
+      writeFileSync(file, JSON.stringify(s));
+      for (const [name, run] of [["CLI", () => cli.raw(["tab", "restore", file])], ["MCP", () => mcp.try("tab_snapshot", { command: "restore", file })]]) {
+        const r = await run();
+        assert.equal(r.success, false, `${what} via ${name}: ${JSON.stringify(r)}`);
+        assert.match(JSON.stringify(r), /not (a )?usable/, `${what} via ${name}: ${JSON.stringify(r)}`);
+        assert.deepEqual([await layout(), await pages(), pid()], [layoutBefore, pagesBefore, kept], `${what} via ${name}: no tab changed`);
+      }
+      console.log(`  ${what}: refused (CLI and MCP), ${pagesBefore.length} tabs as they were`);
+    }
+  });
+
   await h.check("no process of this run connected to the user's browsers' ports or ran the real systemctl (scripts/lib/test-guard.mjs)", () => guardClean());
 }, { ownBrowser: true });

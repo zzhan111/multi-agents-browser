@@ -72,3 +72,24 @@ test("restore on a browser that already matches changes nothing", async () => {
   assert.deepEqual(f.log.slice(done), []);
   assert.deepEqual(shown(await api.snapshot()), shown(SNAPSHOT));
 });
+
+// B8r7 item 4: Chrome refuses some URLs only when the tab is opened. The tabs restore opened and
+// moved before that are put back, and the user's tabs stay as they were.
+test("restore that Chrome refuses halfway leaves the browser as it was", async () => {
+  const f = fakeChrome();
+  f.setup([
+    [["https://mail.example/", null, true], ["https://a.example/1", "work"], ["https://user.example/", null]],
+    [["https://c.example/1", null], ["https://loose.example/x", null], ["https://user.example/2", null]],
+  ], { work: { title: "工作", color: "red", collapsed: false } });
+  const chrome = f.chrome as { tabs: { create(p: { url: string }): Promise<unknown> } };
+  const create = chrome.tabs.create;
+  chrome.tabs.create = async (p) => {
+    if (p.url === "https://loose.example/y") throw new Error("I'm sorry. I'm afraid I can't do that.");
+    return create(p);
+  };
+  (globalThis as { chrome?: unknown }).chrome = f.chrome;
+  const before = shown(await api.snapshot());
+  await assert.rejects(api.reconcile(SNAPSHOT), /afraid I can't do that.*nothing was changed: the 2 tab\(s\) opened/);
+  assert.ok(f.log.includes("create https://a.example/2"), `it had opened tabs before the refusal:\n${f.log.join("\n")}`);
+  assert.deepEqual(shown(await api.snapshot()), before, f.log.join("\n"));
+});
