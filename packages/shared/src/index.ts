@@ -254,6 +254,7 @@ export {
   saveTabSnapshot,
   snapshotProblems,
   restorableUrl,
+  RESTORABLE_CHROME_PAGES,
   RESTORABLE_SCHEMES,
   type SnapshotGroup,
   type SnapshotTab,

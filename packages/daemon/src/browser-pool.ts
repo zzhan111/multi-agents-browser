@@ -45,6 +45,7 @@ import {
   loadTabSnapshot,
   snapshotProblems,
   restorableUrl,
+  RESTORABLE_CHROME_PAGES,
   RESTORABLE_SCHEMES,
   windowsStealth,
   writePersistedBrowserMode,
@@ -1877,13 +1878,14 @@ export class BrowserPool {
     if (lost.length) {
       const list = lost.map((t) => {
         const id = (t.targetId && this.tabManager.getShortId(t.targetId)) ?? t.targetId ?? "?";
-        const scheme = /^[a-z][a-z0-9+.-]*:/i.exec(t.url)?.[0] ?? t.url.slice(0, 20);
+        // A chrome: page is named by its URL: the scheme alone does not say why it is refused.
+        const scheme = t.url.startsWith("chrome:") ? t.url.slice(0, 80) : /^[a-z][a-z0-9+.-]*:/i.exec(t.url)?.[0] ?? t.url.slice(0, 20);
         return `tab ${id} ${JSON.stringify(t.title)} (${scheme})`;
       });
       throw new HintedError(
         "unrestorable_tabs",
         `${lost.length} tab(s) could not be opened again after the restart: ${list.join("; ")}; the browser was not closed`,
-        `这些标签重启后打不开（只能恢复 about:blank 和 ${RESTORABLE_SCHEMES.join("、")}），所以没有重启，浏览器保持原样：${list.join("；")}。请先关掉这些标签，再重启。`,
+        `这些标签重启后打不开（只能恢复 about:blank、${RESTORABLE_SCHEMES.filter((x) => x !== "chrome:").join("、")}，以及 chrome://<页面>/，页面只限 ${RESTORABLE_CHROME_PAGES.join("、")}），所以没有重启，浏览器保持原样：${list.join("；")}。请先关掉这些标签，再重启。`,
         "ma-browser tab list",
       );
     }

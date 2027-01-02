@@ -186,32 +186,40 @@ const WINDOW_STATES = new Set(["normal", "minimized", "maximized", "fullscreen",
 export const RESTORABLE_SCHEMES = ["http:", "https:", "chrome:", "file:", "chrome-extension:"];
 
 /**
- * Chrome's own pages restore opens again. Any other chrome:// page is refused: some end or crash
- * the browser (quit, restart, inducebrowsercrashforrealz, kill, hang) and the extension API refuses others.
+ * Chrome's own pages restore opens again, each only as chrome://<page>/. Any other chrome:// page or
+ * path is refused: some end or crash the browser (quit, restart, inducebrowsercrashforrealz, kill,
+ * hang), the extension API refuses others, and help and inspect open under another URL.
  */
 export const RESTORABLE_CHROME_PAGES = [
   "about", "accessibility", "apps", "bookmarks", "chrome-urls", "components", "credits", "downloads", "extensions",
-  "flags", "gpu", "help", "history", "inspect", "management", "net-internals", "new-tab-page", "newtab",
+  "flags", "gpu", "history", "management", "net-internals", "new-tab-page", "newtab",
   "password-manager", "policy", "settings", "system", "terms", "version", "whats-new",
 ];
 
 /**
  * Whether restore may open `url`: a web page, a local file, a blank tab, one of Chrome's pages above
- * or an extension's page. The URL must be written as Chrome writes it, scheme and "//" in lower case
- * ("chrome:settings" and "HTTPS://a/" are refused: Chrome would open them under another URL).
+ * or an extension's page. The URL must be exactly as Chrome writes it: the WHATWG parser gives back
+ * the same string (so no blank or control character, no "..", no upper-case scheme, no missing "//"),
+ * with no user name or password, and for chrome:, file: and chrome-extension: no port. An extension
+ * page needs its 32-letter ID and a path.
  */
 export function restorableUrl(url: string): boolean {
   if (url === "about:blank") return true;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0020\u007f]/.test(url)) return false;
   let u: URL;
   try {
     u = new URL(url);
   } catch {
     return false;
   }
-  if (!RESTORABLE_SCHEMES.includes(u.protocol) || !url.startsWith(`${u.protocol}//`)) return false;
-  if (u.protocol === "chrome:") return RESTORABLE_CHROME_PAGES.includes(u.hostname);
-  if (u.protocol === "chrome-extension:") return /^[a-p]{32}$/.test(u.hostname);
-  return u.protocol === "file:" || u.hostname !== "";
+  if (u.href !== url || !RESTORABLE_SCHEMES.includes(u.protocol) || !url.startsWith(`${u.protocol}//`)) return false;
+  if (u.username || u.password || u.pathname.split("/").includes("..")) return false;
+  if (u.protocol === "http:" || u.protocol === "https:") return u.hostname !== "";
+  if (u.port) return false;
+  if (u.protocol === "chrome:") return RESTORABLE_CHROME_PAGES.includes(u.hostname) && url === `chrome://${u.hostname}/`;
+  if (u.protocol === "chrome-extension:") return /^[a-p]{32}$/.test(u.hostname) && u.pathname.length > 1;
+  return true;
 }
 
 /**
@@ -254,7 +262,7 @@ export function snapshotProblems(data: unknown): string[] {
       const before = j > 0 ? w.tabs[j - 1]?.group : null;
       if (before !== null && before !== undefined && before !== t?.group) ended.add(before);
       if (typeof t?.url !== "string" || !t.url || typeof t.title !== "string" || typeof t.pinned !== "boolean" || typeof t.active !== "boolean") problems.push(`${where} is not a tab: ${JSON.stringify(t)}`);
-      else if (!restorableUrl(t.url)) problems.push(`${where} has URL ${JSON.stringify(t.url)}, which restore does not open (only about:blank, ${RESTORABLE_SCHEMES.join(", ")} written with "//", and of chrome:// only ${RESTORABLE_CHROME_PAGES.join(", ")})`);
+      else if (!restorableUrl(t.url)) problems.push(`${where} has URL ${JSON.stringify(t.url)}, which restore does not open (only about:blank, ${RESTORABLE_SCHEMES.join(", ")} written exactly as Chrome writes them, and of chrome:// only chrome://<page>/ for ${RESTORABLE_CHROME_PAGES.join(", ")})`);
       else if (t.group !== null && !(Number.isInteger(t.group) && t.group >= 0 && t.group < groups.length)) problems.push(`${where} (${t.url}) names group ${JSON.stringify(t.group)}, which does not exist`);
       else if (t.group !== null) {
         used.add(t.group);

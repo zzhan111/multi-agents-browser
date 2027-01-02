@@ -461,13 +461,13 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
     const f = await fixture({
       native: true,
       targets: [page("OLD_A111", "https://app.example.com/a"), page("OLD_B222", "about:blank"),
-        page("OLD_C333", "about:blank"), page("OLD_D444", "chrome://newtab")],
+        page("OLD_C333", "about:blank"), page("OLD_D444", "chrome://newtab/")],
       restored: [page("NEW_9001", "https://app.example.com/a"), page("NEW_9002", "https://unrelated.example.com/")],
     });
     try {
       const expected = new Map<string, { url: string; bbTabId: unknown }>();
       for (const [shortId, url] of [["a111", "https://app.example.com/a"], ["b222", "about:blank"],
-        ["c333", "about:blank"], ["d444", "chrome://newtab"]]) {
+        ["c333", "about:blank"], ["d444", "chrome://newtab/"]]) {
         const claim = await f.post({ action: "tab_claim", tabId: shortId });
         assert.equal(claim.success, true);
         expected.set(shortId, { url, bbTabId: claim.data?.bbTabId });
@@ -497,7 +497,7 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       }
       assert.equal(targetIds.size, 4, "duplicate blank pages must remain distinct logical tabs");
       // Restore adds only: every snapshot tab opens anew, then every tab Chrome restored closes.
-      assert.deepEqual(f.replacements[0].createdUrls.sort(), ["https://app.example.com/a", "about:blank", "about:blank", "chrome://newtab"].sort());
+      assert.deepEqual(f.replacements[0].createdUrls.sort(), ["https://app.example.com/a", "about:blank", "about:blank", "chrome://newtab/"].sort());
       assert.deepEqual(f.replacements[0].closedUrls, ["https://app.example.com/a", "https://unrelated.example.com/"]);
       assert.equal(f.tabManager.allTabs().length, 4);
     } finally {
