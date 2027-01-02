@@ -4,6 +4,7 @@
 # None of them may end the managed browser: that is closeManagedBrowser in packages/daemon/src/browser-pool.ts, through Browser.close.
 # Test scripts end only their own children, or processes that name the run's own temporary home (ownGroup, endProcessesOf);
 # on omega every test also runs in its own user, network, PID and mount namespaces (scripts/lib/own-namespaces.mjs).
+packages/cli/src/daemon-manager.ts	process.kill(pid, 0);	signal 0: checks whether the process that listened on the daemon port still runs, ends nothing
 packages/cli/src/index.ts	process.kill(process.pid, signal);	the CLI itself, re-raising a signal after cleanup
 packages/daemon/src/browser-pool.ts	await this.main.browserCommand("Browser.close").catch(() => {});	closeManagedBrowser: the one close path of the managed browser, after its tab snapshot is checked
 packages/daemon/src/cdp-connection.ts	const abort = () => { ws.terminate(); reject(signal.reason); };	the daemon's own CDP WebSocket, not a process

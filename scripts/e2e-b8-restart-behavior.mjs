@@ -525,8 +525,8 @@ async function deploySystemdCase() {
 }
 
 /** Starts scripts/lib/stuck-daemon.mjs answering POST /shutdown as `mode` says; resolves once it listens. */
-async function stuckDaemon(env, mode = "200") {
-  const p = spawn(process.execPath, [join(repo, "scripts", "lib", "stuck-daemon.mjs")], { env: { ...env, STUCK_DAEMON_SHUTDOWN: mode }, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+async function stuckDaemon(env, mode = "200", more = {}) {
+  const p = spawn(process.execPath, [join(repo, "scripts", "lib", "stuck-daemon.mjs")], { env: { ...env, STUCK_DAEMON_SHUTDOWN: mode, ...more }, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
   await new Promise((r, j) => { p.stdout.once("data", r); p.once("exit", () => j(new Error("the stuck daemon exited"))); });
   daemonPids.add(p.pid);
   return p;
@@ -534,20 +534,29 @@ async function stuckDaemon(env, mode = "200") {
 const ended = async (p) => { if (p && p.exitCode === null && p.signalCode === null) { const gone = new Promise((r) => p.once("exit", r)); p.kill(); await gone; } };
 
 /**
- * B8r7 item 6: `daemon shutdown` exits 1 unless the daemon stopped. A daemon that answers 500,
- * drops the connection or never answers, and keeps its port, did not stop; one that drops the
- * connection as it exits did; a daemon.json whose port nobody listens on is "not running".
+ * B8r7 item 6, B8r8 F-3: `daemon shutdown` exits 1 unless the daemon's port is free and its process
+ * has exited. A daemon that answers 500, drops the connection or never answers, and keeps its port,
+ * did not stop; nor did one that closes its port and keeps running, nor one on the new daemon's port
+ * (BB_DAEMON_PORT) that a stale or missing daemon.json does not name. One that drops the connection
+ * as it exits did stop; a daemon.json whose port nobody listens on, with nothing on BB_DAEMON_PORT
+ * either, is "not running".
  */
 async function shutdownModesCase() {
   const h = await harness("shutdown-modes");
   const results = {};
-  for (const mode of ["500", "drop", "hang"]) {
-    const stuck = await stuckDaemon(h.env, mode);
+  const onPort = { STUCK_DAEMON_PORT: h.env.BB_DAEMON_PORT };
+  const cases = [["500"], ["drop"], ["hang"], ["close-stay", {}, /is free but pid \d+, which listened there, still runs/],
+    ["stale daemon.json", { ...onPort, STUCK_DAEMON_JSON: "stale" }, /is taken by pid \d+, but daemon.json names port \d+, so it could not be asked to stop/],
+    ["missing daemon.json", { ...onPort, STUCK_DAEMON_JSON: "missing" }, /is taken by pid \d+, but daemon.json is missing/]];
+  for (const [mode, more = {}, why = /The daemon did not stop/] of cases) {
+    rmSync(join(h.env.BB_BROWSER_HOME, "daemon.json"), { force: true });
+    const stuck = await stuckDaemon(h.env, more.STUCK_DAEMON_JSON ? "200" : mode, more);
     try {
       const t = Date.now();
       const r = await h.cli(["daemon", "shutdown"]);
       assert.equal(r.code, 1, `shutdown over a daemon that answers ${mode}: exit ${r.code}\n${r.out}`);
       assert.match(r.out, /The daemon did not stop/, `${mode}: ${r.out}`);
+      assert.match(r.out, why, `${mode}: ${r.out}`);
       assert.ok(alive(stuck.pid), `${mode}: the stuck daemon still runs`);
       results[mode] = { exit: r.code, seconds: Math.round((Date.now() - t) / 1000) };
     } finally { await ended(stuck); }
@@ -640,12 +649,31 @@ async function deployFailuresCase() {
   mkdirSync(unitDir, { recursive: true });
   chmodSync(unitDir, 0o555);
   try {
-    await step("install-linux.sh that cannot write its unit", "install-linux.sh", ["--prefix", prefix], {}, /install-linux: failed \(exit 1[;)]/, [/wrote the commands/, /replaced the read-only skill copy/]);
+    // B8r8 F-6: it names the write that failed, not the mkdir before it.
+    await step("install-linux.sh that cannot write its unit", "install-linux.sh", ["--prefix", prefix], {}, /install-linux: failed \(exit 1; the last command run: unit_text > "\$unit\.tmp\.\$\$"\)/, [/wrote the commands/, /replaced the read-only skill copy/]);
   } finally { chmodSync(unitDir, 0o755); }
   // `systemctl restart` fails.
   const failing = join(h.dir, "failing-systemctl.sh");
   writeFileSync(failing, `#!/bin/sh\ncase "$*" in *restart*) echo "Job for ma-browser-daemon.service failed" >&2; exit 1;; *is-active*) exit 3;; esac\nexit 0\n`, { mode: 0o755 });
   await step("install-linux.sh whose systemctl restart fails", "install-linux.sh", ["--prefix", prefix], { MA_BROWSER_SYSTEMCTL: `sh ${failing}` }, /install-linux: failed \(exit 1; the last command run: .*restart/, [/wrote the unit/, /enabled ma-browser-daemon/]);
+  // B8r8 F-5: a failed `magpie library sync` ends the run and says it changed the library.
+  writeFileSync(library, JSON.stringify({ mcp: [{ name: "ma-browser", command: "node", args: [join(clone, "packages", "mcp", "dist", "index.js")] }] }));
+  writeFileSync(join(h.dir, "magpie-fails.sh"), `#!/bin/sh\necho "$*" >> '${magpieLog}'\necho "magpie: sync failed" >&2\nexit 1\n`, { mode: 0o755 });
+  await step("install-linux.sh whose magpie library sync fails", "install-linux.sh", ["--no-systemd", "--prefix", prefix], { MA_BROWSER_MAGPIE: `sh ${join(h.dir, "magpie-fails.sh")}` },
+    /install-linux: failed \(exit 1; the last command run: "\$\{magpie_cmd\[@\]\}" library sync\)/, [/changed magpie's library/]);
+  // B8r8 F-4: the daemon on the port has the unit's MainPID, but says it is not running (P2) or
+  // runs an older commit (P3). Neither is this deploy's daemon.
+  const pidFile = join(h.dir, "main-pid");
+  const mainPid = join(h.dir, "mainpid-systemctl.sh");
+  writeFileSync(mainPid, `#!/bin/sh\ncase "$*" in *MainPID*) cat '${pidFile}';; *is-active*) exit 0;; esac\nexit 0\n`, { mode: 0o755 });
+  for (const [what, file, status] of [["P2: says it is not running", "install-linux.sh", { running: false }], ["P3: runs an older commit", "deploy-linux.sh", { commit: "a69515fce90ef415403fe0f1852e3a729f8df896" }]]) {
+    const old = await stuckDaemon(env, "200", { STUCK_DAEMON_STATUS: JSON.stringify(status) });
+    try {
+      writeFileSync(pidFile, `${old.pid}\n`);
+      await step(`${file}, the unit's MainPID answers but ${what}`, file, ["--prefix", prefix], { MA_BROWSER_SYSTEMCTL: `sh ${mainPid}` },
+        new RegExp(`${file.replace(".sh", "")}: ma-browser-daemon was restarted but its own daemon \\(MainPID ${old.pid}\\) did not answer as running commit [0-9a-f]{40} within 30 s`), [/restarted ma-browser-daemon/]);
+    } finally { await ended(old); }
+  }
   return { steps };
 }
 

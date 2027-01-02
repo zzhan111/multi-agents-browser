@@ -78,13 +78,14 @@ main() {
     echo $(( $(date +%s) + 60 )) > "$handover"
     "${systemctl[@]}" --user restart ma-browser-daemon
     did "restarted ma-browser-daemon"
-    # Up once the daemon answering is the unit's own (its MainPID): an old daemon still on the
-    # port answers too, and the unit's then fails with EADDRINUSE.
+    # Up once the daemon answering is the unit's own (its MainPID), says it runs and runs this
+    # commit: an old daemon still on the port answers too, and the unit's then fails with EADDRINUSE.
+    commit="$(git -C "$repo" rev-parse HEAD)"
     up=0
     for _ in $(seq 1 150); do
       main_pid="$("${systemctl[@]}" --user show -p MainPID --value ma-browser-daemon 2>/dev/null || true)"
       if [ -n "$main_pid" ] && [ "$main_pid" != 0 ] \
-        && MA_BROWSER_CONNECT_ONLY=1 "$prefix/bin/ma-browser" daemon status --json 2>/dev/null | grep -qx "  \"pid\": $main_pid,"; then
+        && MA_BROWSER_CONNECT_ONLY=1 "$prefix/bin/ma-browser" daemon status --json 2>/dev/null | "$prefix/lib/ma-browser/node" "$repo/scripts/install/daemon-up.mjs" "$main_pid" "$commit"; then
         up=1; break
       fi
       sleep 0.2
@@ -92,7 +93,7 @@ main() {
     rm -f "$handover"
     if [ "$up" != 1 ]; then
       reported=1
-      echo "deploy-linux: ma-browser-daemon was restarted but its own daemon (MainPID ${main_pid:-none}) did not answer within 30 s. Already done: $(already)." >&2
+      echo "deploy-linux: ma-browser-daemon was restarted but its own daemon (MainPID ${main_pid:-none}) did not answer as running commit $commit within 30 s. Already done: $(already)." >&2
       echo "  See: systemctl --user status ma-browser-daemon; journalctl --user -u ma-browser-daemon" >&2
       exit 1
     fi

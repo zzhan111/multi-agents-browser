@@ -2,7 +2,7 @@
  * Daemon manager - spawn, health-check, and communicate with the daemon process
  */
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
@@ -247,42 +247,99 @@ export async function daemonCommand(request: Request): Promise<Response> {
   }
 }
 
+/** Whether process `pid` still runs. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 /**
- * Stop the daemon via POST /shutdown, and return once its port is free (up to
- * 10 s): the daemon answers at once and lets the port go ~100 ms later, so a
- * service restarted right after this would otherwise fail with EADDRINUSE.
- * Returns false only when no daemon runs: no daemon.json, or nothing listens on its port.
- * Throws when the daemon did not stop: no answer in 5 s, an HTTP error or a dropped connection,
- * and its port still taken 10 s later (a daemon that dropped the connection as it ended is stopped).
+ * The pid of the process listening on loopback `port`: from `ss` on Linux and `netstat -ano` on
+ * Windows (no PowerShell module to load, and its columns are not translated). Null when nothing
+ * listens there or the system does not say.
+ */
+function listenerPid(port: number): Promise<number | null> {
+  const [cmd, args] = process.platform === "win32" ? ["netstat", ["-ano", "-p", "TCP"]] : ["ss", ["-Hltnp", `sport = :${port}`]];
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout: 5_000, windowsHide: true }, (_err, out) => {
+      for (const line of String(out ?? "").split(/\r?\n/)) {
+        const f = line.trim().split(/\s+/);
+        // Linux: "LISTEN 0 511 127.0.0.1:19824 0.0.0.0:* users:(("node",pid=123,fd=21))".
+        // Windows: "TCP 127.0.0.1:19824 0.0.0.0:0 LISTENING 123"; a listener's remote end is port 0.
+        const pid = process.platform === "win32"
+          ? (f[0] === "TCP" && f[1]?.endsWith(`:${port}`) && /:0$/.test(f[2] ?? "") ? Number(f[4]) : NaN)
+          : (f[3]?.endsWith(`:${port}`) ? Number(/pid=(\d+)/.exec(line)?.[1]) : NaN);
+        if (pid > 0) return resolve(pid);
+      }
+      resolve(null);
+    });
+  });
+}
+
+/**
+ * Stop the daemon via POST /shutdown. It has stopped only when its port is free and the process
+ * that listened there has exited (up to 15 s): the daemon answers at once, lets the port go about
+ * 100 ms later and exits once its browsers are closed. The port is the one daemon.json names and
+ * the one a new daemon takes (BB_DAEMON_PORT, else the default), so a stale or missing daemon.json
+ * does not hide a daemon that still listens.
+ * Returns false only when no daemon runs: nothing listens on either port.
+ * Throws when it did not stop: an HTTP error, no answer in 5 s or a dropped connection, and the
+ * port still taken or its process still running 15 s later; or a daemon on the new daemon's port
+ * that daemon.json does not name, which cannot be asked to stop.
  */
 export async function stopDaemon(): Promise<boolean> {
   const info = cachedInfo ?? (await readDaemonJson());
-  if (!info) return false;
-  let failed: unknown = null;
-  try {
-    await httpJson("POST", "/shutdown", info);
-  } catch (error) {
-    if ((error as { code?: string }).code === "ECONNREFUSED" && !info.remote) return false;
-    failed = error;
-  }
-  const notStopped = (why: string) => hintedError(
+  const notStopped = (port: number, why: string) => hintedError(
     "daemon_busy",
     `The daemon did not stop: ${why}`,
-    `daemon 没有退出，端口 ${info.port} 上的旧 daemon 可能还在运行；没有当作已停止。先看它的状态，结束它后再重试。`,
+    `daemon 没有退出，端口 ${port} 上的旧 daemon 可能还在运行；没有当作已停止。先看它的状态，结束它后再重试。`,
     "ma-browser daemon status",
   );
-  // A remote daemon's port here is an ssh forward, which stays open: its answer is all there is.
-  if (failed && info.remote) throw notStopped(failed instanceof Error ? failed.message : String(failed));
+  if (info?.remote) {
+    // A remote daemon's port here is an ssh forward, which stays open: its answer is all there is.
+    try {
+      await httpJson("POST", "/shutdown", info);
+    } catch (error) {
+      throw notStopped(info.port, error instanceof Error ? error.message : String(error));
+    }
+    daemonReady = false;
+    cachedInfo = null;
+    return true;
+  }
+  const ports = [...new Set([info?.port, Number(process.env.BB_DAEMON_PORT) || DAEMON_PORT].filter((p): p is number => !!p))];
+  const listening: Array<{ port: number; pid: number | null }> = [];
+  for (const port of ports) {
+    if (await portTaken(port)) listening.push({ port, pid: (await listenerPid(port)) ?? (port === info?.port ? info.pid : null) });
+  }
+  if (!listening.length) return false;
+  const unnamed = listening.find((l) => l.port !== info?.port);
+  if (unnamed) {
+    throw notStopped(unnamed.port, `127.0.0.1:${unnamed.port} is taken${unnamed.pid ? ` by pid ${unnamed.pid}` : ""}, but daemon.json ${info ? `names port ${info.port}` : "is missing"}, so it could not be asked to stop`);
+  }
+  let failed: unknown = null;
+  try {
+    await httpJson("POST", "/shutdown", info!);
+  } catch (error) {
+    failed = error;
+  }
   daemonReady = false;
   cachedInfo = null;
-  for (const deadline = Date.now() + 10_000; !info.remote && (await portTaken(info.port)); ) {
+  const [{ port, pid }] = listening;
+  for (const deadline = Date.now() + 15_000; ; ) {
+    const taken = await portTaken(port);
+    const running = pid !== null && alive(pid);
+    if (!taken && !running) return true;
     if (Date.now() >= deadline) {
       const asked = failed ? `asking it failed (${failed instanceof Error ? failed.message : String(failed)})` : "it was asked to";
-      throw notStopped(`${asked}, and 127.0.0.1:${info.port} was still taken 10 s later`);
+      const still = taken ? `127.0.0.1:${port} was still taken` : `127.0.0.1:${port} is free but pid ${pid}, which listened there, still runs`;
+      throw notStopped(port, `${asked}, and ${still} 15 s later`);
     }
     await new Promise((r) => setTimeout(r, 50));
   }
-  return true;
 }
 
 /**
