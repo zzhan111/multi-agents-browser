@@ -249,8 +249,10 @@ export {
 export { MAX_GROUP_NAME, defaultGroupName, projectNameFor } from "./project-name.js";
 export {
   compareTabSnapshots,
+  differencesFromBrowser,
   loadTabSnapshot,
   saveTabSnapshot,
+  snapshotProblems,
   type SnapshotGroup,
   type SnapshotTab,
   type SnapshotWindow,

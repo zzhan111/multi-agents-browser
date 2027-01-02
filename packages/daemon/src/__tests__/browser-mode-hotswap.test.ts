@@ -12,7 +12,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type WebSocket from "ws";
@@ -31,6 +31,10 @@ interface FakeTarget {
   type: string;
   title: string;
   url: string;
+  pinned?: boolean;
+  active?: boolean;
+  /** Index into the fake's `groups`. */
+  group?: number | null;
 }
 
 interface FakeCdpHandle {
@@ -55,6 +59,9 @@ function startFakeBrowser(opts: {
   userAgent: string;
   initialTargets: FakeTarget[];
   extension?: boolean;
+  groups?: Array<{ title: string; color: string; collapsed: boolean }>;
+  /** Called on each snapshot read, before it is answered (a page that changes its title). */
+  onSnapshot?: (targets: FakeTarget[]) => void;
 }): Promise<FakeCdpHandle> {
   return new Promise((resolve) => {
     const targets: FakeTarget[] = opts.initialTargets.map((t) => ({ ...t }));
@@ -70,7 +77,9 @@ function startFakeBrowser(opts: {
     };
     const extensionCall = (method: string, args: Json[]): unknown => {
       if (method === "snapshot") {
-        return { windows: [{ type: "normal", state: "normal", focused: true, tabs: pages().map((t) => ({ url: t.url, title: t.title, pinned: false, active: false, group: null, targetId: t.targetId })) }], groups: [] };
+        opts.onSnapshot?.(targets);
+        const tabs = pages().map((t) => ({ url: t.url, title: t.title, pinned: Boolean(t.pinned), active: Boolean(t.active), group: t.group ?? null, targetId: t.targetId }));
+        return { windows: [{ type: "normal", state: "normal", focused: true, tabs }], groups: structuredClone(opts.groups ?? []) };
       }
       if (method === "reconcile") {
         const snap = args[0] as { windows: Array<{ tabs: Array<{ url: string }> }> };
@@ -241,6 +250,8 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
     extension?: boolean;
     targets?: FakeTarget[];
     restored?: FakeTarget[];
+    groups?: Array<{ title: string; color: string; collapsed: boolean }>;
+    onSnapshot?: (targets: FakeTarget[]) => void;
     forceManaged?: boolean;
     native?: boolean;
     driver?: WindowModeDriver;
@@ -253,6 +264,8 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       userAgent: opts.native ? "HeadlessChrome/131" : "Chrome/131",
       initialTargets: original,
       extension: opts.extension,
+      groups: opts.groups,
+      onSnapshot: opts.onSnapshot,
     });
     writeFileSync(join(browserDir, "browser-pid"), String(process.pid));
     writeFileSync(join(browserDir, "cdp-port"), String(oldBrowser.port));
@@ -268,6 +281,7 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
         const replacement = await startFakeBrowser({
           userAgent: "Chrome/131",
           initialTargets: opts.restored ?? original.map((t, i) => ({ ...t, targetId: `NEW_${9000 + i}` })),
+          groups: opts.groups,
         });
         replacements.push(replacement);
         writeFileSync(join(browserDir, "cdp-port"), String(replacement.port));
@@ -510,6 +524,116 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       }
     });
   }
+
+  // closeManagedBrowser: what is on disk at the moment Browser.close is sent, read when the call is
+  // made (not when the frame arrives), against what the browser being closed shows.
+  const WORK = [{ title: "work", color: "blue", collapsed: false }];
+  const layout = (): FakeTarget[] => [
+    { ...page("OLD_A111", "https://app.example.com/a"), title: "Inbox", pinned: true },
+    { ...page("OLD_B222", "https://app.example.com/b"), title: "Board", active: true, group: 0 },
+    { ...page("OLD_C333", "https://app.example.com/c"), title: "Chat", group: 0 },
+  ];
+  /** Each Browser.close call: "ok", or what was wrong with the newest before-restart file then. */
+  function watchCloses(f: Awaited<ReturnType<typeof fixture>>, since: () => number, closing: () => FakeCdpHandle): string[] {
+    const seen: string[] = [];
+    const send = f.cdp.browserCommand.bind(f.cdp);
+    f.cdp.browserCommand = ((method: string, ...rest: unknown[]) => {
+      if (method === "Browser.close") {
+        try {
+          const dir = join(testHome, "backups");
+          const files = existsSync(dir) ? readdirSync(dir).flatMap((d) => readdirSync(join(dir, d)).filter((n) => n.endsWith("-before-restart.json")).map((n) => join(dir, d, n))).sort() : [];
+          assert.ok(files.length, "no before-restart snapshot on disk");
+          const file = JSON.parse(readFileSync(files.at(-1)!, "utf8")) as { version: number; takenAt: string; browser: string; windows: Array<{ type: string; state: string; tabs: FakeTarget[] }>; groups: typeof WORK };
+          assert.equal(file.version, 1);
+          assert.ok(Date.parse(file.takenAt) >= since(), `taken at ${file.takenAt}, before the command`);
+          assert.equal(file.browser, f.cdp.browserId);
+          const shown = (groups: typeof WORK, tabs: FakeTarget[]) => tabs.map((t) => [t.url, t.title, Boolean(t.pinned), Boolean(t.active), t.group === null || t.group === undefined ? null : groups[t.group] ?? `missing group ${t.group}`]);
+          assert.deepEqual(file.windows.map((w) => [w.type, w.state]), [["normal", "normal"]]);
+          assert.deepEqual(shown(file.groups, file.windows[0].tabs), shown(WORK, closing().targets.filter((t) => t.type === "page")));
+          seen.push("ok");
+        } catch (err) {
+          seen.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+      return send(method, ...(rest as []));
+    }) as typeof f.cdp.browserCommand;
+    return seen;
+  }
+
+  it("closes the browser only once a fresh snapshot of what it shows is on disk, restart after restart", async () => {
+    const f = await fixture({ native: true, targets: layout(), groups: WORK });
+    let t0 = 0;
+    const closes = watchCloses(f, () => t0, () => f.replacements.at(-1) ?? f.oldBrowser);
+    try {
+      t0 = Date.now();
+      const first = await f.post({ action: "browser_mode", modeAction: "restart" });
+      assert.equal(first.success, true, JSON.stringify(first));
+      // The browser changed before the next restart: its snapshot must show the change.
+      const now = f.replacements[0].targets.filter((t) => t.type === "page");
+      now[1].title = "Board (3)";
+      [now[1].active, now[2].active] = [false, true];
+      t0 = Date.now();
+      const second = await f.post({ action: "browser_mode", modeAction: "restart" });
+      assert.equal(second.success, true, JSON.stringify(second));
+      assert.deepEqual(closes, ["ok", "ok"]);
+      assert.deepEqual([f.oldBrowser.browserClosedCount, f.replacements[0].browserClosedCount], [1, 1]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("leaves the browser running when its snapshot never matches a second reading", async () => {
+    let reads = 0;
+    const f = await fixture({ native: true, targets: layout(), groups: WORK, onSnapshot: (t) => { t[0].title = `Inbox (${++reads})`; } });
+    const dir = join(testHome, "backups");
+    const kept = () => existsSync(dir) ? readdirSync(dir).flatMap((d) => readdirSync(join(dir, d)).filter((n) => n.endsWith("-before-restart.json"))) : [];
+    const earlier = kept();
+    try {
+      const refused = await f.post({ action: "browser_mode", modeAction: "restart" }) as { success: boolean; code?: string; error?: string };
+      assert.equal(refused.success, false, JSON.stringify(refused));
+      assert.equal(refused.code, "snapshot_failed", JSON.stringify(refused));
+      assert.match(refused.error ?? "", /Inbox \(\d\)/);
+      assert.deepEqual([f.oldBrowser.browserClosedCount, f.replacements.length], [0, 0]);
+      assert.deepEqual(kept(), earlier, "a file that does not show the browser is not kept as its snapshot");
+    } finally {
+      await f.close();
+    }
+  });
+
+  it("tab restore refuses a broken snapshot before it changes anything", async () => {
+    const f = await fixture({ native: true, targets: layout(), groups: WORK });
+    const good = { version: 1, takenAt: new Date().toISOString(), browser: f.cdp.browserId, groups: WORK, windows: [{ type: "normal", state: "normal", focused: true, tabs: [
+      { url: "https://app.example.com/a", title: "Inbox", pinned: true, active: false, group: null },
+      { url: "https://app.example.com/b", title: "Board", pinned: false, active: true, group: 0 },
+    ] }] };
+    const broken: Array<[string, (s: typeof good) => void]> = [
+      ["a tab outside every group written as Chrome's -1", (s) => { (s.windows[0].tabs[0] as { group: number | null }).group = -1; }],
+      ["a group index past the groups", (s) => { (s.windows[0].tabs[0] as { group: number | null }).group = 99; }],
+      ["takenAt that is no time", (s) => { s.takenAt = "invalid"; }],
+      ["no browser", (s) => { s.browser = ""; }],
+      ["a window state Chrome has not", (s) => { s.windows[0].state = "broken"; }],
+      ["two active tabs", (s) => { s.windows[0].tabs[0].active = true; }],
+      ["a tab without its title", (s) => { delete (s.windows[0].tabs[1] as { title?: string }).title; }],
+      ["version 99", (s) => { (s as { version: number }).version = 99; }],
+    ];
+    try {
+      for (const [what, breakIt] of broken) {
+        const snap = structuredClone(good);
+        breakIt(snap);
+        const file = join(testHome, `broken-${broken.findIndex(([w]) => w === what)}.json`);
+        writeFileSync(file, JSON.stringify(snap));
+        const r = await f.post({ action: "tab_snapshot", snapshotCommand: "restore", path: file }) as { success: boolean; error?: string };
+        assert.equal(r.success, false, `${what}: ${JSON.stringify(r)}`);
+      }
+      assert.equal(f.oldBrowser.requests.filter((q) => q.expression?.includes('maTabGroups["reconcile"]')).length, 0, "nothing reconciled");
+      const file = join(testHome, "good.json");
+      writeFileSync(file, JSON.stringify(good));
+      const r = await f.post({ action: "tab_snapshot", snapshotCommand: "restore", path: file });
+      assert.equal(r.success, true, `the unbroken snapshot restores: ${JSON.stringify(r)}`);
+    } finally {
+      await f.close();
+    }
+  });
 
   it("mode restart restarts in the same mode, puts the tabs back and keeps their short IDs", async () => {
     const f = await fixture({

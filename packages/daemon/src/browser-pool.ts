@@ -12,10 +12,12 @@
  * Calls without a tab go to the caller's current tab's browser, then `main`.
  */
 
+import { unlinkSync } from "node:fs";
 import path from "node:path";
 import {
   browserIdFor,
   compareTabSnapshots,
+  differencesFromBrowser,
   errorResponse,
   currentManagedBrowserDir,
   isManagedDebugger,
@@ -40,6 +42,8 @@ import {
   resolveInitialBrowserMode,
   sameUserDataDir,
   saveTabSnapshot,
+  loadTabSnapshot,
+  snapshotProblems,
   windowsStealth,
   writePersistedBrowserMode,
   type BrowserDisplayMode,
@@ -151,6 +155,8 @@ export class BrowserPool {
   private stopped = false;
 
   private modeSwitchInFlight = false;
+  /** Browser.close sent by closeManagedBrowser since the daemon started (it logs each). */
+  private managedCloses = 0;
   private swapBarrier: Promise<void> | null = null;
   /** Complete admitted commands, including time spent outside CDP and in tab queues. */
   private readonly activeCommands = new Set<Promise<void>>();
@@ -699,6 +705,10 @@ export class BrowserPool {
     const conn = browser ? this.find(browser) : this.main;
     if (!conn?.connected || !(await this.mayExtend(conn))) {
       throw new HintedError("snapshot_failed", `Browser ${browser ?? this.main.browserId} cannot be restored`, "只有已连上、由 ma-browser 自己起的浏览器能按快照复原。", "ma-browser cdp list");
+    }
+    const problems = snapshotProblems(snapshot);
+    if (problems.length) {
+      throw new HintedError("snapshot_failed", `The snapshot is not usable: ${problems.join("; ")}`, "这个快照不完整或已损坏，没有按它复原，浏览器没有改动。", "ma-browser tab snapshot");
     }
     const result = await this.tabGroups.reconcile(conn, snapshot);
     const after = await this.saveTabSnapshot("after-restore", browser);
@@ -1831,6 +1841,62 @@ export class BrowserPool {
   }
 
   /**
+   * The one place the managed browser is closed: `scripts/check-repo.sh` allows `Browser.close`
+   * nowhere else, and every restart (mode restart, headed, headless, --native, --browser all or the
+   * main browser's ID, the tray's and the worker's toggles, which call them) goes through
+   * hotSwapMainBrowser to here. In order: save a tab snapshot and wait for the file, read the file
+   * back, check it (a snapshot tab restore accepts, taken after this call began, of this browser,
+   * every group a tab names present), read the browser again and check the file shows the same
+   * windows and tabs (URL, title, pinned, active, group), run `prepare`, then send Browser.close.
+   * A failed check throws a snapshot_failed HintedError and the browser is not closed; a page that
+   * changed between the two readings (a title that counts messages) gets two more tries.
+   */
+  private async closeManagedBrowser(prepare: (saved: TabSnapshot) => Promise<void>): Promise<{ snapshot: TabSnapshot; file: string }> {
+    const since = Date.now();
+    let problems: string[] = [];
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const { file } = await this.saveTabSnapshot("before-restart");
+      let saved: TabSnapshot;
+      try {
+        saved = loadTabSnapshot(file);
+      } catch (err) {
+        problems = [err instanceof Error ? err.message : String(err)];
+        break;
+      }
+      problems = [];
+      if (Date.parse(saved.takenAt) < since) problems.push(`it was taken at ${saved.takenAt}, before this close began`);
+      if (saved.browser !== this.main.browserId) problems.push(`it is of browser ${saved.browser}, not ${this.main.browserId}`);
+      if (problems.length) break;
+      let live: Pick<TabSnapshot, "windows" | "groups">;
+      try {
+        live = await this.tabGroups.snapshot(this.main);
+      } catch (err) {
+        if (err instanceof CommandCancelledError) throw err;
+        problems = [`the browser could not be read again: ${err instanceof Error ? err.message : String(err)}`];
+        break;
+      }
+      problems = differencesFromBrowser(saved, live);
+      if (!problems.length) {
+        await prepare(saved);
+        this.managedCloses++;
+        console.error(`[Daemon] Closing the managed browser ${this.main.browserId} (close ${this.managedCloses} of this daemon) after its snapshot ${file} was read back and matched the browser`);
+        noteManagedBrowserCloseRequested();
+        await this.main.browserCommand("Browser.close").catch(() => {});
+        return { snapshot: saved, file };
+      }
+      // The file does not show the browser: it must not be taken for a snapshot of it.
+      try { unlinkSync(file); } catch {}
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 300));
+    }
+    throw new HintedError(
+      "snapshot_failed",
+      `The snapshot taken before the close does not hold: ${problems.join("; ")}; the browser was not closed`,
+      "重启前拍的标签快照没通过核对（和浏览器里实际的标签对不上，或文件不完整），浏览器没有关，保持原样。",
+      "ma-browser tab snapshot",
+    );
+  }
+
+  /**
    * Restart ONLY the managed browser under the live daemon. The only path
    * that closes it: a complete tab snapshot is saved first, and without one
    * the browser is not touched (scripts/e2e-b8-restart-behavior.mjs tests every mode switch for
@@ -1866,31 +1932,32 @@ export class BrowserPool {
         throw new HintedError("mode_busy", "Mode switch cancelled: browser requests were still pending", "仍有浏览器请求在执行，已取消模式切换。等它们结束后再切换。", "ma-browser mode status");
       }
 
-      // 2. A complete snapshot first: when it cannot be taken this throws and
+      // 2. Snapshot, checked, then Browser.close: when any step fails this throws and
       //    nothing below runs, so the browser keeps running as it is.
-      const before = await this.saveTabSnapshot("before-restart");
-      const oldIds = before.snapshot.windows.map((w) => w.tabs.map((t) => t.targetId));
+      let oldIds: Array<Array<string | undefined>> = [];
       const viewports = new Map<string, TabViewport>();
-      for (const id of oldIds.flat()) {
-        const viewport = id ? this.viewports.get(id) : undefined;
-        if (id && viewport) viewports.set(id, viewport);
-      }
-      const oldPid = await this.resolveManagedPid();
+      let oldPid: number | null = null;
       const previousPort = this.main.port;
-
-      // 3. Persist target mode and close old browser while preserving TabState entries.
-      writePersistedBrowserMode(targetMode);
-      this.armStealthPopupGuard(false);
-      this.main.preservingTabsForSwap = true;
-      noteManagedBrowserCloseRequested();
-      await this.main.browserCommand("Browser.close").catch(() => {});
+      const before = await this.closeManagedBrowser(async (saved) => {
+        oldIds = saved.windows.map((w) => w.tabs.map((t) => t.targetId));
+        for (const id of oldIds.flat()) {
+          const viewport = id ? this.viewports.get(id) : undefined;
+          if (id && viewport) viewports.set(id, viewport);
+        }
+        oldPid = await this.resolveManagedPid();
+        // 3. Persist target mode; keep the TabState entries across the close.
+        writePersistedBrowserMode(targetMode);
+        this.armStealthPopupGuard(false);
+        this.main.preservingTabsForSwap = true;
+      });
       this.main.disconnect();
       this.cachedManagedPid = null;
       this.cachedManagedPort = null;
 
-      if (oldPid && isProcessAlive(oldPid)) {
+      const endedPid: number | null = oldPid;
+      if (endedPid && isProcessAlive(endedPid)) {
         const exitDeadline = Date.now() + 5_000;
-        while (isProcessAlive(oldPid) && Date.now() < exitDeadline) {
+        while (isProcessAlive(endedPid) && Date.now() < exitDeadline) {
           await new Promise((r) => setTimeout(r, 100));
         }
       }

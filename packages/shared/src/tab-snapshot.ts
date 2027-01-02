@@ -177,11 +177,75 @@ export function saveTabSnapshot(snapshot: TabSnapshot, label: string, home = pro
   return file;
 }
 
-/** Read a snapshot file, refusing anything that is not one. */
+const GROUP_COLORS = new Set(["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]);
+const WINDOW_TYPES = new Set(["normal", "popup", "panel", "app", "devtools"]);
+const WINDOW_STATES = new Set(["normal", "minimized", "maximized", "fullscreen", "locked-fullscreen"]);
+
+/**
+ * What makes `data` unusable as a version-1 snapshot, each as a sentence; empty when it is one.
+ * Restore and the browser's close both refuse a snapshot with any problem, before they change anything.
+ */
+export function snapshotProblems(data: unknown): string[] {
+  const s = data as Partial<TabSnapshot> | null;
+  if (!s || typeof s !== "object") return ["not a JSON object"];
+  const problems: string[] = [];
+  if (s.version !== 1) problems.push(`version is ${JSON.stringify(s.version)}, not 1`);
+  if (typeof s.takenAt !== "string" || Number.isNaN(Date.parse(s.takenAt))) problems.push(`takenAt ${JSON.stringify(s.takenAt)} is not a time`);
+  if (typeof s.browser !== "string" || !s.browser) problems.push("browser is empty");
+  if (!Array.isArray(s.groups)) problems.push("groups is not a list");
+  if (!Array.isArray(s.windows) || !s.windows.length) problems.push("no windows");
+  if (problems.length) return problems;
+  const groups = s.groups as SnapshotGroup[];
+  const used = new Set<number>();
+  groups.forEach((g, i) => {
+    if (typeof g?.title !== "string" || !GROUP_COLORS.has(g.color) || typeof g.collapsed !== "boolean") problems.push(`group ${i} is not a tab group: ${JSON.stringify(g)}`);
+  });
+  (s.windows as SnapshotWindow[]).forEach((w, i) => {
+    if (!WINDOW_TYPES.has(w?.type) || !WINDOW_STATES.has(w?.state) || typeof w?.focused !== "boolean") problems.push(`window ${i + 1} has type ${JSON.stringify(w?.type)}, state ${JSON.stringify(w?.state)}`);
+    if (!Array.isArray(w?.tabs) || !w.tabs.length) return void problems.push(`window ${i + 1} has no tabs`);
+    if (w.tabs.filter((t) => t?.active).length > 1) problems.push(`window ${i + 1} has more than one active tab`);
+    w.tabs.forEach((t, j) => {
+      const where = `window ${i + 1} tab ${j + 1}`;
+      if (typeof t?.url !== "string" || !t.url || typeof t.title !== "string" || typeof t.pinned !== "boolean" || typeof t.active !== "boolean") problems.push(`${where} is not a tab: ${JSON.stringify(t)}`);
+      else if (t.group !== null && !(Number.isInteger(t.group) && t.group >= 0 && t.group < groups.length)) problems.push(`${where} (${t.url}) names group ${JSON.stringify(t.group)}, which does not exist`);
+      else if (t.group !== null) used.add(t.group);
+    });
+  });
+  groups.forEach((_, i) => { if (!used.has(i)) problems.push(`group ${i} holds no tab`); });
+  return problems;
+}
+
+/**
+ * How `saved` differs from `live`, a second reading of the same browser: every window's type and
+ * state, and every tab's URL, title, pinning, whether it is the active one and its group (name,
+ * color, collapsed), in order. Empty when the file shows what the browser shows.
+ */
+export function differencesFromBrowser(saved: TabSnapshot, live: Pick<TabSnapshot, "windows" | "groups">): string[] {
+  const tab = (s: Pick<TabSnapshot, "groups">, t: SnapshotTab) => JSON.stringify([t.url, t.title, t.pinned, t.active, t.group === null ? null : s.groups[t.group]]);
+  const differences: string[] = [];
+  if (saved.windows.length !== live.windows.length) differences.push(`${saved.windows.length} window(s) saved, the browser has ${live.windows.length}`);
+  saved.windows.forEach((w, i) => {
+    const l = live.windows[i];
+    if (!l) return;
+    if (w.type !== l.type || w.state !== l.state) differences.push(`window ${i + 1} saved as ${w.type}/${w.state}, the browser shows ${l.type}/${l.state}`);
+    if (w.tabs.length !== l.tabs.length) differences.push(`window ${i + 1}: ${w.tabs.length} tab(s) saved, the browser has ${l.tabs.length}`);
+    w.tabs.forEach((t, j) => {
+      const lt = l.tabs[j];
+      if (lt && tab(saved, t) !== tab(live, lt)) differences.push(`window ${i + 1} tab ${j + 1}: saved ${tab(saved, t)}, the browser shows ${tab(live, lt)}`);
+    });
+  });
+  return differences;
+}
+
+/** Read a snapshot file, refusing anything that is not a complete version-1 snapshot (see snapshotProblems). */
 export function loadTabSnapshot(file: string): TabSnapshot {
-  const data = JSON.parse(readFileSync(file, "utf8")) as Partial<TabSnapshot>;
-  if (data.version !== 1 || !Array.isArray(data.windows) || !Array.isArray(data.groups)) {
-    throw new Error(`${file} is not a tab snapshot (version 1)`);
+  let data: unknown;
+  try {
+    data = JSON.parse(readFileSync(file, "utf8"));
+  } catch (err) {
+    throw new Error(`${file} is not a tab snapshot: ${err instanceof Error ? err.message : String(err)}`);
   }
+  const problems = snapshotProblems(data);
+  if (problems.length) throw new Error(`${file} is not a usable tab snapshot: ${problems.join("; ")}`);
   return data as TabSnapshot;
 }
