@@ -15,10 +15,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, connectSpy, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { savedGroupTitles } from "./lib/saved-tab-groups.mjs";
-import { ownGroup } from "./lib/e2e-sessions-harness.mjs";
+import { ownGroup, useOwnTmpdir } from "./lib/e2e-sessions-harness.mjs";
 import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
 await useOwnNamespaces();
+// Chromium keeps org.chromium.Chromium.* folders in TMPDIR, and item 4 ends it with SIGTERM.
+useOwnTmpdir();
 
 /** Per window, left to right: "path [pinned] group/color[/collapsed] | none", read with chrome.* directly. */
 const LAYOUT = `(async () => {
