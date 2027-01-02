@@ -120,7 +120,7 @@ public static class MaJob {
     IntPtr job = Open(name); var sb = new StringBuilder();
     try {
       var parents = Parents();
-      foreach (int m in Members(job)) if (m != self) sb.Append(m).Append('\t').Append(parents.ContainsKey(m) ? parents[m] : 0).Append('\n');
+      foreach (int m in Members(job)) if (m != self) sb.Append(m).Append('\\t').Append(parents.ContainsKey(m) ? parents[m] : 0).Append('\\n');
     } finally { CloseHandle(job); }
     return sb.ToString();
   }
