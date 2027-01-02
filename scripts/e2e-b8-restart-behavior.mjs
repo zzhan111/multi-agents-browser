@@ -492,8 +492,12 @@ async function deploySystemdCase() {
       assert.equal(Number(readFileSync(join(state, "ma-browser-daemon.pid"), "utf8")), next, `${what}: the unit's daemon serves`);
       assert.deepEqual(calls().filter((c) => c.startsWith('["(')), [], `${what}: the unit started at once, its port free`);
       await sleep(1500);
-      const daemons = processesWith([`BB_BROWSER_HOME=${h.env.BB_BROWSER_HOME}`]).filter((pid) => { try { return /daemon\.js/.test(readFileSync(`/proc/${pid}/cmdline`, "utf8")); } catch { return false; } });
-      assert.deepEqual(daemons, [next], `${what}: ${commands} commands during it, and only the unit's daemon runs`);
+      // The daemon before frees its port first and exits a little later (slower on CI runners):
+      // it may take up to 10 s. Any other daemon was started during the step, which must not be.
+      const others = () => processesWith([`BB_BROWSER_HOME=${h.env.BB_BROWSER_HOME}`]).filter((pid) => { try { return pid !== next && /daemon\.js/.test(readFileSync(`/proc/${pid}/cmdline`, "utf8")); } catch { return false; } });
+      for (let i = 0; i < 100 && others().includes(daemon); i++) await sleep(100);
+      const left = others().map((pid) => (pid === daemon ? `${pid} (the daemon before it, still running 10 s later)` : `${pid} (a daemon started during it)`));
+      assert.deepEqual(left, [], `${what}: ${commands} commands during it, and only the unit's daemon ${next} runs`);
       assert.equal(Number(readFileSync(join(state, "ma-browser-daemon.pid"), "utf8")), next, `${what}: the unit's daemon still serves after the commands`);
       browser ??= h.starts()[0]?.pid;
       assert.ok(browser, `${what}: the unit's daemon launched the browser`);
