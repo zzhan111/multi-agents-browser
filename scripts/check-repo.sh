@@ -25,24 +25,42 @@ fi
 # Closing the managed browser has one place, closeManagedBrowser in browser-pool.ts, which checks
 # the tab snapshot on disk first (batch 8). Two rules keep it the only one:
 #   - a quoted `Browser.close` appears in packages/ and bin/ only inside that function;
-#   - every line of a script (PowerShell, cmd, shell, bin/, everything under scripts/, every .mjs
-#     and .js) or of the packages' sources that ends a process (kill, pkill, killall, taskkill,
-#     Stop-Process, spps, .Kill(), Terminate, TerminateProcess, killTree, fuser -k,
-#     CloseMainWindow(), wmic ... delete) or names Browser.close is registered, word for word, in
-#     scripts/kill-sites.txt with what it ends. Only comment lines are skipped: a line that prints
-#     text counts too, since `echo x; kill y` or `Write-Output (Stop-Process ...)` end processes.
+#   - every line of a script or source file (.ts .mts .cts .js .mjs .cjs .ps1 .psm1 .cmd .bat .sh
+#     .lua .py, bin/, everything under scripts/; tests aside) that ends a process (kill, pkill,
+#     killall, taskkill, tskill, pskill, Stop-Process, spps, Remove-CimInstance, Remove-WmiObject,
+#     .Kill(), Terminate, TerminateProcess, killTree, fuser -k, CloseMainWindow(), wmic ... delete)
+#     or names Browser.close is registered, word for word, in scripts/kill-sites.txt with what it
+#     ends. Only comments are skipped: code() drops every /* */ and <# #> block, the end of one
+#     begun on an earlier line and the start of one left open, and a line is a comment only when
+#     what is left is empty or starts with #, //, *, rem or ::. A line that prints text counts too,
+#     since `echo x; kill y` or `Write-Output (Stop-Process ...)` end processes.
+code_awk='
+  function drop(s, op, cl,   a, b) {
+    b = index(s, cl); a = index(s, op)
+    if (b && (!a || b < a)) s = substr(s, b + length(cl))
+    while ((a = index(s, op)) > 0) {
+      b = index(substr(s, a + length(op)), cl)
+      if (!b) return substr(s, 1, a - 1)
+      s = substr(s, 1, a - 1) " " substr(s, a + length(op) + b - 1 + length(cl))
+    }
+    return s
+  }
+  function code(s) {
+    s = tolower(drop(drop(s, "/*", "*/"), "<#", "#>"))
+    return s ~ /^[[:space:]]*(#|\/\/|\*|rem([[:space:]]|$)|::|$)/ ? "" : s
+  }'
 closes="$(git grep -nE "['\"\`]Browser\.close['\"\`]" -- packages bin ':!**/__tests__/**' \
-  | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' \
   | awk -F: -v lo="$(grep -n 'private async closeManagedBrowser(' packages/daemon/src/browser-pool.ts | cut -d: -f1)" \
       -v hi="$(awk '/private async closeManagedBrowser\(/ { f = 1 } f && /^  }$/ { print NR; exit }' packages/daemon/src/browser-pool.ts)" \
-      '!($1 == "packages/daemon/src/browser-pool.ts" && $2 > lo && $2 < hi)' || true)"
-kill_files="$(git ls-files -- '*.ps1' '*.psm1' '*.cmd' '*.bat' '*.sh' '*.mjs' '*.js' 'bin/*' 'scripts/**' \
-    'packages/*/src/*.ts' 'packages/*/src/**/*.ts' ':!**/__tests__/**' ':!scripts/check-repo.sh' ':!scripts/kill-sites.txt')"
-found="$(printf '%s\n' "$kill_files" | while IFS= read -r f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 -r awk '
+      "$code_awk"'
+      { t = $0; sub(/^[^:]+:[0-9]+:/, "", t) }
+      code(t) ~ /browser\.close/ && !($1 == "packages/daemon/src/browser-pool.ts" && $2 > lo && $2 < hi)' || true)"
+kill_files="$(git ls-files -- '*.ts' '*.mts' '*.cts' '*.js' '*.mjs' '*.cjs' '*.ps1' '*.psm1' '*.cmd' '*.bat' '*.sh' '*.lua' '*.py' \
+    'bin/*' 'scripts/**' ':!**/__tests__/**' ':!scripts/check-repo.sh' ':!scripts/kill-sites.txt')"
+found="$(printf '%s\n' "$kill_files" | while IFS= read -r f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 -r awk "$code_awk"'
   {
-    line = tolower($0)
-    if (line ~ /^[[:space:]]*(#|\/\/|\/\*|\*|rem[[:space:]]|::|<#)/) next
-    if (line ~ /fuser[^|;]*-k|(^|[^a-z0-9_-])spps([^a-z0-9_-]|$)|closemainwindow[[:space:]]*\(|wmic[^|;]*[[:space:]]delete|browser\.close|(^|[^a-z0-9_-])(pkill|killall|taskkill|kill|stop-process|terminate|terminateprocess|killtree)([^a-z0-9_-]|$)/) {
+    line = code($0)
+    if (line ~ /fuser[^|;]*-k|(^|[^a-z0-9_-])spps([^a-z0-9_-]|$)|closemainwindow[[:space:]]*\(|wmic[^|;]*[[:space:]]delete|browser\.close|(^|[^a-z0-9_-])(pkill|killall|taskkill|tskill|pskill|kill|stop-process|remove-ciminstance|remove-wmiobject|terminate|terminateprocess|killtree)([^a-z0-9_-]|$)/) {
       t = $0; sub(/^[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t); print FILENAME "\t" t
     }
   }' | sort -u || true)"
@@ -61,11 +79,18 @@ fi
 
 # Every test entry point on Linux runs in its own namespaces (scripts/lib/own-namespaces.mjs): its
 # first statement after the imports is `await useOwnNamespaces();`, which refuses to run outside them.
+# An import ends at its module name (`from "x"` or `import "x"`), with or without a semicolon; the
+# lines of a multi-line one may hold only names, so no statement hides among them.
 unsandboxed="$(git ls-files -- 'scripts/e2e*.mjs' 'scripts/driveby-check.mjs' ':!scripts/e2e.d/**' | while IFS= read -r f; do
   awk -v f="$f" '
-    imp { if ($0 ~ /;[[:space:]]*$/) imp = 0; next }
+    function ends(s) { return s ~ /(^import|from)[[:space:]]*["\047][^"\047]*["\047][[:space:]]*;?[[:space:]]*$/ }
+    imp {
+      if (ends($0)) { imp = 0; next }
+      if ($0 ~ /^[[:space:]]*(type[[:space:]]+)?[A-Za-z_$][A-Za-z0-9_$]*([[:space:]]+as[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*)?[[:space:]]*,?[[:space:]]*$/) next
+      print "  " f ": an import holds a line that is not a name: " $0; found = 1; exit
+    }
     /^[[:space:]]*$/ || /^[[:space:]]*\/\// || /^#!/ { next }
-    /^import[[:space:]]/ { if ($0 !~ /;[[:space:]]*$/) imp = 1; next }
+    /^import[[:space:]]/ { if (!ends($0)) { if ($0 !~ /[{][^}]*$/) { print "  " f ": an import that does not end at its module name: " $0; found = 1; exit } imp = 1 } next }
     { if ($0 != "await useOwnNamespaces();") print "  " f ": the first statement is not await useOwnNamespaces(); but: " $0; found = 1; exit }
     END { if (!found) print "  " f ": no statement after the imports" }' "$f"
 done)"
