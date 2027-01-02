@@ -1,5 +1,5 @@
-# Every line of a script or package source that ends a process or names Browser.close, word for word (file<TAB>line<TAB>what it ends).
-# scripts/check-repo.sh scans bin/, scripts/, every .sh .ps1 .cmd .mjs .js and the packages' sources, skipping only comment lines.
+# Every line of a script or package source that ends a process or names Browser.close, Browser.crash or chrome.windows.remove, word for word (file<TAB>line<TAB>what it ends).
+# scripts/check-repo.sh scans bin/, scripts/ and every script and source file, skipping only comments (JavaScript and TypeScript read by TypeScript's parser).
 # It fails on a matching line that is not listed here, and on a listed line that is gone.
 # None of them may end the managed browser: that is closeManagedBrowser in packages/daemon/src/browser-pool.ts, through Browser.close.
 # Test scripts end only their own children, or processes that name the run's own temporary home (ownGroup, endProcessesOf);

@@ -14,6 +14,7 @@
 //           shows as offline, with its next retry, in status, cdp list and the
 //           tray's mode data, and reconnects once it is back.
 // Usage: CHROMIUM=<chrome> node scripts/e2e-batch3-tiers.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -22,9 +23,7 @@ import { join } from "node:path";
 import WebSocket from "ws";
 import { alive, daemonStatus, freePort, ownGroup, sleep, startHarness, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
-await useOwnNamespaces();
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
 useOwnTmpdir();
 // Refuses and records any connection to the user's browsers' ports; the last check fails on one.

@@ -3,11 +3,9 @@
 // host (Claude Code, Codex, pi, Amp), so two host sessions keep separate tab
 // cursors instead of sharing "default".
 // Usage: CHROMIUM=<chrome> node scripts/e2e-19-host-sessions.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { startHarness } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const h = await startHarness();
 const { cli, origin, check } = h;

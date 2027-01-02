@@ -7,6 +7,7 @@
 //   8  daemon.log gets crash stacks (error), raw stderr, and classified timeouts (warn),
 //      and never the token
 // Usage: CHROMIUM=<chrome> node scripts/e2e-b3-startup-logs.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -16,9 +17,6 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const h = await startHarness();

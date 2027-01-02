@@ -3,10 +3,8 @@
 // really sees; `viewport reset` brings width, user agent and screenshot size
 // back to what they were. CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-03-status-reset.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { assert, runBatch4 } from "./lib/e2e-batch4.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 await runBatch4(async (h) => {
   for (const s of await h.surfaces("st")) {

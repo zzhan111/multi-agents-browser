@@ -11,15 +11,14 @@
 // The layout is made and read with chrome.* through an observer connection, as the
 // user's own clicks would, never through the daemon under test. CLI and MCP.
 // Usage: [E2E_HEADED=1] node scripts/e2e-b8-restore.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assert, connectSpy, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { savedGroupTitles } from "./lib/saved-tab-groups.mjs";
 import { ownGroup, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
-await useOwnNamespaces();
 // Chromium keeps org.chromium.Chromium.* folders in TMPDIR, and item 4 ends it with SIGTERM.
 useOwnTmpdir();
 // Refuses and records any connection to the user's browsers' ports and any use of the real

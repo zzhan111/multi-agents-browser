@@ -5,6 +5,7 @@
 //   login cookies surviving a daemon and a browser restart, and attaching a
 //   second (user) Chrome to drive both in parallel.
 // Usage: node scripts/e2e.mjs [path/to/dist]   (E2E_ONLY=<regex>, E2E_SKIP=<regex>, E2E_EVIDENCE_DIR=<dir> for screenshots)
+import "./lib/own-namespaces.mjs";
 import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, openSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -14,9 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
-await useOwnNamespaces();
 const dist = resolve(process.argv[2] ?? "dist");
 useOwnTmpdir();
 const home = mkdtempSync(join(tmpdir(), "ma-e2e-"));

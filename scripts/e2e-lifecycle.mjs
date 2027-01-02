@@ -7,6 +7,7 @@
 //   5  wait @ref / wait <selector> really waits, and times out with an error
 //   6  open returns once the page has finished loading
 // Usage: CHROMIUM=/path/to/chrome node scripts/e2e-lifecycle.mjs [path/to/dist]   (E2E_ONLY=<regex>)
+import "./lib/own-namespaces.mjs";
 import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -16,9 +17,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(process.argv[2] ?? join(repo, "dist"));

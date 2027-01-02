@@ -3,12 +3,10 @@
 // being detached and attached again, and goes only when the tab is closed. A
 // crashed tab reports tab_crashed at once and never holds up other commands.
 // Usage: CHROMIUM=<chrome> node scripts/e2e-20-detach-crash.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const h = await startHarness();
 const { cli, origin, check } = h;

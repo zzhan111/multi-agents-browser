@@ -5,14 +5,12 @@
 // only the tabs it opened itself. TTLs are shortened via env for the test;
 // the defaults (30 min lease, 24 h session) are covered by the unit tests.
 // Usage: CHROMIUM=<chrome> node scripts/e2e-18-leases.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const LEASE_TTL_S = 6;
 const h = await startHarness({ daemonEnv: { BB_LEASE_TTL_MINUTES: String(LEASE_TTL_S / 60) } });

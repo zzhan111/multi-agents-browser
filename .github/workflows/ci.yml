@@ -23,9 +23,10 @@ jobs:
         with:
           node-version: "22"
           cache: "pnpm"
+      # After the install: check-repo reads JavaScript and TypeScript with TypeScript's parser.
+      - run: pnpm install --frozen-lockfile
       - name: Repository rules (line endings, browser-kill grep, no Co-authored-by or Amp-Thread-ID)
         run: scripts/check-repo.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
-      - run: pnpm install --frozen-lockfile
       - run: pnpm build
       # Ubuntu 24.04 keeps unprivileged user namespaces from unconfined programs; the behavior
       # test and the unit tests run in their own (scripts/lib/own-namespaces.mjs) and refuse to
@@ -95,10 +96,10 @@ jobs:
         with:
           node-version: "22"
           cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
       - name: Repository rules after a Windows checkout (line endings, browser-kill grep)
         shell: bash
         run: scripts/check-repo.sh
-      - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - name: Warm Windows PowerShell 5.1 module and Add-Type cache
         shell: cmd

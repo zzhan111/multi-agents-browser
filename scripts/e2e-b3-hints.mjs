@@ -3,6 +3,7 @@
 // and says each sentence once, including the first full-budget timeout on a tab
 // another session opened (batch 2 printed "...or 标签 <id> 不是当前会话打开的...; if it persists...").
 // Usage: CHROMIUM=<chrome> node scripts/e2e-b3-hints.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,9 +12,6 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 // The wording rule itself, from this checkout's build (also when testing another dist).
 const { errorInfoProblems } = await import(new URL("../packages/shared/dist/index.js", import.meta.url).href);

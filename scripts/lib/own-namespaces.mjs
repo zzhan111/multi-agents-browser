@@ -1,5 +1,8 @@
 // Every Linux test entry point (unit-test.mjs, every scripts/e2e-*.mjs, e2e-all.mjs and
-// driveby-check.mjs; scripts/check-repo.sh checks each calls it first) runs in its own user,
+// driveby-check.mjs) imports this module first: `import "./lib/own-namespaces.mjs";` as its first
+// import, which scripts/check-repo.sh checks. Importing it is all it takes: on Linux outside the
+// namespaces it runs the same script again inside them, synchronously, and exits with its code, so
+// no later import and no statement of the script runs on the host. The script then runs in its own user,
 // network, PID and mount namespaces: only loopback, no port of the host (the user's browsers on
 // 19825 and 19901, the daemon on 19824); `kill` or /proc reach only the test's own processes; /tmp
 // is a tmpfs of its own, holding of the host's files only the socket of a private X display
@@ -9,7 +12,7 @@
 // Chromium refuses to run as root) under bash as the namespace's first process, which reaps
 // orphaned daemons. A suite run by e2e-all.mjs finds itself inside already and goes on.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { readFileSync, readlinkSync, statSync } from "node:fs";
 
 const NS = ["--user", "--map-root-user", "--net", "--pid", "--mount", "--fork", "--mount-proc", "--kill-child"];
@@ -23,10 +26,11 @@ const PRIVATE_TMP = `if [ -d /tmp/.X11-unix ]; then exec 3</tmp/.X11-unix; fi; m
   + `if [ -S "/proc/self/fd/3/X$d" ]; then mkdir -p /tmp/.X11-unix && : > "/tmp/.X11-unix/X$d" && mount --no-canonicalize --bind "/proc/self/fd/3/X$d" "/tmp/.X11-unix/X$d" || exit 1; fi;; esac; exec 3<&-; `;
 
 /**
- * Call first, with top-level await: on Linux outside the namespaces this runs the same script again
- * inside them and exits with its code; inside (and on other platforms) it returns.
+ * On Linux outside the namespaces: run the same script again inside them and exit with its code.
+ * Inside (and on other platforms): return. Synchronous, because Node evaluates the importer's next
+ * import while this module awaits: an await here would let it run on the host.
  */
-export async function useOwnNamespaces() {
+function enter() {
   if (process.platform !== "linux") return;
   const host = process.env.MA_TEST_HOST_NS;
   if (host) {
@@ -49,7 +53,9 @@ export async function useOwnNamespaces() {
     process.exit(1);
   }
   const init = `ip link set lo up || exit 1; ${PRIVATE_TMP}${drop} "$@" & c=$!; for s in INT TERM HUP; do trap "kill -$s $c 2>/dev/null" $s; done; while :; do wait $c; s=$?; kill -0 $c 2>/dev/null || exit $s; done`;
-  const child = spawn("unshare", [...NS, "bash", "-c", init, "bash", process.execPath, ...process.execArgv, ...process.argv.slice(1)], {
+  // The test inside gets the same signals (same process group), ends its processes and exits; this one waits for it.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => {});
+  const child = spawnSync("unshare", [...NS, "bash", "-c", init, "bash", process.execPath, ...process.execArgv, ...process.argv.slice(1)], {
     stdio: "inherit",
     env: {
       ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !SESSION_VARS.includes(k))),
@@ -60,7 +66,7 @@ export async function useOwnNamespaces() {
       MA_TEST_HOST_NS: [readlinkSync("/proc/self/ns/net"), readlinkSync("/proc/self/ns/pid"), readlinkSync("/proc/self/ns/mnt"), statSync("/tmp").dev].join("|"),
     },
   });
-  // The test inside gets the same signals (same process group), ends its processes and exits; this one waits for it.
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => {});
-  process.exit(await new Promise((r) => child.on("exit", (code, signal) => r(code ?? (signal ? 128 : 1)))));
+  process.exit(child.status ?? (child.signal ? 128 : 1));
 }
+
+enter();

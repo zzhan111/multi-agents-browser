@@ -7,6 +7,7 @@
 //   - Item 6 (#64 phase 1): snapshot & snapshot -i annotate cross-origin iframes while keeping same-origin refs clickable
 //   - Item 9 (WIN 9dc0): one hung renderer on reconnect is isolated & detached while normal + 1s slow tabs stay usable
 // Usage: CHROMIUM=<chrome> node scripts/e2e-b5-fixes.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -19,9 +20,6 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import WebSocket, { WebSocketServer } from "ws";
 import { connectSpy, sleep } from "./lib/e2e-batch4.mjs";
 import { startHarness } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SPECIAL_JSON = '{"q":"a&b|c>d e<f"}';

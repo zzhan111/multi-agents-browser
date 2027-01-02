@@ -7,11 +7,9 @@
 // activates its window on a mouse press since version 150 (commit ed05567436).
 // With the same tab in the background those two leave the focus alone as well.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-09-front.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { HEADED, assert, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { everydayCommands } from "./lib/e2e-batch4-foreground.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 await runBatch4(async (h) => {
   const surfaces = await h.surfaces("fr");

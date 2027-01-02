@@ -8,15 +8,13 @@
 // Windows' TerminateProcess (taskkill /F, Stop-Process, process.kill from another process):
 // a run ended that way leaves its ma-unit-* directory behind.
 // Usage, from a package directory: node ../../scripts/lib/unit-test.mjs <test files or globs>
+import "./own-namespaces.mjs";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { useOwnNamespaces } from "./own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const dir = mkdtempSync(join(tmpdir(), "ma-unit-"));
 const tsx = createRequire(join(process.cwd(), "package.json")).resolve("tsx/cli");

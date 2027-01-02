@@ -3,11 +3,9 @@
 // exactly the values SKILL.md documents (size, DPR, mobile, touch, user agent),
 // and an unknown name is refused with the names that exist. CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-02-devices.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { readFileSync } from "node:fs";
 import { assert, runBatch4 } from "./lib/e2e-batch4.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 /** The table in SKILL.md: | `name` | 390x844 | 3 | iPhone ... | */
 const documented = [...readFileSync(new URL("../skills/ma-browser/SKILL.md", import.meta.url), "utf8")

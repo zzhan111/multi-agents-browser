@@ -8,15 +8,13 @@
 // without E2E_HEADED=1 there is no window to test and it says so. The daemon has
 // no default browser here, so the disposable one is the only browser that runs.
 // Usage: CHROMIUM=<chrome> scripts/lib/with-xvfb.sh env E2E_HEADED=1 node scripts/e2e-b3-15-headed-window.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { errorInfoProblems } from "../packages/shared/dist/index.js";
 import { HEADED, connectSpy, readPng, xdo } from "./lib/e2e-batch4.mjs";
 import { sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const CLASS = "ma-browser-gray";
 /** Ids of the gray windows on the private X server. */

@@ -3,10 +3,8 @@
 // tab a phone viewport: innerWidth 390, DPR 3, narrow media query, touch, and a
 // 1170x2532 screenshot. CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-01-viewport.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { assert, runBatch4 } from "./lib/e2e-batch4.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 await runBatch4(async (h) => {
   for (const s of await h.surfaces("vp")) {

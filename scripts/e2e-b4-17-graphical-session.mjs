@@ -13,15 +13,13 @@
 // desktop: the browser is a wrapper that adds --headless=new and records its
 // environment. Linux only.
 // Usage: CHROMIUM=<chrome> [E2E_NO_DISPLAY_SECS=30] node scripts/e2e-b4-17-graphical-session.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { freePort, ownGroup, sleep } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const dist = resolve(process.argv[2] ?? "dist");
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";

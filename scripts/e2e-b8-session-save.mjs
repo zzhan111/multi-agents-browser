@@ -10,15 +10,13 @@
 // E2E_SESSION_WAIT_MS sets how long the 3 tabs stay open before looking (default
 // 20 s; the contract's check uses 300000).
 // Usage: [E2E_HEADED=1] node scripts/e2e-b8-session-save.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const HEADED = process.env.E2E_HEADED === "1";
 const WAIT = Number(process.env.E2E_SESSION_WAIT_MS ?? 20_000);

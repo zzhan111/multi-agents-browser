@@ -4,14 +4,12 @@
 // screenshots; none sends an agent to `tab select` first; and every example in
 // SKILL.md's two batch 4 sections and its phone-layout task runs as written.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-14-docs.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ACTIVE_TAB_CLICK_NOTE } from "../packages/shared/dist/index.js";
 import { assert, readPng, runBatch4 } from "./lib/e2e-batch4.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const skill = readFileSync(new URL("../skills/ma-browser/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const section = (heading) => {

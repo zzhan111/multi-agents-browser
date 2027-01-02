@@ -8,15 +8,13 @@
 // CLI and MCP.
 // E2E_WINDOW_SHOT=<file> with E2E_HEADED=1 keeps a picture of the whole window.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-08-groups.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort } from "./lib/e2e-sessions-harness.mjs";
 import { HEADED, assert, connectSpy, runBatch4, sleep, xdo } from "./lib/e2e-batch4.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const EXTENSION = "ma-browser tab groups";
 

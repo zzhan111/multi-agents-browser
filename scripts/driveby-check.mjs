@@ -9,6 +9,7 @@
 //   public+lna-off — a public site after the user clicked "Allow" (or a browser without LNA)
 // Exits 1 if any scenario gets the token, the tab list or the cookie.
 // Usage: CHROMIUM=/path/to/chrome node scripts/driveby-check.mjs [path/to/dist]
+import "./lib/own-namespaces.mjs";
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -16,9 +17,6 @@ import { freePort } from "./lib/e2e-sessions-harness.mjs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const dist = resolve(process.argv[2] ?? "dist");
 const chromium = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";

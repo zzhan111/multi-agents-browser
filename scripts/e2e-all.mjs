@@ -5,14 +5,12 @@
 // E2E_HEADED=1 runs only the suites about browsers with a window, with one
 // (`pnpm test:e2e:headed` does so on a private X server).
 // Usage: CHROMIUM=<chrome> node scripts/e2e-all.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { useOwnTmpdir } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Every suite, and every browser it starts, keeps its temporary files in this run's own directory.

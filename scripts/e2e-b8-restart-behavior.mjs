@@ -19,6 +19,8 @@
 // (GITHUB_ACTIONS=true) and refuses a machine with the ma-browser-tray task or a process naming
 // ~/.bb-browser; the last check fails on any guard violation.
 // Usage: node scripts/e2e-b8-restart-behavior.mjs [dist]   (E2E_SKIP_DEPLOY=1 skips the deploys)
+// On Linux the test runs in its own namespaces; on Windows (none there) the import returns and the refusal below decides.
+import "./lib/own-namespaces.mjs";
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -28,10 +30,6 @@ import assert from "node:assert/strict";
 import { alive, daemonStatus, endProcessesOf, freePort, processesNaming, processesWith, removeTree, sleep, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
 import { endInJob, jobHolder, jobMembers, outsideJob, useJob, windowsProcesses } from "./lib/win-job.mjs";
 import { fakeChrome, SEED, shown } from "./lib/fake-chrome.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-// On Linux the test runs in its own namespaces; on Windows (none there) it returns and the refusal below decides.
-await useOwnNamespaces();
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const win = process.platform === "win32";

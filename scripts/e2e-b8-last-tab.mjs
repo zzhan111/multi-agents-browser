@@ -7,13 +7,12 @@
 // With a window (E2E_HEADED=1, `pnpm test:e2e:headed`) it runs headed, the case
 // where Chromium quits with its last window.
 // Usage: [E2E_HEADED=1] node scripts/e2e-b8-last-tab.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HEADED, assert, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { alive, useOwnTmpdir } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
-await useOwnNamespaces();
 useOwnTmpdir();
 
 await runBatch4(async (h) => {

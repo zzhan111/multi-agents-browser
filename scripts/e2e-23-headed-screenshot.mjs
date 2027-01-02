@@ -6,14 +6,12 @@
 // headless browser. The full matrix (20 in a row, minimised, off screen, other
 // workspace) is e2e-b4-11-background-screenshots.mjs.
 // Usage: CHROMIUM=<chrome> [scripts/lib/with-xvfb.sh] node scripts/e2e-23-headed-screenshot.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { PRIVATE_DISPLAY, freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const h = await startHarness();
 const { cli, origin, check } = h;

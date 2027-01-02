@@ -9,6 +9,7 @@
 // Needs /usr/sbin/sshd (CI installs openssh-server); without it the suite is
 // skipped locally and fails under CI=true.
 // Usage: CHROMIUM=<chrome> node scripts/e2e-b3-09-remote.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -18,9 +19,6 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { freePort, sleep, startHarness } from "./lib/e2e-sessions-harness.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 const { errorInfoProblems } = await import(new URL("../packages/shared/dist/index.js", import.meta.url).href);
 

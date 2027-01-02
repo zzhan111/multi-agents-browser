@@ -3,10 +3,8 @@
 // another site (a new renderer) and a daemon restart, after which it is back
 // before any command touches the tab. CLI and MCP.
 // Usage: CHROMIUM=<chrome> [E2E_HEADED=1] node scripts/e2e-b4-05-persist.mjs [dist]
+import "./lib/own-namespaces.mjs";
 import { assert, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
-import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
-
-await useOwnNamespaces();
 
 await runBatch4(async (h) => {
   const surfaces = await h.surfaces("keep");
