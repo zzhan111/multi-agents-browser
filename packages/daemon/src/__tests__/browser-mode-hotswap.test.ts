@@ -79,6 +79,8 @@ function startFakeBrowser(opts: {
       if (method === "snapshot") {
         opts.onSnapshot?.(targets);
         const tabs = pages().map((t) => ({ url: t.url, title: t.title, pinned: Boolean(t.pinned), active: Boolean(t.active), group: t.group ?? null, targetId: t.targetId }));
+        // As in Chrome, a window always shows one of its tabs.
+        if (tabs.length && !tabs.some((t) => t.active)) tabs[0].active = true;
         return { windows: [{ type: "normal", state: "normal", focused: true, tabs }], groups: structuredClone(opts.groups ?? []) };
       }
       if (method === "reconcile") {
@@ -606,7 +608,20 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       { url: "https://app.example.com/a", title: "Inbox", pinned: true, active: false, group: null },
       { url: "https://app.example.com/b", title: "Board", pinned: false, active: true, group: 0 },
     ] }] };
-    const broken: Array<[string, (s: typeof good) => void]> = [
+    type Tab = (typeof good)["windows"][0]["tabs"][0];
+    const tabOf = (url: string, group: number | null, active = false): Tab => ({ url, title: url, pinned: false, active, group });
+    // B8r6 item 2: a tab strip Chrome cannot have, or a URL restore must not open; each with the reason it gives.
+    const impossible: Array<[string, (s: typeof good) => void, RegExp]> = [
+      ["a javascript: URL", (s) => { s.windows[0].tabs[0].url = "javascript:alert(1)"; }, /URL "javascript:alert\(1\)", which restore does not open/],
+      ["a file: URL", (s) => { s.windows[0].tabs[0].url = "file:///etc/passwd"; }, /URL "file:\/\/\/etc\/passwd", which restore does not open/],
+      ["a pinned tab in a group", (s) => { (s.windows[0].tabs[0] as { group: number | null }).group = 0; }, /is pinned and in group 0/],
+      ["a group spanning two windows", (s) => { s.windows.push({ type: "normal", state: "normal", focused: false, tabs: [tabOf("https://app.example.com/c", 0, true)] }); }, /group 0 spans windows 1 and 2/],
+      ["a group split by a loose tab", (s) => { s.windows[0].tabs.push(tabOf("https://app.example.com/c", null), tabOf("https://app.example.com/d", 0)); }, /group 0 is split in window 1/],
+      ["a window with no active tab", (s) => { s.windows[0].tabs[1].active = false; }, /window 1 has 0 active tabs/],
+      ["a panel window", (s) => { s.windows[0].type = "panel"; }, /window 1 has type "panel"/],
+    ];
+    const broken: Array<[string, (s: typeof good) => void, RegExp?]> = [
+      ...impossible,
       ["a tab outside every group written as Chrome's -1", (s) => { (s.windows[0].tabs[0] as { group: number | null }).group = -1; }],
       ["a group index past the groups", (s) => { (s.windows[0].tabs[0] as { group: number | null }).group = 99; }],
       ["takenAt that is no time", (s) => { s.takenAt = "invalid"; }],
@@ -617,15 +632,17 @@ describe("Daemon browser_mode: stealth zero-restart & hot-swap continuity", () =
       ["version 99", (s) => { (s as { version: number }).version = 99; }],
     ];
     try {
-      for (const [what, breakIt] of broken) {
+      for (const [what, breakIt, reason] of broken) {
         const snap = structuredClone(good);
         breakIt(snap);
         const file = join(testHome, `broken-${broken.findIndex(([w]) => w === what)}.json`);
         writeFileSync(file, JSON.stringify(snap));
         const r = await f.post({ action: "tab_snapshot", snapshotCommand: "restore", path: file }) as { success: boolean; error?: string };
         assert.equal(r.success, false, `${what}: ${JSON.stringify(r)}`);
+        if (reason) assert.match(String(r.error), reason, what);
       }
       assert.equal(f.oldBrowser.requests.filter((q) => q.expression?.includes('maTabGroups["reconcile"]')).length, 0, "nothing reconciled");
+      assert.deepEqual(f.oldBrowser.requests.filter((q) => /^Target\.(create|close)Target$/.test(q.method)), [], "no tab opened or closed");
       const file = join(testHome, "good.json");
       writeFileSync(file, JSON.stringify(good));
       const r = await f.post({ action: "tab_snapshot", snapshotCommand: "restore", path: file });

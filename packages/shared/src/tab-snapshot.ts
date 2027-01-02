@@ -178,11 +178,24 @@ export function saveTabSnapshot(snapshot: TabSnapshot, label: string, home = pro
 }
 
 const GROUP_COLORS = new Set(["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]);
-const WINDOW_TYPES = new Set(["normal", "popup", "panel", "app", "devtools"]);
+// The window types the extension records and restore can open (sw.js WINDOW_TYPES).
+const WINDOW_TYPES = new Set(["normal", "popup"]);
 const WINDOW_STATES = new Set(["normal", "minimized", "maximized", "fullscreen", "locked-fullscreen"]);
+
+/** A URL restore may open: a web page, a blank tab or one of Chrome's own pages, never javascript:, data: or file:. */
+function restorableUrl(url: string): boolean {
+  if (url === "about:blank") return true;
+  try {
+    return ["http:", "https:", "chrome:"].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * What makes `data` unusable as a version-1 snapshot, each as a sentence; empty when it is one.
+ * Besides the shape, a snapshot must be a tab strip Chrome can have: restorable URLs, one active
+ * tab per window, pinned tabs in no group, each group in one window and in one run of tabs.
  * Restore and the browser's close both refuse a snapshot with any problem, before they change anything.
  */
 export function snapshotProblems(data: unknown): string[] {
@@ -197,18 +210,31 @@ export function snapshotProblems(data: unknown): string[] {
   if (problems.length) return problems;
   const groups = s.groups as SnapshotGroup[];
   const used = new Set<number>();
+  const windowOf = new Map<number, number>();
   groups.forEach((g, i) => {
     if (typeof g?.title !== "string" || !GROUP_COLORS.has(g.color) || typeof g.collapsed !== "boolean") problems.push(`group ${i} is not a tab group: ${JSON.stringify(g)}`);
   });
   (s.windows as SnapshotWindow[]).forEach((w, i) => {
     if (!WINDOW_TYPES.has(w?.type) || !WINDOW_STATES.has(w?.state) || typeof w?.focused !== "boolean") problems.push(`window ${i + 1} has type ${JSON.stringify(w?.type)}, state ${JSON.stringify(w?.state)}`);
     if (!Array.isArray(w?.tabs) || !w.tabs.length) return void problems.push(`window ${i + 1} has no tabs`);
-    if (w.tabs.filter((t) => t?.active).length > 1) problems.push(`window ${i + 1} has more than one active tab`);
+    const active = w.tabs.filter((t) => t?.active).length;
+    if (active !== 1) problems.push(`window ${i + 1} has ${active} active tabs, not 1`);
+    const ended = new Set<number>();
     w.tabs.forEach((t, j) => {
       const where = `window ${i + 1} tab ${j + 1}`;
+      const before = j > 0 ? w.tabs[j - 1]?.group : null;
+      if (before !== null && before !== undefined && before !== t?.group) ended.add(before);
       if (typeof t?.url !== "string" || !t.url || typeof t.title !== "string" || typeof t.pinned !== "boolean" || typeof t.active !== "boolean") problems.push(`${where} is not a tab: ${JSON.stringify(t)}`);
+      else if (!restorableUrl(t.url)) problems.push(`${where} has URL ${JSON.stringify(t.url)}, which restore does not open (only http, https, about:blank and chrome:)`);
       else if (t.group !== null && !(Number.isInteger(t.group) && t.group >= 0 && t.group < groups.length)) problems.push(`${where} (${t.url}) names group ${JSON.stringify(t.group)}, which does not exist`);
-      else if (t.group !== null) used.add(t.group);
+      else if (t.group !== null) {
+        used.add(t.group);
+        if (t.pinned) problems.push(`${where} (${t.url}) is pinned and in group ${t.group}; pinned tabs take no group`);
+        if (ended.has(t.group)) problems.push(`group ${t.group} is split in window ${i + 1}: ${where} (${t.url}) comes after other tabs`);
+        const other = windowOf.get(t.group);
+        if (other !== undefined && other !== i) problems.push(`group ${t.group} spans windows ${other + 1} and ${i + 1}`);
+        windowOf.set(t.group, i);
+      }
     });
   });
   groups.forEach((_, i) => { if (!used.has(i)) problems.push(`group ${i} holds no tab`); });
