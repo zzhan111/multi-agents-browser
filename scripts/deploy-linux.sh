@@ -26,6 +26,28 @@ done
 
 # One function, parsed whole before it runs: `git pull` may replace this very file.
 main() {
+  # What this run has changed so far, install-linux.sh's steps included (it writes them to
+  # $installed). A run that fails after a change, at any step, says "Already done: ..." with all of it.
+  done_list=()
+  did() { done_list+=("$1"); }
+  already() { if [ ${#done_list[@]} -eq 0 ]; then printf 'nothing'; else printf '%s; ' "${done_list[@]}" | sed 's/; $//'; fi; }
+  reported=0
+  handover=""
+  failed_at=""
+  installed="$(mktemp "${TMPDIR:-/tmp}/ma-deploy-XXXXXX")"
+  on_exit() {
+    [ -z "$handover" ] || rm -f "$handover"
+    take_installed
+    rm -f "$installed"
+    if [ "$1" != 0 ] && [ "$reported" = 0 ] && [ ${#done_list[@]} -gt 0 ]; then
+      echo "deploy-linux: failed (exit $1)${failed_at:+ at: $failed_at}. Already done: $(already)." >&2
+    fi
+  }
+  trap 'on_exit $?' EXIT
+  trap 'failed_at=$BASH_COMMAND' ERR
+  # Lines install-linux.sh has written so far, moved into the list once.
+  take_installed() { if [ -s "$installed" ]; then while IFS= read -r l; do did "$l"; done < "$installed"; : > "$installed"; fi; }
+
   dirty="$(git -C "$repo" status --porcelain --untracked-files=all)"
   if [ -n "$dirty" ]; then
     echo "deploy-linux: $repo has local changes; nothing was deployed. Commit them elsewhere or discard them first:" >&2
@@ -33,16 +55,19 @@ main() {
     exit 1
   fi
 
+  was="$(git -C "$repo" rev-parse --short HEAD)"
   git -C "$repo" pull --ff-only
+  now="$(git -C "$repo" rev-parse --short HEAD)"
+  [ "$was" = "$now" ] || did "pulled $repo from $was to $now"
   pnpm -C "$repo" install --frozen-lockfile
+  did "installed the dependencies in $repo/node_modules"
   pnpm -C "$repo" build
+  did "built $repo/dist"
 
   node_args=()
   [ -x "$prefix/lib/ma-browser/node" ] && node_args=(--node "$prefix/lib/ma-browser/node")
-  "$repo/scripts/install-linux.sh" --no-systemd --prefix "$prefix" ${node_args[@]+"${node_args[@]}"}
-
-  # Already changed by now, whatever happens next.
-  done_so_far="pulled $repo to $(git -C "$repo" rev-parse --short HEAD), built it and installed the commands in $prefix/bin"
+  MA_BROWSER_INSTALL_DONE="$installed" "$repo/scripts/install-linux.sh" --no-systemd --prefix "$prefix" ${node_args[@]+"${node_args[@]}"}
+  take_installed
   unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/ma-browser-daemon.service"
   if [ -f "$unit" ]; then
     read -r -a systemctl <<< "${MA_BROWSER_SYSTEMCTL:-systemctl}"
@@ -51,23 +76,31 @@ main() {
     handover="${BB_BROWSER_HOME:-$HOME/.bb-browser}/daemon-handover"
     mkdir -p "$(dirname "$handover")"
     echo $(( $(date +%s) + 60 )) > "$handover"
-    trap 'rm -f "$handover"' EXIT
     "${systemctl[@]}" --user restart ma-browser-daemon
+    did "restarted ma-browser-daemon"
+    # Up once the daemon answering is the unit's own (its MainPID): an old daemon still on the
+    # port answers too, and the unit's then fails with EADDRINUSE.
     up=0
     for _ in $(seq 1 150); do
-      MA_BROWSER_CONNECT_ONLY=1 "$prefix/bin/ma-browser" daemon status --json 2>/dev/null | grep -q '"running": true' && { up=1; break; }
+      main_pid="$("${systemctl[@]}" --user show -p MainPID --value ma-browser-daemon 2>/dev/null || true)"
+      if [ -n "$main_pid" ] && [ "$main_pid" != 0 ] \
+        && MA_BROWSER_CONNECT_ONLY=1 "$prefix/bin/ma-browser" daemon status --json 2>/dev/null | grep -qx "  \"pid\": $main_pid,"; then
+        up=1; break
+      fi
       sleep 0.2
     done
     rm -f "$handover"
     if [ "$up" != 1 ]; then
-      echo "deploy-linux: ma-browser-daemon was restarted but its daemon did not answer within 30 s. Already done: $done_so_far." >&2
+      reported=1
+      echo "deploy-linux: ma-browser-daemon was restarted but its own daemon (MainPID ${main_pid:-none}) did not answer within 30 s. Already done: $(already)." >&2
       echo "  See: systemctl --user status ma-browser-daemon; journalctl --user -u ma-browser-daemon" >&2
       exit 1
     fi
     echo "restarted: ma-browser-daemon"
   else
     if ! stopped="$("$prefix/bin/ma-browser" daemon shutdown 2>&1)"; then
-      echo "deploy-linux: the daemon did not stop, so it still runs the old build. Already done: $done_so_far." >&2
+      reported=1
+      echo "deploy-linux: the daemon did not stop, so it still runs the old build. Already done: $(already)." >&2
       printf '  ma-browser daemon shutdown: %s\n' "$stopped" >&2
       echo "  Stop it, then run any ma-browser command to start the new build." >&2
       exit 1

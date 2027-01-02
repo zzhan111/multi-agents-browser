@@ -251,27 +251,34 @@ export async function daemonCommand(request: Request): Promise<Response> {
  * Stop the daemon via POST /shutdown, and return once its port is free (up to
  * 10 s): the daemon answers at once and lets the port go ~100 ms later, so a
  * service restarted right after this would otherwise fail with EADDRINUSE.
- * Throws when the port is still taken after 10 s.
+ * Returns false only when no daemon runs: no daemon.json, or nothing listens on its port.
+ * Throws when the daemon did not stop: no answer in 5 s, an HTTP error or a dropped connection,
+ * and its port still taken 10 s later (a daemon that dropped the connection as it ended is stopped).
  */
 export async function stopDaemon(): Promise<boolean> {
   const info = cachedInfo ?? (await readDaemonJson());
   if (!info) return false;
+  let failed: unknown = null;
   try {
     await httpJson("POST", "/shutdown", info);
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as { code?: string }).code === "ECONNREFUSED" && !info.remote) return false;
+    failed = error;
   }
+  const notStopped = (why: string) => hintedError(
+    "daemon_busy",
+    `The daemon did not stop: ${why}`,
+    `daemon 没有退出，端口 ${info.port} 上的旧 daemon 可能还在运行；没有当作已停止。先看它的状态，结束它后再重试。`,
+    "ma-browser daemon status",
+  );
+  // A remote daemon's port here is an ssh forward, which stays open: its answer is all there is.
+  if (failed && info.remote) throw notStopped(failed instanceof Error ? failed.message : String(failed));
   daemonReady = false;
   cachedInfo = null;
-  // A remote daemon's port here is an ssh forward, which stays open.
   for (const deadline = Date.now() + 10_000; !info.remote && (await portTaken(info.port)); ) {
     if (Date.now() >= deadline) {
-      throw hintedError(
-        "daemon_busy",
-        `The daemon was asked to stop, but 127.0.0.1:${info.port} was still taken 10 s later`,
-        `已经让 daemon 退出，但 10 秒后端口 ${info.port} 还被占着。先看 daemon 是否还在运行，再重试。`,
-        "ma-browser daemon status",
-      );
+      const asked = failed ? `asking it failed (${failed instanceof Error ? failed.message : String(failed)})` : "it was asked to";
+      throw notStopped(`${asked}, and 127.0.0.1:${info.port} was still taken 10 s later`);
     }
     await new Promise((r) => setTimeout(r, 50));
   }

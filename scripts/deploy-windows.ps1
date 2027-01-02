@@ -79,19 +79,32 @@ if (-not $GitOnly) {
     exit 1
   }
 }
-$stale = @(Native 'git ls-files --eol' { git -C $Repo ls-files --eol } | ForEach-Object {
-    if ($_ -match '^i/\S*\s+w/(\S*)\s+attr/.*\beol=(lf|crlf)\b.*\t(.+)$' -and $Matches[1] -ne $Matches[2]) { $Matches[3] }
-  })
-foreach ($f in $stale) {
-  Remove-Item -LiteralPath (Join-Path $Repo $f) -Force
-  Native "git checkout $f" { git -C $Repo checkout -- $f } | Out-Null
-  Write-Output "line endings: checked out $f again"
-}
-if (-not $stale.Count) { Write-Output 'line endings: all match .gitattributes' }
-if ($GitOnly) { return }
+# What this run has changed from here on: a later step that fails lists all of it.
+$done = [Collections.Generic.List[string]]::new()
+$done.Add("the code is at $Commit (was $head)")
+if (-not $GitOnly) { $done.Add('the tray and the daemon are stopped and tray-stopped is written, so ensure is paused') }
+try {
+  $stale = @(Native 'git ls-files --eol' { git -C $Repo ls-files --eol } | ForEach-Object {
+      if ($_ -match '^i/\S*\s+w/(\S*)\s+attr/.*\beol=(lf|crlf)\b.*\t(.+)$' -and $Matches[1] -ne $Matches[2]) { $Matches[3] }
+    })
+  foreach ($f in $stale) {
+    Remove-Item -LiteralPath (Join-Path $Repo $f) -Force
+    Native "git checkout $f" { git -C $Repo checkout -- $f } | Out-Null
+    Write-Output "line endings: checked out $f again"
+    $done.Add("checked out $f again")
+  }
+  if (-not $stale.Count) { Write-Output 'line endings: all match .gitattributes' }
+  if ($GitOnly) { return }
 
-Native 'pnpm install' { cmd /c "pnpm.cmd -C `"$Repo`" install --frozen-lockfile" } | Select-Object -Last 3 | ForEach-Object { Write-Output "  $_" }
-$env:TURBO_CONCURRENCY = '1'
-Native 'pnpm build' { cmd /c "pnpm.cmd -C `"$Repo`" build" } | Select-Object -Last 3 | ForEach-Object { Write-Output "  $_" }
-Native 'tray start' { powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tray -Command start } | ForEach-Object { Write-Output "  $_" }
+  Native 'pnpm install' { cmd /c "pnpm.cmd -C `"$Repo`" install --frozen-lockfile" } | Select-Object -Last 3 | ForEach-Object { Write-Output "  $_" }
+  $done.Add('installed the dependencies')
+  $env:TURBO_CONCURRENCY = '1'
+  Native 'pnpm build' { cmd /c "pnpm.cmd -C `"$Repo`" build" } | Select-Object -Last 3 | ForEach-Object { Write-Output "  $_" }
+  $done.Add('built dist')
+  Native 'tray start' { powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tray -Command start } | ForEach-Object { Write-Output "  $_" }
+} catch {
+  $next = if ($GitOnly) { 'fix it, then deploy again' } else { 'fix it, then deploy again; until then no tray runs and ensure starts nothing (windows-tray.ps1 -Command start starts them)' }
+  Write-Output "deploy-windows: $($_.Exception.Message). Already done: $($done -join '; '). $next."
+  exit 1
+}
 Write-Output "deployed: $((Native 'version' { node (Join-Path $Repo 'dist\cli.js') --version }) -join ' ')"

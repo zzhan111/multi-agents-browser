@@ -579,6 +579,8 @@ export class HttpServer {
 
     this.sendJson(res, 200, {
       running: true,
+      // Which process answers: the deploy scripts wait for the unit's own (its MainPID).
+      pid: process.pid,
       // The build this daemon process runs; the CLI compares it with origin/main.
       commit: BUILD_COMMIT,
       cdpConnected: this.cdp.connected,

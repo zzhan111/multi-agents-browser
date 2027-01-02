@@ -29,8 +29,26 @@
 #   --no-start         write and enable the unit, but do not (re)start it now
 #
 # Environment: MA_BROWSER_SYSTEMCTL and MA_BROWSER_MAGPIE override the systemctl and
-# magpie commands (tests).
+# magpie commands (tests). MA_BROWSER_INSTALL_DONE names a file that gets one line for each
+# thing this run changed (deploy-linux.sh reports them when a later step fails).
 set -euo pipefail
+
+# What this run has changed so far. A run that fails after a change, at any step, says
+# "Already done: ..." with all of it, so nobody has to guess what is half installed.
+done_list=()
+did() { done_list+=("$1"); [ -z "${MA_BROWSER_INSTALL_DONE:-}" ] || printf '%s\n' "$1" >> "$MA_BROWSER_INSTALL_DONE"; }
+already() { if [ ${#done_list[@]} -eq 0 ]; then printf 'nothing'; else printf '%s; ' "${done_list[@]}" | sed 's/; $//'; fi; }
+reported=0      # set by a failure that said what happened itself
+handover=""
+failed_at=""
+on_exit() {
+  [ -z "$handover" ] || rm -f "$handover"
+  if [ "$1" != 0 ] && [ "$reported" = 0 ] && [ ${#done_list[@]} -gt 0 ]; then
+    echo "install-linux: failed (exit $1)${failed_at:+ at: $failed_at}. Already done: $(already)." >&2
+  fi
+}
+trap 'on_exit $?' EXIT
+trap 'failed_at=$BASH_COMMAND' ERR
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 node_src=""
@@ -82,6 +100,7 @@ if ! cmp -s "$node_real" "$node_dst" 2>/dev/null; then
   cp "$node_real" "$node_dst.tmp.$$"
   chmod 755 "$node_dst.tmp.$$"
   mv -f "$node_dst.tmp.$$" "$node_dst"
+  did "copied node $("$node_dst" --version) to $node_dst"
 fi
 echo "node: $("$node_dst" --version) copied from $node_real to $node_dst"
 
@@ -101,6 +120,7 @@ EOF
 }
 write_wrapper ma-browser cli.js
 write_wrapper ma-browser-mcp mcp.js
+did "wrote the commands $bindir/ma-browser and $bindir/ma-browser-mcp"
 
 # --- old npm-link installs under mise ---------------------------------------
 mise_installs="${MISE_DATA_DIR:-$HOME/.local/share/mise}/installs/node"
@@ -115,6 +135,7 @@ if [ -d "$mise_installs" ]; then
     # MCP configs may name this absolute path (magpie does); keep it working.
     ln -sfn "$bindir/ma-browser-mcp" "$ver/bin/ma-browser-mcp"
     echo "removed npm link from $ver (kept $ver/bin/ma-browser-mcp -> $bindir/ma-browser-mcp)"
+    did "removed the npm link from $ver"
     removed=1
   done
 fi
@@ -133,6 +154,7 @@ if [ -e "$skill_copy" ]; then
   mv "$skill_copy" "$skill_copy.old.$$"
 fi
 mv "$skill_copy.tmp.$$" "$skill_copy"
+did "replaced the read-only skill copy $skill_copy"
 rm -rf "$skill_copy.old.$$"
 chmod -R a-w "$skill_copy"
 echo "skill: read-only copy at $skill_copy"
@@ -145,9 +167,10 @@ if [ -f "$magpie_lib" ]; then
     echo "magpie: up to date"
   else
     printf '%s\n' "$magpie_changes" | sed 's/^/magpie: /'
+    did "changed magpie's library $magpie_lib (the old one kept beside it as library.json.bak-*)"
     read -r -a magpie_cmd <<< "${MA_BROWSER_MAGPIE:-magpie}"
     if command -v "${magpie_cmd[0]}" >/dev/null 2>&1; then
-      "${magpie_cmd[@]}" library sync >/dev/null && echo "magpie library sync: the agents have the new entries"
+      "${magpie_cmd[@]}" library sync >/dev/null && echo "magpie library sync: the agents have the new entries" && did "ran magpie library sync"
     else
       echo "note: run 'magpie library sync' so the agents get the new entries"
     fi
@@ -210,6 +233,7 @@ if [ "$systemd" = 1 ]; then
   chmod 644 "$unit.tmp.$$"
   mv -f "$unit.tmp.$$" "$unit"
   echo "unit: $unit"
+  did "wrote the unit $unit"
 
   read -r -a systemctl <<< "${MA_BROWSER_SYSTEMCTL:-systemctl}"
   if ! "${systemctl[@]}" --user show-environment >/dev/null 2>&1; then
@@ -220,10 +244,12 @@ if [ "$systemd" = 1 ]; then
     if [ "$("${systemctl[@]}" --user show -p Transient --value "$unit_name" 2>/dev/null || true)" = "yes" ]; then
       "${systemctl[@]}" --user stop "$unit_name"
       echo "stopped the transient $unit_name started by systemd-run"
+      did "stopped the transient $unit_name"
     fi
     "${systemctl[@]}" --user daemon-reload
     # reenable, not enable: earlier versions hooked the unit into default.target.
     "${systemctl[@]}" --user reenable "$unit_name" >/dev/null
+    did "enabled $unit_name"
     echo "enabled: $unit_name starts with your graphical session"
     if ! "${systemctl[@]}" --user is-active --quiet graphical-session.target; then
       echo "note: graphical-session.target is not active now. A desktop that never starts it will not start the daemon at login either;" \
@@ -235,27 +261,34 @@ if [ "$systemd" = 1 ]; then
       handover="${BB_BROWSER_HOME:-$HOME/.bb-browser}/daemon-handover"
       mkdir -p "$(dirname "$handover")"
       echo $(( $(date +%s) + 60 )) > "$handover"
-      trap 'rm -f "$handover"' EXIT
-      # Already installed by now, whatever happens next: the files in $prefix and the enabled unit.
-      done_so_far="installed the commands in $bindir, the runtime in $prefix/lib/ma-browser and the unit $unit (enabled)"
       if ! "${systemctl[@]}" --user is-active --quiet "$unit_name"; then
         # A daemon started outside systemd would hold the port; let it go first.
         if ! stopped="$("$bindir/ma-browser" daemon shutdown 2>&1)"; then
-          echo "install-linux: the daemon running outside systemd did not stop, so $unit_name was not started (the old daemon still runs). Already done: $done_so_far." >&2
+          reported=1
+          echo "install-linux: the daemon running outside systemd did not stop, so $unit_name was not started (the old daemon still runs). Already done: $(already)." >&2
           printf '  ma-browser daemon shutdown: %s\n' "$stopped" >&2
           echo "  Stop that daemon, then run: systemctl --user restart $unit_name" >&2
           exit 1
         fi
+        [ -n "$(printf '%s' "$stopped" | grep -v 'not running')" ] && did "stopped the daemon that ran outside systemd"
       fi
       "${systemctl[@]}" --user restart "$unit_name"
+      did "restarted $unit_name"
+      # Up once the daemon answering is the unit's own (its MainPID): an old daemon still on the
+      # port answers too, and the unit's then fails with EADDRINUSE.
       up=0
       for _ in $(seq 1 150); do
-        MA_BROWSER_CONNECT_ONLY=1 "$bindir/ma-browser" daemon status --json 2>/dev/null | grep -q '"running": true' && { up=1; break; }
+        main_pid="$("${systemctl[@]}" --user show -p MainPID --value "$unit_name" 2>/dev/null || true)"
+        if [ -n "$main_pid" ] && [ "$main_pid" != 0 ] \
+          && MA_BROWSER_CONNECT_ONLY=1 "$bindir/ma-browser" daemon status --json 2>/dev/null | grep -qx "  \"pid\": $main_pid,"; then
+          up=1; break
+        fi
         sleep 0.2
       done
       rm -f "$handover"
       if [ "$up" != 1 ]; then
-        echo "install-linux: $unit_name was restarted but its daemon did not answer within 30 s. Already done: $done_so_far." >&2
+        reported=1
+        echo "install-linux: $unit_name was restarted but its own daemon (MainPID ${main_pid:-none}) did not answer within 30 s. Already done: $(already)." >&2
         echo "  See: systemctl --user status $unit_name; journalctl --user -u $unit_name" >&2
         exit 1
       fi

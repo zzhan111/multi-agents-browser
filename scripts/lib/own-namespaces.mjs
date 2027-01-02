@@ -53,6 +53,10 @@ export async function useOwnNamespaces() {
     stdio: "inherit",
     env: {
       ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !SESSION_VARS.includes(k))),
+      // No test reaches the real systemctl or magpie (install-linux.sh runs `magpie library sync`):
+      // a test that needs them sets its own stand-in inside.
+      MA_BROWSER_SYSTEMCTL: "/bin/false",
+      MA_BROWSER_MAGPIE: "/bin/false",
       MA_TEST_HOST_NS: [readlinkSync("/proc/self/ns/net"), readlinkSync("/proc/self/ns/pid"), readlinkSync("/proc/self/ns/mnt"), statSync("/tmp").dev].join("|"),
     },
   });

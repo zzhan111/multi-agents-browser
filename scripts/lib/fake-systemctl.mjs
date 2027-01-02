@@ -92,7 +92,8 @@ switch (command) {
   case "show-environment": case "daemon-reload": case "reenable": case "enable":
     process.exit(0);
   case "show":
-    console.log("no"); // Transient
+    // `show -p MainPID --value`: the unit's daemon (0 when none runs), as systemd; else Transient=no.
+    console.log(rest.includes("MainPID") ? (mainPid(name) && alive(mainPid(name)) ? mainPid(name) : 0) : "no");
     process.exit(0);
   case "is-active":
     process.exit(name === "graphical-session.target" || (mainPid(name) && alive(mainPid(name))) ? 0 : 3);
