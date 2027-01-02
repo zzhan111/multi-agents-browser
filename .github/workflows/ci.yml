@@ -123,6 +123,8 @@ jobs:
           try { Refused 'scheduled task ma-browser-tray' } finally { schtasks /Delete /TN ma-browser-tray /F | Out-Null }
           $p = Start-Process node -ArgumentList '-e', 'setTimeout(()=>{},120000)', '--', "--user-data-dir=$env:USERPROFILE\.bb-browser\browser\profile" -PassThru -WindowStyle Hidden
           try { Refused "ma-browser's home" } finally { $p.Kill() }
+          # Both refused runs exited 1, as they must; the step's own exit code is $LASTEXITCODE otherwise.
+          exit 0
       - name: Mutants of deploy-windows.ps1 the behavior test must catch
         timeout-minutes: 20
         run: node scripts/ci-windows-mutants.mjs

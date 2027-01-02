@@ -36,7 +36,7 @@ for (const [name, where, mutate, expected] of mutants) {
   assert.notEqual(changed, src, `${name}: ${where} not found in deploy-windows.ps1`);
   git("checkout", "-q", "-B", `mutant-${name}`, head);
   writeFileSync(file, changed);
-  git("-c", "user.name=ci-mutant", "-c", "user.email=ci-mutant@invalid", "commit", "-q", "-am", `mutant ${name}`);
+  git("-c", "user.name=ci-mutant", "-c", "user.email=ci-mutant@invalid", "commit", "-q", "--no-verify", "-am", `mutant ${name}`);
   const t = Date.now();
   const r = spawnSync(process.execPath, [join(repo, "scripts", "e2e-b8-restart-behavior.mjs"), join(repo, "dist")], { encoding: "utf8", env: { ...process.env, E2E_ONLY: "deploy" }, timeout: 900000 });
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
