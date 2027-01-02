@@ -71,7 +71,7 @@ await h.run(async () => {
       // (B8r6 item 5) after doing everything else; what it did is checked below.
       const first = await install();
       assert.equal(first.code, 1, first.stdout + first.stderr);
-      assert.match(first.stderr, /ma-browser-daemon was restarted but its daemon did not answer within 30 s\. Already done: /, first.stderr);
+      assert.match(first.stderr, /ma-browser-daemon was restarted but its own daemon \(MainPID none\) did not answer within 30 s\. Already done: /, first.stderr);
       assert.doesNotMatch(first.stdout, /^restarted: /m);
 
       // The commands run with no node on PATH at all, and report the build's commit.
@@ -102,7 +102,9 @@ await h.run(async () => {
         assert.ok(unit.split("\n").includes(line), line);
       }
       assert.doesNotMatch(unit, /MA_BROWSER_NO_LAUNCH/, "launch policy comes from --env only");
-      assert.deepEqual(log.split("\n").filter((l) => l.startsWith("systemctl") && !l.includes("show-environment")), [
+      // After the restart it asks for the unit's MainPID until that daemon answers (here: never).
+      assert.ok(log.includes("systemctl --user show -p MainPID --value ma-browser-daemon\n"), "it waits for the unit's own daemon");
+      assert.deepEqual(log.split("\n").filter((l) => l.startsWith("systemctl") && !l.includes("show-environment") && !l.includes("-p MainPID")), [
         "systemctl --user show -p Transient --value ma-browser-daemon",
         "systemctl --user stop ma-browser-daemon",
         "systemctl --user daemon-reload",
