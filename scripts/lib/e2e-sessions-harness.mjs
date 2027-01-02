@@ -109,25 +109,34 @@ export function processesWith(vars, text = "") {
   return pids;
 }
 
-/** Pids (Windows) of other processes whose command line names `dir`: to report, never to end. */
 /**
- * Linux: whether the process group `pid` is this run's: every process in it (the leader, when it
- * still runs, leads it) names `home` on its command line. Signal a group only when this is true: a
- * pid from a file may have passed to another process.
+ * Linux: whether the process group `pid` is this run's: its leader is `pid` and names `home` on its
+ * command line, and every other member names `home` or descends from the leader; once the leader
+ * has exited, every member left names `home`. Signal a group only when this is true: a pid from a
+ * file may have passed to another process.
  */
 export function ownGroup(pid, home) {
   if (process.platform !== "linux" || !(pid > 1)) return false;
-  const members = [];
+  const procs = new Map();
   for (const e of readdirSync("/proc")) {
     if (!/^\d+$/.test(e)) continue;
     try {
       const stat = readFileSync(`/proc/${e}/stat`, "utf8").replace(/^.*\) /s, "").split(" ");
-      if (Number(stat[2]) === pid) members.push(readFileSync(`/proc/${e}/cmdline`, "utf8"));
+      procs.set(Number(e), { ppid: Number(stat[1]), pgid: Number(stat[2]), cmd: readFileSync(`/proc/${e}/cmdline`, "utf8") });
     } catch {}
   }
-  return members.length > 0 && members.every((cmd) => cmd.includes(home));
+  const members = [...procs].filter(([, { pgid }]) => pgid === pid);
+  const leader = procs.get(pid);
+  // Once the leader has exited, what is left of the group is the run's only if all of it names home.
+  if (!leader) return members.length > 0 && members.every(([, { cmd }]) => cmd.includes(home));
+  if (leader.pgid !== pid || !leader.cmd.includes(home)) return false;
+  // Chrome's zygote and crashpad helpers do not all name the profile: while the leader runs, a
+  // member is the run's when it names home or descends from the leader.
+  const descends = (p) => { for (let i = 0; i < 64 && p > 1; i++) { if (p === pid) return true; p = procs.get(p)?.ppid ?? 0; } return false; };
+  return members.every(([p, { cmd }]) => cmd.includes(home) || descends(p));
 }
 
+/** Pids (Windows) of other processes whose command line names `dir`: to report, never to end. */
 export function processesNaming(dir) {
   return windowsProcesses().filter((p) => p.pid !== process.pid && p.cmd.toLowerCase().includes(dir.toLowerCase())).map((p) => p.pid);
 }
