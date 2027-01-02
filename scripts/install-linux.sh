@@ -44,7 +44,7 @@ failed_at=""
 on_exit() {
   [ -z "$handover" ] || rm -f "$handover"
   if [ "$1" != 0 ] && [ "$reported" = 0 ] && [ ${#done_list[@]} -gt 0 ]; then
-    echo "install-linux: failed (exit $1)${failed_at:+ at: $failed_at}. Already done: $(already)." >&2
+    echo "install-linux: failed (exit $1${failed_at:+; the last command run: $failed_at}). Already done: $(already)." >&2
   fi
 }
 trap 'on_exit $?' EXIT

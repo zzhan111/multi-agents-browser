@@ -592,7 +592,8 @@ async function deployFailuresCase() {
     const done = r.text.split("\n").find((l) => l.includes("Already done: ")) ?? "";
     assert.ok(done, `${what}: it lists what it changed:\n${r.text.slice(-1200)}`);
     for (const l of listed) assert.match(done, l, `${what}: "Already done" names it`);
-    assert.doesNotMatch(r.text, /stopped the daemon;|restarted: ma-browser-daemon|^(deployed|installed): /m, `${what}: no success line`);
+    // deploy-linux.sh runs install-linux.sh, which says "installed:" when its own part went well.
+    assert.doesNotMatch(r.text, file === "deploy-linux.sh" ? /stopped the daemon;|restarted: ma-browser-daemon|^deployed: /m : /stopped the daemon;|restarted: ma-browser-daemon|^installed: /m, `${what}: no success line`);
     steps.push({ what, exit: r.code, seconds: Math.round((Date.now() - t) / 1000), said: done.trim().slice(0, 400) });
   };
   const calls = join(env.FAKE_SYSTEMCTL_STATE, "calls.log");
@@ -633,18 +634,18 @@ async function deployFailuresCase() {
   mkdirSync(fakeBin, { recursive: true });
   const pnpm = execFileSync("sh", ["-c", "command -v pnpm"], { env, encoding: "utf8" }).trim();
   writeFileSync(join(fakeBin, "pnpm"), `#!/bin/sh\nfor a in "$@"; do [ "$a" = build ] && { echo "pnpm build: broken on purpose" >&2; exit 1; }; done\nexec '${pnpm}' "$@"\n`, { mode: 0o755 });
-  await step("deploy-linux.sh whose build fails", "deploy-linux.sh", ["--prefix", prefix], { PATH: `${fakeBin}:${env.PATH}` }, /deploy-linux: failed \(exit 1\)/, [/installed the dependencies/]);
+  await step("deploy-linux.sh whose build fails", "deploy-linux.sh", ["--prefix", prefix], { PATH: `${fakeBin}:${env.PATH}` }, /deploy-linux: failed \(exit 1; the last command run: .*build\)/, [/installed the dependencies/]);
   // A unit directory it cannot write.
   const unitDir = join(env.XDG_CONFIG_HOME, "systemd", "user");
   mkdirSync(unitDir, { recursive: true });
   chmodSync(unitDir, 0o555);
   try {
-    await step("install-linux.sh that cannot write its unit", "install-linux.sh", ["--prefix", prefix], {}, /install-linux: failed \(exit 1\)/, [/wrote the commands/, /replaced the read-only skill copy/]);
+    await step("install-linux.sh that cannot write its unit", "install-linux.sh", ["--prefix", prefix], {}, /install-linux: failed \(exit 1[;)]/, [/wrote the commands/, /replaced the read-only skill copy/]);
   } finally { chmodSync(unitDir, 0o755); }
   // `systemctl restart` fails.
   const failing = join(h.dir, "failing-systemctl.sh");
   writeFileSync(failing, `#!/bin/sh\ncase "$*" in *restart*) echo "Job for ma-browser-daemon.service failed" >&2; exit 1;; *is-active*) exit 3;; esac\nexit 0\n`, { mode: 0o755 });
-  await step("install-linux.sh whose systemctl restart fails", "install-linux.sh", ["--prefix", prefix], { MA_BROWSER_SYSTEMCTL: `sh ${failing}` }, /install-linux: failed \(exit 1\) at: .*restart/, [/wrote the unit/, /enabled ma-browser-daemon/]);
+  await step("install-linux.sh whose systemctl restart fails", "install-linux.sh", ["--prefix", prefix], { MA_BROWSER_SYSTEMCTL: `sh ${failing}` }, /install-linux: failed \(exit 1; the last command run: .*restart/, [/wrote the unit/, /enabled ma-browser-daemon/]);
   return { steps };
 }
 
