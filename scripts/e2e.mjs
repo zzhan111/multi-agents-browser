@@ -14,7 +14,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
+await useOwnNamespaces();
 const dist = resolve(process.argv[2] ?? "dist");
 useOwnTmpdir();
 const home = mkdtempSync(join(tmpdir(), "ma-e2e-"));

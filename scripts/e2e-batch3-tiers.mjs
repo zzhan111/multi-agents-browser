@@ -20,10 +20,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { alive, daemonStatus, freePort, sleep, startHarness, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
+import { alive, daemonStatus, freePort, ownGroup, sleep, startHarness, useOwnTmpdir, useTestGuard } from "./lib/e2e-sessions-harness.mjs";
 import { seedNewProfileLocalState } from "../packages/shared/src/chrome-local-state.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
 const CHROMIUM = process.env.CHROMIUM ?? "/usr/lib/chromium/chromium";
+await useOwnNamespaces();
 useOwnTmpdir();
 // Refuses and records any connection to the user's browsers' ports; the last check fails on one.
 const guardClean = await useTestGuard();
@@ -226,11 +228,12 @@ await h.run(async () => {
         ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
         for (let i = 0; i < 50 && pid && alive(pid); i++) await sleep(100);
       } catch {}
-      if (pid && alive(pid)) { try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch {} } }
+      // Only this run's browser group: every process in it names this run's home.
+      if (pid && alive(pid) && ownGroup(pid, home)) { try { process.kill(-pid, "SIGTERM"); } catch {} }
       if (decoy) { decoy.kill(); await new Promise((r) => (decoy.exitCode !== null || decoy.signalCode !== null ? r() : decoy.once("exit", r))); }
       for (let i = 0; i < 50 && pid && alive(pid); i++) await sleep(100);
       // Helpers (crashpad, GPU) leave the group a moment after the browser.
-      if (pid) { try { process.kill(-pid, "SIGKILL"); } catch {} }
+      if (pid && ownGroup(pid, home)) { try { process.kill(-pid, "SIGKILL"); } catch {} }
       await sleep(300);
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }

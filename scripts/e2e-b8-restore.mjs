@@ -15,6 +15,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assert, connectSpy, runBatch4, sleep } from "./lib/e2e-batch4.mjs";
 import { savedGroupTitles } from "./lib/saved-tab-groups.mjs";
+import { ownGroup } from "./lib/e2e-sessions-harness.mjs";
+import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 /** Per window, left to right: "path [pinned] group/color[/collapsed] | none", read with chrome.* directly. */
 const LAYOUT = `(async () => {
@@ -109,8 +113,7 @@ await runBatch4(async (h) => {
     // this run's home (its profile). A pid that passed to another process is never signalled.
     const browser = Number(pid());
     const stat = readFileSync(`/proc/${browser}/stat`, "utf8").replace(/^.*\) /s, "").split(" ");
-    const cmdline = readFileSync(`/proc/${browser}/cmdline`, "utf8").split("\0");
-    assert.ok(Number(stat[2]) === browser && cmdline.some((a) => a.includes(h.home)), `pid ${browser} is not this run's browser leading its own group (group ${stat[2]}, ${cmdline.join(" ").slice(0, 200)}); not ended`);
+    assert.ok(Number(stat[2]) === browser && ownGroup(browser, h.home), `pid ${browser} is not this run's browser leading its own group (group ${stat[2]}, every process of it naming ${h.home}: ${ownGroup(browser, h.home)}); not ended`);
     process.kill(-browser, "SIGTERM");
     for (let i = 0; i < 50; i++) { try { process.kill(Number(pid()), 0); await sleep(100); } catch { break; } }
     // A browser that does not restore its session: only the restore command brings the tabs back.

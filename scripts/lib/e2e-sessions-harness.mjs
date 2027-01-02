@@ -110,6 +110,24 @@ export function processesWith(vars, text = "") {
 }
 
 /** Pids (Windows) of other processes whose command line names `dir`: to report, never to end. */
+/**
+ * Linux: whether the process group `pid` is this run's: every process in it (the leader, when it
+ * still runs, leads it) names `home` on its command line. Signal a group only when this is true: a
+ * pid from a file may have passed to another process.
+ */
+export function ownGroup(pid, home) {
+  if (process.platform !== "linux" || !(pid > 1)) return false;
+  const members = [];
+  for (const e of readdirSync("/proc")) {
+    if (!/^\d+$/.test(e)) continue;
+    try {
+      const stat = readFileSync(`/proc/${e}/stat`, "utf8").replace(/^.*\) /s, "").split(" ");
+      if (Number(stat[2]) === pid) members.push(readFileSync(`/proc/${e}/cmdline`, "utf8"));
+    } catch {}
+  }
+  return members.length > 0 && members.every((cmd) => cmd.includes(home));
+}
+
 export function processesNaming(dir) {
   return windowsProcesses().filter((p) => p.pid !== process.pid && p.cmd.toLowerCase().includes(dir.toLowerCase())).map((p) => p.pid);
 }
@@ -252,7 +270,8 @@ export async function startHarness({ daemonEnv = {}, headed = false, browserArgs
   /** The managed browser outlives its daemon; it leads its own process group. */
   async function stopOwnBrowser() {
     const pid = Number(readFileSync(browserFile("browser-pid"), "utf8"));
-    const signal = (name) => { try { process.kill(-pid, name); return true; } catch { return false; } };
+    const signal = (name) => { if (!ownGroup(pid, home)) return false; try { process.kill(-pid, name); return true; } catch { return false; } };
+    if (!ownGroup(pid, home)) console.log(`  browser-pid ${pid} is not this run's browser group (${home}); not signalled`);
     signal("SIGTERM");
     for (let i = 0; i < 50 && signal(0); i++) await sleep(100);
     signal("SIGKILL");

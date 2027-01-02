@@ -9,18 +9,35 @@
 // a run ended that way leaves its ma-unit-* directory behind.
 // Usage, from a package directory: node ../../scripts/lib/unit-test.mjs <test files or globs>
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { useOwnNamespaces } from "./own-namespaces.mjs";
+
+await useOwnNamespaces();
 
 const dir = mkdtempSync(join(tmpdir(), "ma-unit-"));
 const tsx = createRequire(join(process.cwd(), "package.json")).resolve("tsx/cli");
 const home = pathToFileURL(fileURLToPath(new URL("./test-home.mjs", import.meta.url))).href;
+const env = { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir };
+if (process.platform !== "win32") {
+  // No unit test reaches the real `systemctl --user`: MA_BROWSER_SYSTEMCTL is /bin/false unless a
+  // test sets its own, a `systemctl` first on PATH fails for code that falls back to the name, and
+  // without XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS the real one would find no user manager.
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "systemctl"), "#!/bin/sh\necho 'unit-test: a unit test ran systemctl' \"$*\" >&2\nexit 1\n");
+  chmodSync(join(bin, "systemctl"), 0o755);
+  env.PATH = `${bin}:${env.PATH ?? ""}`;
+  env.MA_BROWSER_SYSTEMCTL = "/bin/false";
+  delete env.XDG_RUNTIME_DIR;
+  delete env.DBUS_SESSION_BUS_ADDRESS;
+}
 const child = spawn(process.execPath, [tsx, "--import", home, "--test", ...process.argv.slice(2)], {
   stdio: "inherit",
-  env: { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir },
+  env,
 });
 
 function cleanup() {
