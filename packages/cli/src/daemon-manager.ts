@@ -5,10 +5,11 @@
 import { spawn } from "node:child_process";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
-import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import type { Request, Response } from "@ma-browser/shared";
 import {
+  DAEMON_DIR,
   DAEMON_PORT,
   DaemonTimeoutError,
   daemonStartRecovery,
@@ -98,6 +99,33 @@ async function startOrConnect(): Promise<void> {
     } catch {}
   }
 
+  // A deploy or install hands the daemon over to another one (scripts/install-linux.sh and
+  // deploy-linux.sh write daemon-handover, holding the time in seconds it ends by, before they stop
+  // the old daemon). Until then wait for the new daemon and never start one: a daemon started in
+  // the gap would take the port from the service's.
+  const until = handoverUntil();
+  if (until > Date.now()) {
+    while (Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 100));
+      info = await readDaemonJson();
+      if (!info) continue;
+      try {
+        const status = await httpJson<{ running?: boolean }>("GET", "/status", info, undefined, 2000);
+        if (status.running) {
+          cachedInfo = info;
+          daemonReady = true;
+          return;
+        }
+      } catch {}
+    }
+    throw hintedError(
+      "daemon_unreachable",
+      "A deploy was handing the daemon over, and no daemon came up before it said it would be done",
+      "部署或安装正在换 daemon，但约定的时间内新 daemon 没有起来，所以这里没有自己启动一个。看一下部署的输出和 daemon 日志。",
+      "ma-browser daemon status",
+    );
+  }
+
   // A connect-only caller (a sandbox, an agent of a machine whose service owns
   // the daemon) never starts one, the same rule as the MCP server.
   if (["1", "true"].includes(process.env.MA_BROWSER_CONNECT_ONLY ?? "")) {
@@ -165,6 +193,15 @@ async function startOrConnect(): Promise<void> {
   );
 }
 
+/** When the handover in <home>/daemon-handover ends (epoch ms), or 0 without one. */
+function handoverUntil(): number {
+  try {
+    return Number(readFileSync(join(DAEMON_DIR, "daemon-handover"), "utf8").trim()) * 1000 || 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Whether something accepts connections on this loopback port. */
 function portTaken(port: number): Promise<boolean> {
   return new Promise((resolve) => {
@@ -214,6 +251,7 @@ export async function daemonCommand(request: Request): Promise<Response> {
  * Stop the daemon via POST /shutdown, and return once its port is free (up to
  * 10 s): the daemon answers at once and lets the port go ~100 ms later, so a
  * service restarted right after this would otherwise fail with EADDRINUSE.
+ * Throws when the port is still taken after 10 s.
  */
 export async function stopDaemon(): Promise<boolean> {
   const info = cachedInfo ?? (await readDaemonJson());
@@ -226,7 +264,15 @@ export async function stopDaemon(): Promise<boolean> {
   daemonReady = false;
   cachedInfo = null;
   // A remote daemon's port here is an ssh forward, which stays open.
-  for (const deadline = Date.now() + 10_000; !info.remote && Date.now() < deadline && (await portTaken(info.port)); ) {
+  for (const deadline = Date.now() + 10_000; !info.remote && (await portTaken(info.port)); ) {
+    if (Date.now() >= deadline) {
+      throw hintedError(
+        "daemon_busy",
+        `The daemon was asked to stop, but 127.0.0.1:${info.port} was still taken 10 s later`,
+        "已经让 daemon 退出，但 10 秒后它的端口还被占着。先看是哪个进程占着端口，再重试。",
+        process.platform === "win32" ? `netstat -ano | findstr :${info.port}` : `ss -ltnp 'sport = :${info.port}'`,
+      );
+    }
     await new Promise((r) => setTimeout(r, 50));
   }
   return true;

@@ -44,7 +44,18 @@ main() {
   unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/ma-browser-daemon.service"
   if [ -f "$unit" ]; then
     read -r -a systemctl <<< "${MA_BROWSER_SYSTEMCTL:-systemctl}"
+    # Until the unit's daemon answers, a ma-browser command waits for it instead of starting its
+    # own (daemon-handover, read by the CLI): one started in the gap would take the port.
+    handover="${BB_BROWSER_HOME:-$HOME/.bb-browser}/daemon-handover"
+    mkdir -p "$(dirname "$handover")"
+    echo $(( $(date +%s) + 60 )) > "$handover"
+    trap 'rm -f "$handover"' EXIT
     "${systemctl[@]}" --user restart ma-browser-daemon
+    for _ in $(seq 1 150); do
+      MA_BROWSER_CONNECT_ONLY=1 "$prefix/bin/ma-browser" daemon status --json 2>/dev/null | grep -q '"running": true' && break
+      sleep 0.2
+    done
+    rm -f "$handover"
     echo "restarted: ma-browser-daemon"
   else
     "$prefix/bin/ma-browser" daemon shutdown >/dev/null 2>&1 || true

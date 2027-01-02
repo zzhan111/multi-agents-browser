@@ -230,11 +230,22 @@ if [ "$systemd" = 1 ]; then
         "in that case the first ma-browser command starts it"
     fi
     if [ "$start" = 1 ]; then
+      # Until the unit's daemon answers, a ma-browser command waits for it instead of starting its
+      # own (daemon-handover, read by the CLI): one started in the gap would take the port.
+      handover="${BB_BROWSER_HOME:-$HOME/.bb-browser}/daemon-handover"
+      mkdir -p "$(dirname "$handover")"
+      echo $(( $(date +%s) + 60 )) > "$handover"
+      trap 'rm -f "$handover"' EXIT
       if ! "${systemctl[@]}" --user is-active --quiet "$unit_name"; then
         # A daemon started outside systemd would hold the port; let it go first.
         "$bindir/ma-browser" daemon shutdown >/dev/null 2>&1 || true
       fi
       "${systemctl[@]}" --user restart "$unit_name"
+      for _ in $(seq 1 150); do
+        MA_BROWSER_CONNECT_ONLY=1 "$bindir/ma-browser" daemon status --json 2>/dev/null | grep -q '"running": true' && break
+        sleep 0.2
+      done
+      rm -f "$handover"
       echo "restarted: $unit_name (systemctl --user status $unit_name)"
     fi
   fi
