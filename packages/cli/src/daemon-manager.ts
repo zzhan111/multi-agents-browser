@@ -269,8 +269,8 @@ export async function stopDaemon(): Promise<boolean> {
       throw hintedError(
         "daemon_busy",
         `The daemon was asked to stop, but 127.0.0.1:${info.port} was still taken 10 s later`,
-        "已经让 daemon 退出，但 10 秒后它的端口还被占着。先看是哪个进程占着端口，再重试。",
-        process.platform === "win32" ? `netstat -ano | findstr :${info.port}` : `ss -ltnp 'sport = :${info.port}'`,
+        `已经让 daemon 退出，但 10 秒后端口 ${info.port} 还被占着。先看 daemon 是否还在运行，再重试。`,
+        "ma-browser daemon status",
       );
     }
     await new Promise((r) => setTimeout(r, 50));
