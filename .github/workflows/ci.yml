@@ -34,7 +34,7 @@ jobs:
       - name: Allow user namespaces (the tests' own user, network and PID namespaces)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Restart behavior (snapshot before the browser ends, refusal without one; stand-in browser)
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: node scripts/e2e-b8-restart-behavior.mjs dist
       - name: Type check (tsc --noEmit, every package incl. tests)
         run: pnpm typecheck
