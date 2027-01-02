@@ -11,7 +11,8 @@
 // Every child it starts gets NODE_OPTIONS and the MA_TEST_GUARD_* variables back, even when the
 // caller passed an env without them, so a child node runs the guard too; so does a worker thread. What this cannot see
 // (curl, a shell's /dev/tcp, a child that drops NODE_OPTIONS itself) the test's own network
-// namespace (omega) or its connection sampler (Windows) catches.
+// namespace stops on Linux. Windows has no such namespace: there the behavior test runs only on
+// CI, on a machine without ma-browser (see its header).
 import childProcess from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";

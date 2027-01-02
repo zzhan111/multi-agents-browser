@@ -111,6 +111,9 @@ new WebSocketServer({ server }).on("connection", (ws) => {
   ws.on("close", () => sockets.delete(ws));
   ws.on("message", async (raw) => {
     lookForSnapshots();
+    // A browser that is closing answers nothing more, as Chrome after Browser.close: a reading
+    // sent after the close (to check a snapshot against the browser) must not succeed.
+    if (ending) return;
     const msg = JSON.parse(String(raw));
     const params = msg.params ?? {};
     const reply = (result) => ws.send(JSON.stringify({ id: msg.id, ...(msg.sessionId ? { sessionId: msg.sessionId } : {}), result }));

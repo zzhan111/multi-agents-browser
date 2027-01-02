@@ -28,8 +28,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       # Ubuntu 24.04 keeps unprivileged user namespaces from unconfined programs; the behavior
-      # test runs in its own (unshare) and refuses to run without them.
-      - name: Allow user namespaces (the behavior test's own network and PID namespaces)
+      # test and the unit tests run in their own (scripts/lib/own-namespaces.mjs) and refuse to
+      # run without them.
+      - name: Allow user namespaces (the tests' own user, network and PID namespaces)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Restart behavior (snapshot before the browser ends, refusal without one; stand-in browser)
         timeout-minutes: 10
@@ -82,7 +83,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -103,6 +104,24 @@ jobs:
       - name: Restart behavior (Windows, deploy-windows.ps1 and the tray; stand-in browser)
         timeout-minutes: 15
         run: node scripts/e2e-b8-restart-behavior.mjs dist
+      # The behavior test refuses to run where ma-browser is in use: its tray task, or a process of
+      # its home. Both are made here, and the test must refuse and start nothing.
+      - name: Behavior test refuses a machine with ma-browser on it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Refused($what) {
+            $out = node scripts/e2e-b8-restart-behavior.mjs dist 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 1 -or $out -notmatch 'refused to run' -or $out -notmatch $what) { Write-Output $out; throw "not refused: $what" }
+            Write-Output "refused ($what): $($out.Trim())"
+          }
+          schtasks /Create /TN ma-browser-tray /TR "cmd /c exit 0" /SC ONCE /ST 00:00 /F | Out-Null
+          try { Refused 'scheduled task ma-browser-tray' } finally { schtasks /Delete /TN ma-browser-tray /F | Out-Null }
+          $p = Start-Process node -ArgumentList '-e', 'setTimeout(()=>{},120000)', '--', "--user-data-dir=$env:USERPROFILE\.bb-browser\browser\profile" -PassThru -WindowStyle Hidden
+          try { Refused "ma-browser's home" } finally { $p.Kill() }
+      - name: Mutants of deploy-windows.ps1 the behavior test must catch
+        timeout-minutes: 20
+        run: node scripts/ci-windows-mutants.mjs
       - name: Type check (Windows)
         run: pnpm typecheck
 

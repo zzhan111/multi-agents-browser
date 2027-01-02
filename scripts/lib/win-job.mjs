@@ -115,6 +115,16 @@ public static class MaJob {
     return sb.ToString();
   }
 
+  /** Each member of the job but the caller, as "pid<TAB>parent pid" lines. */
+  public static string List(string name, int self) {
+    IntPtr job = Open(name); var sb = new StringBuilder();
+    try {
+      var parents = Parents();
+      foreach (int m in Members(job)) if (m != self) sb.Append(m).Append('\t').Append(parents.ContainsKey(m) ? parents[m] : 0).Append('\n');
+    } finally { CloseHandle(job); }
+    return sb.ToString();
+  }
+
   /** The pids that are not members of the job (a process that got out, or another program's). */
   public static string Outside(string name, int[] pids) {
     IntPtr job = Open(name); var sb = new StringBuilder();
@@ -164,6 +174,7 @@ while (-not $test.HasExited) {
       $text = switch ($l[0]) {
         'end' { [MaJob]::End('${name}', $pids, [int]$l[2], @(${process.pid}), $PID) }
         'outside' { [MaJob]::Outside('${name}', $pids) }
+        'members' { [MaJob]::List('${name}', $PID) }
         'processes' { (([wmisearcher]'SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process').Get() | ForEach-Object { [string]$_['ProcessId'] + "\`t" + [string]$_['ParentProcessId'] + "\`t" + [string]$_['CommandLine'] }) -join "\`n" }
         default { throw "unknown request $($l[0])" }
       }
@@ -227,6 +238,12 @@ export function endInJob(pids, { tree = 0 } = {}) {
 
 /** The holder's pid: the test started it outside its own job, on purpose (null without a job). */
 export const jobHolder = () => job?.holder ?? null;
+
+/** The job's members but the holder and this process: pid -> parent pid (empty without a job). */
+export function jobMembers() {
+  if (!job) return new Map();
+  return new Map(ask("members").split(/\r?\n/).filter(Boolean).map((l) => l.split("\t").map(Number)).filter(([pid]) => pid !== process.pid));
+}
 
 /** Of `pids`, those the job does not hold (Windows with a job; else none). */
 export function outsideJob(pids) {
