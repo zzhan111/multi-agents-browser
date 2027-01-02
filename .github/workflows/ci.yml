@@ -108,22 +108,36 @@ jobs:
       - name: Restart behavior (Windows, deploy-windows.ps1 and the tray; stand-in browser)
         timeout-minutes: 15
         run: node scripts/e2e-b8-restart-behavior.mjs dist
-      # The behavior test refuses to run where ma-browser is in use: its tray task, or a process of
-      # its home. Both are made here, and the test must refuse and start nothing.
-      - name: Behavior test refuses a machine with ma-browser on it
+      # The behavior test runs only on a GitHub-hosted runner, and there refuses where ma-browser is
+      # in use (its tray task, a process of its home) or the process list cannot be read. Each is
+      # made here, and the test must refuse and start nothing.
+      - name: Behavior test refuses anything but a clean GitHub-hosted runner
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           function Refused($what) {
             $out = node scripts/e2e-b8-restart-behavior.mjs dist 2>&1 | Out-String
-            if ($LASTEXITCODE -ne 1 -or $out -notmatch 'refused to run' -or $out -notmatch $what) { Write-Output $out; throw "not refused: $what" }
+            if ($LASTEXITCODE -ne 1 -or $out -notmatch 'refused to run' -or $out -notmatch [regex]::Escape($what)) { Write-Output $out; throw "not refused: $what" }
             Write-Output "refused ($what): $($out.Trim())"
           }
+          Write-Output "this runner: GITHUB_ACTIONS=$env:GITHUB_ACTIONS RUNNER_ENVIRONMENT=$env:RUNNER_ENVIRONMENT"
+          $keep = $env:RUNNER_ENVIRONMENT
+          Remove-Item Env:RUNNER_ENVIRONMENT
+          try { Refused 'RUNNER_ENVIRONMENT is null' } finally { $env:RUNNER_ENVIRONMENT = $keep }
+          $env:RUNNER_ENVIRONMENT = 'self-hosted'
+          try { Refused 'RUNNER_ENVIRONMENT is "self-hosted"' } finally { $env:RUNNER_ENVIRONMENT = $keep }
+          $keep = $env:GITHUB_ACTIONS
+          Remove-Item Env:GITHUB_ACTIONS
+          try { Refused 'GITHUB_ACTIONS is null' } finally { $env:GITHUB_ACTIONS = $keep }
+          # No powershell.exe on PATH: the WMI query cannot run, and the test must not read that as "no browsers".
+          $path = $env:PATH
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'WindowsPowerShell' }) -join ';'
+          try { Refused 'the process list could not be read' } finally { $env:PATH = $path }
           schtasks /Create /TN ma-browser-tray /TR "cmd /c exit 0" /SC ONCE /ST 00:00 /F | Out-Null
           try { Refused 'scheduled task ma-browser-tray' } finally { schtasks /Delete /TN ma-browser-tray /F | Out-Null }
           $p = Start-Process node -ArgumentList '-e', 'setTimeout(()=>{},120000)', '--', "--user-data-dir=$env:USERPROFILE\.bb-browser\browser\profile" -PassThru -WindowStyle Hidden
           try { Refused "ma-browser's home" } finally { $p.Kill() }
-          # Both refused runs exited 1, as they must; the step's own exit code is $LASTEXITCODE otherwise.
+          # Every refused run exited 1, as it must; the step's own exit code is $LASTEXITCODE otherwise.
           exit 0
       - name: Mutants of deploy-windows.ps1 the behavior test must catch
         timeout-minutes: 20

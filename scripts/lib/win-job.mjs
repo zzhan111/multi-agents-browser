@@ -254,13 +254,17 @@ export function outsideJob(pids) {
 /**
  * Every process on Windows as { pid, parent, cmd }: through the holder when there is a job (no
  * new PowerShell, which would write to the user's "Windows PowerShell" event log), else one query.
+ * Throws when the list cannot be read: a caller that decides on it must not take that for "none".
  */
 export function windowsProcesses() {
   let out = "";
   if (job) out = ask("processes");
   else {
     const script = "foreach ($p in ([wmisearcher]'SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process').Get()) { [Console]::Out.WriteLine(([string]$p['ProcessId']) + \"`t\" + [string]$p['ParentProcessId'] + \"`t\" + [string]$p['CommandLine']) }";
-    try { out = execFileSync("powershell.exe", [...PS, script], { encoding: "utf8", windowsHide: true, timeout: 20000 }); } catch {}
+    out = execFileSync("powershell.exe", [...PS, script], { encoding: "utf8", windowsHide: true, timeout: 20000 });
   }
-  return out.split(/\r?\n/).map((l) => l.split("\t")).filter(([pid]) => Number(pid)).map(([pid, parent, cmd = ""]) => ({ pid: Number(pid), parent: Number(parent), cmd }));
+  const list = out.split(/\r?\n/).map((l) => l.split("\t")).filter(([pid]) => Number(pid)).map(([pid, parent, cmd = ""]) => ({ pid: Number(pid), parent: Number(parent), cmd }));
+  // A running Windows always lists processes (this one, at least): none means WMI failed.
+  if (!list.length) throw new Error("WMI listed no processes");
+  return list;
 }

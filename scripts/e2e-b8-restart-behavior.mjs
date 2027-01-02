@@ -30,27 +30,37 @@ import { endInJob, jobHolder, jobMembers, outsideJob, useJob, windowsProcesses }
 import { fakeChrome, SEED, shown } from "./lib/fake-chrome.mjs";
 import { useOwnNamespaces } from "./lib/own-namespaces.mjs";
 
+// On Linux the test runs in its own namespaces; on Windows (none there) it returns and the refusal below decides.
+await useOwnNamespaces();
+
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const win = process.platform === "win32";
 
-// Windows has no namespace to run in: the test runs only on a machine where ma-browser is not in
-// use (GitHub's Windows runner), and refuses where it finds ma-browser's tray task or a browser
-// of ma-browser's own home.
+// Windows has no namespace to run in: the test runs only on a GitHub-hosted runner (both
+// GITHUB_ACTIONS=true and RUNNER_ENVIRONMENT=github-hosted, which a self-hosted runner or the
+// user's machine lacks), and refuses everywhere else before it starts anything. On a hosted runner
+// it also refuses where it finds ma-browser's tray task or a browser of ma-browser's own home, and
+// when the process list cannot be read: a browser it cannot see is not ruled out.
 if (win) {
-  const task = spawnSync("schtasks", ["/Query", "/TN", "ma-browser-tray"], { windowsHide: true }).status === 0;
-  const home = join(process.env.USERPROFILE ?? homedir(), ".bb-browser").toLowerCase();
-  const browsers = windowsProcesses().filter((p) => p.pid !== process.pid && p.cmd.toLowerCase().includes(home));
   const why = [
-    task && "the scheduled task ma-browser-tray exists (ma-browser is installed here)",
-    browsers.length && `a process uses ma-browser's home ${home}: ${browsers.map((p) => `${p.pid} ${p.cmd.slice(0, 160)}`).join("; ")}`,
-    process.env.GITHUB_ACTIONS !== "true" && "this is not GitHub Actions (GITHUB_ACTIONS is not true)",
+    process.env.GITHUB_ACTIONS !== "true" && `this is not GitHub Actions (GITHUB_ACTIONS is ${JSON.stringify(process.env.GITHUB_ACTIONS ?? null)}, not "true")`,
+    process.env.RUNNER_ENVIRONMENT !== "github-hosted" && `this is not a GitHub-hosted runner (RUNNER_ENVIRONMENT is ${JSON.stringify(process.env.RUNNER_ENVIRONMENT ?? null)}, not "github-hosted")`,
   ].filter(Boolean);
+  if (!why.length) {
+    if (spawnSync("schtasks", ["/Query", "/TN", "ma-browser-tray"], { windowsHide: true }).status === 0) why.push("the scheduled task ma-browser-tray exists (ma-browser is installed here)");
+    const home = join(process.env.USERPROFILE ?? homedir(), ".bb-browser").toLowerCase();
+    try {
+      const browsers = windowsProcesses().filter((p) => p.pid !== process.pid && p.cmd.toLowerCase().includes(home));
+      if (browsers.length) why.push(`a process uses ma-browser's home ${home}: ${browsers.map((p) => `${p.pid} ${p.cmd.slice(0, 160)}`).join("; ")}`);
+    } catch (err) {
+      why.push(`the process list could not be read (${err instanceof Error ? err.message.split("\n")[0] : String(err)}), so a browser of ma-browser's home is not ruled out`);
+    }
+  }
   if (why.length) {
-    console.log(`FAIL refused to run: on Windows this test runs only on a CI machine without ma-browser, and here ${why.join("; ")}. Nothing was started.`);
+    console.log(`FAIL refused to run: on Windows this test runs only on a GitHub-hosted CI runner without ma-browser, and here ${why.join("; ")}. Nothing was started.`);
     process.exit(1);
   }
 }
-await useOwnNamespaces();
 
 const dist = resolve(process.argv[2] ?? "dist");
 const fake = join(repo, "scripts", "lib", "fake-browser.mjs");
@@ -189,7 +199,7 @@ function describe(pids) {
   if (!pids.length) return "";
   let lines = [];
   if (win) {
-    lines = windowsProcesses().filter((p) => pids.includes(p.pid)).map((p) => `${p.pid} (parent ${p.parent}): ${p.cmd}`);
+    try { lines = windowsProcesses().filter((p) => pids.includes(p.pid)).map((p) => `${p.pid} (parent ${p.parent}): ${p.cmd}`); } catch (err) { lines = [`${pids.join(", ")} (process list unreadable: ${err.message})`]; }
   } else {
     for (const pid of pids) try { lines.push(`${pid} (parent ${parentOf(pid)}): ${readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").join(" ").trim()}`); } catch {}
   }
@@ -738,7 +748,7 @@ try {
     return { checked: seen.length, outsiderLeft: outsider.pid };
   });
   await check(win ? "no test process was refused by the guard (user's browsers' ports, a real browser, the real systemctl)" : "no test process connected to the user's browsers' ports, started a real browser or the real systemctl", () => {
-    return { daemons: daemonPids.size, ...guardClean([...daemonPids]), namespace: win ? "none on Windows: runs only on a machine without ma-browser (CI)" : "own network and PID namespaces" };
+    return { daemons: daemonPids.size, ...guardClean([...daemonPids]), namespace: win ? "none on Windows: runs only on a machine without ma-browser (CI)" : "own user, network, PID and mount namespaces, own /tmp" };
   });
 } finally {
   for (const h of started) await stop(h).catch(() => {});
