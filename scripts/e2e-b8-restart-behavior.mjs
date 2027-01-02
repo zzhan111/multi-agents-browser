@@ -658,7 +658,7 @@ async function deployFailuresCase() {
   writeFileSync(library, JSON.stringify({ mcp: [{ name: "ma-browser", command: "node", args: [join(clone, "packages", "mcp", "dist", "index.js")] }] }));
   writeFileSync(join(h.dir, "magpie-fails.sh"), `#!/bin/sh\necho "$*" >> '${magpieLog}'\necho "magpie: sync failed" >&2\nexit 1\n`, { mode: 0o755 });
   await step("install-linux.sh whose magpie library sync fails", "install-linux.sh", ["--no-systemd", "--prefix", prefix], { MA_BROWSER_MAGPIE: `sh ${join(h.dir, "magpie-fails.sh")}` },
-    /install-linux: failed \(exit 1; the last command run: "\$\{magpie_cmd\[@\]\}" library sync\)/, [/changed magpie's library/]);
+    /install-linux: failed \(exit 1; the last command run: "\$\{magpie_cmd\[@\]\}" library sync > \/dev\/null\)/, [/changed magpie's library/]);
   // B8r8 F-4: the daemon on the port has the unit's MainPID, but says it is not running (P2) or
   // runs an older commit (P3). Neither is this deploy's daemon.
   const pidFile = join(h.dir, "main-pid");
