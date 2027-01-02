@@ -25,25 +25,24 @@ fi
 # Closing the managed browser has one place, closeManagedBrowser in browser-pool.ts, which checks
 # the tab snapshot on disk first (batch 8). Two rules keep it the only one:
 #   - a quoted `Browser.close` appears in packages/ and bin/ only inside that function;
-#   - every line of a product script (PowerShell, cmd, shell, bin/, deploy and install scripts) or
-#     of the packages' sources that ends a process (kill, pkill, killall, taskkill, Stop-Process,
-#     spps, .Kill(), Terminate, TerminateProcess, killTree, fuser -k, CloseMainWindow(), wmic ...
-#     delete) is registered, word for word, in scripts/kill-sites.txt with what it ends. Comment
-#     lines and lines that only print text do not count.
+#   - every line of a script (PowerShell, cmd, shell, bin/, everything under scripts/, every .mjs
+#     and .js) or of the packages' sources that ends a process (kill, pkill, killall, taskkill,
+#     Stop-Process, spps, .Kill(), Terminate, TerminateProcess, killTree, fuser -k,
+#     CloseMainWindow(), wmic ... delete) or names Browser.close is registered, word for word, in
+#     scripts/kill-sites.txt with what it ends. Only comment lines are skipped: a line that prints
+#     text counts too, since `echo x; kill y` or `Write-Output (Stop-Process ...)` end processes.
 closes="$(git grep -nE "['\"\`]Browser\.close['\"\`]" -- packages bin ':!**/__tests__/**' \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*)' \
   | awk -F: -v lo="$(grep -n 'private async closeManagedBrowser(' packages/daemon/src/browser-pool.ts | cut -d: -f1)" \
       -v hi="$(awk '/private async closeManagedBrowser\(/ { f = 1 } f && /^  }$/ { print NR; exit }' packages/daemon/src/browser-pool.ts)" \
       '!($1 == "packages/daemon/src/browser-pool.ts" && $2 > lo && $2 < hi)' || true)"
-kill_files="$( { git ls-files -- '*.ps1' '*.psm1' '*.cmd' '*.bat' '*.sh' 'bin/*' 'scripts/deploy-*' 'scripts/install*' \
-    ':!scripts/windows-tray-e2e.ps1' ':!scripts/lib/with-xvfb.sh' ':!scripts/check-repo.sh'
-  git ls-files -- 'packages/*/src/*.ts' 'packages/*/src/**/*.ts' 'packages/daemon/extension/*.js' ':!**/__tests__/**'; } | sort -u)"
+kill_files="$(git ls-files -- '*.ps1' '*.psm1' '*.cmd' '*.bat' '*.sh' '*.mjs' '*.js' 'bin/*' 'scripts/**' \
+    'packages/*/src/*.ts' 'packages/*/src/**/*.ts' ':!**/__tests__/**' ':!scripts/check-repo.sh' ':!scripts/kill-sites.txt')"
 found="$(printf '%s\n' "$kill_files" | while IFS= read -r f; do [ -f "$f" ] && printf '%s\0' "$f"; done | xargs -0 -r awk '
   {
     line = tolower($0)
-    if (line ~ /^[[:space:]]*(#|\/\/|\*|rem[[:space:]]|::|<#)/) next
-    if (line ~ /^[[:space:]]*(echo|printf|write-(output|host|warning|error|verbose|information)|throw)([[:space:]]|$)/) next
-    if (line ~ /fuser[^|;]*-k|(^|[^a-z0-9_-])spps([^a-z0-9_-]|$)|closemainwindow[[:space:]]*\(|wmic[^|;]*[[:space:]]delete|(^|[^a-z0-9_-])(pkill|killall|taskkill|kill|stop-process|terminate|terminateprocess|killtree)([^a-z0-9_-]|$)/) {
+    if (line ~ /^[[:space:]]*(#|\/\/|\/\*|\*|rem[[:space:]]|::|<#)/) next
+    if (line ~ /fuser[^|;]*-k|(^|[^a-z0-9_-])spps([^a-z0-9_-]|$)|closemainwindow[[:space:]]*\(|wmic[^|;]*[[:space:]]delete|browser\.close|(^|[^a-z0-9_-])(pkill|killall|taskkill|kill|stop-process|terminate|terminateprocess|killtree)([^a-z0-9_-]|$)/) {
       t = $0; sub(/^[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t); print FILENAME "\t" t
     }
   }' | sort -u || true)"
@@ -57,7 +56,7 @@ if [ -n "$closes$kills$stale" ]; then
   [ -z "$stale" ] || printf '%s\n' "$stale" | sed 's/^/  registered, no longer in the file: /'
   fail=1
 else
-  echo "check-repo: Browser.close only in closeManagedBrowser; $(printf '%s\n' "$found" | sed '/^$/d' | wc -l | tr -d ' ') lines that end a process, all registered"
+  echo "check-repo: Browser.close only in closeManagedBrowser; $(printf '%s\n' "$kill_files" | wc -l | tr -d ' ') files scanned, $(printf '%s\n' "$found" | sed '/^$/d' | wc -l | tr -d ' ') lines that end a process, all registered"
 fi
 
 # Reopening the user's tabs with a plain `open` put them all into the folder's group

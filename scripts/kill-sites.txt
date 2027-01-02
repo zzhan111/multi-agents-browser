@@ -1,11 +1,20 @@
-# Every line of a product script or package source that ends a process, word for word (file<TAB>line<TAB>what it ends).
-# scripts/check-repo.sh fails on a line that ends a process and is not listed here, and on a listed line that is gone.
+# Every line of a script or package source that ends a process or names Browser.close, word for word (file<TAB>line<TAB>what it ends).
+# scripts/check-repo.sh scans bin/, scripts/, every .sh .ps1 .cmd .mjs .js and the packages' sources, skipping only comment lines.
+# It fails on a matching line that is not listed here, and on a listed line that is gone.
 # None of them may end the managed browser: that is closeManagedBrowser in packages/daemon/src/browser-pool.ts, through Browser.close.
+# Test scripts end only their own children, or processes that name the run's own temporary home (ownGroup, endProcessesOf);
+# on omega every test also runs in its own user, network, PID and mount namespaces (scripts/lib/own-namespaces.mjs).
+docs/audits/e1-boot-order.mjs	const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };	signal 0: checks a pid is alive, ends nothing
+docs/audits/e1-boot-order.mjs	if (proc) { proc.kill(); await new Promise((r) => (proc.exitCode !== null || proc.signalCode !== null ? r() : proc.once("exit", r))); }	the E1 experiment's own daemon child
+docs/audits/e1-boot-order.mjs	try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }	the E1 experiment's own Chromium group it launched
+docs/audits/e1-boot-order.mjs	try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }	the E1 experiment's own Chromium group it launched
 packages/cli/src/index.ts	process.kill(process.pid, signal);	the CLI itself, re-raising a signal after cleanup
+packages/daemon/src/browser-pool.ts	await this.main.browserCommand("Browser.close").catch(() => {});	closeManagedBrowser: the one close path of the managed browser, after its tab snapshot is checked
 packages/daemon/src/cdp-connection.ts	const abort = () => { ws.terminate(); reject(signal.reason); };	the daemon's own CDP WebSocket, not a process
 packages/daemon/src/cdp-connection.ts	if (signal.aborted) { ws.terminate(); throw signal.reason; }	the daemon's own CDP WebSocket, not a process
 packages/daemon/src/cdp-connection.ts	try { socket.terminate(); } catch {}	the daemon's own CDP WebSocket, not a process
 packages/daemon/src/ws.d.ts	terminate(): void;	a type declaration
+packages/shared/src/browser-launcher.ts	`[browser-launcher] managed browser pid ${pid} ended (${status}); ${byDaemon ? "closed by the daemon (Browser.close)" : "not closed by the daemon"}` +	log text naming Browser.close, ends nothing
 packages/shared/src/browser-launcher.ts	function killTree(pid: number, signal: NodeJS.Signals): void {	helper for the gray isolated browser and its launcher, below
 packages/shared/src/browser-launcher.ts	if (process.platform !== "win32") killTree(b.pid, "SIGKILL");	a gray isolated browser this daemon launched (stopIsolatedBrowser)
 packages/shared/src/browser-launcher.ts	killTree(b.pid, "SIGKILL");	a gray isolated browser this daemon launched (stopIsolatedBrowser)
@@ -13,11 +22,89 @@ packages/shared/src/browser-launcher.ts	killTree(b.pid, "SIGTERM");	a gray isola
 packages/shared/src/browser-launcher.ts	killTree(owner.pid, "SIGKILL");	a gray isolated browser whose owner is gone
 packages/shared/src/browser-launcher.ts	spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });	killTree on Windows: the isolated browser's tree
 packages/shared/src/browser-launcher.ts	try { process.kill(-pid, signal); } catch { try { process.kill(pid, signal); } catch {} }	killTree on Linux: the isolated browser's group
+packages/shared/src/chrome-local-state.mjs	process.kill(pid, 0);	signal 0: whether the pid in Chromium's SingletonLock is alive, ends nothing
 packages/shared/src/daemon-client.ts	process.kill(pid, 0);	signal 0: checks a pid is alive, ends nothing
 packages/shared/src/errors.ts	String.raw`(?:^|[;(—]|[.:,] |\b(?:or|then) )\s*(?:try|run|re-?run|use|start|stop|restart|claim|add|upload|update|target|set|pass|check|open|install|reinstall|wait|reload|retry|remove|close|select|specify|provide|log ?in|sign in|call|enable|disable|kill|launch|relaunch|reconnect|attach|detach|create|delete|rename|choose|pick|switch|ask|contact|refer|consult|fetch|pull|rebuild|upgrade|give|dismiss|release|take|wrap|quote|escape|lower|raise|increase|reduce)(?= )(?! *[:=(]| \S+(?: \S+)? (?:was|were|is|are|failed)\b| (?:of|failed|is|are|was|were|has|had|error|errors|timed|returned|did|does|not)\b)`,	a regular expression over hint text (the word kill), ends nothing
 packages/shared/src/remote.ts	const timer = setTimeout(() => child.kill(), timeoutMs);	the ssh child the remote tunnel started
 packages/shared/src/remote.ts	if (child.exitCode === null && child.signalCode === null) child.kill();	the ssh child the remote tunnel started
 packages/shared/src/remote.ts	if (pid) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }	the ssh tunnel process recorded in its pid file
 packages/shared/src/remote.ts	try { process.kill(Number(pid), "SIGKILL"); } catch { /* gone */ }	the ssh tunnel process recorded in its pid file, after SIGTERM
-packages/shared/src/windows-stealth.ts	this.child.kill();	the ssh child the remote tunnel started
+packages/shared/src/windows-stealth.ts	this.child.kill();	the PowerShell window-control worker this controller spawned
+scripts/bench.mjs	const stop = () => { daemon.kill(); chrome.kill(); site.close(); };	the benchmark's own daemon and Chromium children
+scripts/ci-windows-mutants.mjs	const killBrowser = "if (Test-Path -LiteralPath (Join-Path $browserDir 'browser-pid')) { [Diagnostics.Process]::GetProcessById([int](Get-Content (Join-Path $browserDir 'browser-pid'))).Kill() }";	a CI mutant: the test run's own browser by its browser-pid, on a throwaway GitHub runner
+scripts/driveby-check.mjs	chrome.kill();	the check's own Chromium child
+scripts/driveby-check.mjs	daemon.kill();	the check's own daemon child
+scripts/e2e-20-detach-crash.mjs	const viaUrl = process.env.E2E_CRASH_VIA !== "kill";	the word kill in an option value, ends nothing
+scripts/e2e-20-detach-crash.mjs	method = `kill -9 renderer ${pid}`;	log text, ends nothing
+scripts/e2e-20-detach-crash.mjs	try { process.kill(pid, "SIGKILL"); } catch { continue; }	a renderer of the test's own Chromium, found under its pid (the crash under test)
+scripts/e2e-b3-09-remote.mjs	process.kill(dead, "SIGKILL");	the test's own stand-in ssh tunnel, the dead-tunnel case
+scripts/e2e-b3-09-remote.mjs	process.kill(frozen, "SIGSTOP");	the test's own stand-in ssh tunnel, frozen (not ended)
+scripts/e2e-b3-09-remote.mjs	sshd.kill();	the test's own sshd child
+scripts/e2e-b3-09-remote.mjs	try { process.kill(frozen, "SIGCONT"); } catch { /* already gone */ }	the test's own stand-in ssh tunnel, resumed (not ended)
+scripts/e2e-b3-15-headed-window.mjs	const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };	signal 0: checks a pid is alive, ends nothing
+scripts/e2e-b3-startup-logs.mjs	daemon.proc.kill();	the test's own daemon child
+scripts/e2e-b4-17-graphical-session.mjs	const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };	signal 0: checks a pid is alive, ends nothing
+scripts/e2e-b4-17-graphical-session.mjs	proc.kill();	the test's own child process
+scripts/e2e-b4-17-graphical-session.mjs	process.kill(first, "SIGTERM");	the test's own first daemon, by the pid it spawned
+scripts/e2e-b4-17-graphical-session.mjs	try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }	the test's own browser group, only after ownGroup says every member names this run's home
+scripts/e2e-b4-17-graphical-session.mjs	try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }	the test's own browser group, only after ownGroup says every member names this run's home
+scripts/e2e-b5-fixes.mjs	daemonProc.kill("SIGTERM");	the test's own daemon child
+scripts/e2e-b5-fixes.mjs	for (const ws of wss.clients) ws.terminate();	the test's own fake CDP WebSocket, not a process
+scripts/e2e-b8-restart-behavior.mjs	assert.equal(end, "Browser.close", `the old browser ended by Browser.close, not ${end}`);	an assertion naming Browser.close, ends nothing
+scripts/e2e-b8-restart-behavior.mjs	else for (const pid of standins) process.kill(pid, "SIGTERM");	the test's own stand-in browsers, by the pids they logged
+scripts/e2e-b8-restart-behavior.mjs	else p.kill("SIGKILL");	the test's own child process, after its time limit
+scripts/e2e-b8-restart-behavior.mjs	else process.kill(first, "SIGKILL");	the test's own first daemon (the stuck-daemon case)
+scripts/e2e-b8-restart-behavior.mjs	for (const d of h.daemons) if (d.exitCode === null) d.kill();	the test's own daemon children
+scripts/e2e-b8-restart-behavior.mjs	outsider?.kill();	the test's own outsider process on the managed port
+scripts/e2e-b8-restart-behavior.mjs	writeFileSync(daemonJs, src.replace(call, `(await this.main.browserCommand("Browser.close").catch(() => {}), ${call})`));	a mutant written into a copy of daemon.js under the test's temporary folder (the second close path it must catch)
+scripts/e2e-b8-restore.mjs	for (let i = 0; i < 50; i++) { try { process.kill(Number(pid()), 0); await sleep(100); } catch { break; } }	signal 0: waits until the browser is gone, ends nothing
+scripts/e2e-b8-restore.mjs	process.kill(-browser, "SIGTERM");	the test's own browser group, only after the group-leader and ownGroup checks (item 4 SIGTERM case)
+scripts/e2e-b8-session-save.mjs	child.kill("SIGKILL");	the test's own Chromium child, the unclean-end case
+scripts/e2e-b8-session-save.mjs	child.kill("SIGTERM");	the test's own Chromium child
+scripts/e2e-batch3-tiers.mjs	const exited = (p) => new Promise((r) => (p.exitCode !== null || p.signalCode !== null ? r() : (p.once("exit", r), p.kill())));	the test's own child process
+scripts/e2e-batch3-tiers.mjs	daemon.kill("SIGTERM");	the test's own daemon child
+scripts/e2e-batch3-tiers.mjs	if (daemon) { daemon.kill("SIGTERM"); await new Promise((r) => (daemon.exitCode !== null ? r() : daemon.once("exit", r))); }	the test's own daemon child
+scripts/e2e-batch3-tiers.mjs	if (decoy) { decoy.kill(); await new Promise((r) => (decoy.exitCode !== null || decoy.signalCode !== null ? r() : decoy.once("exit", r))); }	the test's own decoy process
+scripts/e2e-batch3-tiers.mjs	if (pid && alive(pid) && ownGroup(pid, home)) { try { process.kill(-pid, "SIGTERM"); } catch {} }	the test's own browser group, only after ownGroup says every member names this run's home
+scripts/e2e-batch3-tiers.mjs	if (pid && ownGroup(pid, home)) { try { process.kill(-pid, "SIGKILL"); } catch {} }	the test's own browser group, only after ownGroup says every member names this run's home
+scripts/e2e-batch3-tiers.mjs	process.kill(daemonPid, "SIGKILL");	the test's own daemon, the crashed-daemon case
+scripts/e2e-batch3-tiers.mjs	ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));	the test's own orange browser in its own home, through CDP (so it saves its cookies)
+scripts/e2e-lifecycle.mjs	for (const child of [daemon, chrome]) if (child && child.exitCode === null) { const done = new Promise((r) => child.once("exit", r)); child.kill(); await done; }	the test's own daemon and Chromium children
+scripts/e2e.d/item07-reattach.mjs	if (chrome.exitCode === null) await new Promise((r) => { chrome.once("exit", r); chrome.kill(); });	the test's own Chromium child
+scripts/e2e.d/item13-errors.mjs	assert.equal(first.success, true, `connected before the kill (eval): ${JSON.stringify(first)}`);	assertion text, ends nothing
+scripts/e2e.d/item13-errors.mjs	assert.equal(opened.success, true, `connected before the kill (open): ${JSON.stringify(opened)}`);	assertion text, ends nothing
+scripts/e2e.d/item13-errors.mjs	chrome.kill("SIGKILL");	the test's own Chromium child, the browser-gone case
+scripts/e2e.d/item13-errors.mjs	daemon.kill();	the test's own daemon child
+scripts/e2e.mjs	const stopped = (child) => new Promise((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else { child.once("exit", r); child.kill(); } });	the test's own child process
+scripts/e2e.mjs	ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));	the test's own browser in its own home, through CDP (so it saves its cookies)
+scripts/lib/e2e-sessions-harness.mjs	const signal = (name) => { if (!ownGroup(pid, home)) return false; try { process.kill(-pid, name); return true; } catch { return false; } };	stopOwnBrowser: the run's own browser group, only while ownGroup says every member names this run's home
+scripts/lib/e2e-sessions-harness.mjs	const stopped = (child) => new Promise((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else { child.once("exit", r); child.kill(); } });	the harness's own child process
+scripts/lib/e2e-sessions-harness.mjs	for (const pid of pids) try { process.kill(pid, "SIGTERM"); } catch {}	endProcessesOf: processes whose environment or command line names the run's own temporary home
+scripts/lib/e2e-sessions-harness.mjs	for (const pid of pids.filter(alive)) try { process.kill(pid, "SIGKILL"); } catch {}	endProcessesOf: processes whose environment or command line names the run's own temporary home
+scripts/lib/e2e-sessions-harness.mjs	try { process.kill(pid, 0); } catch (e) { if (e.code !== "EPERM") return false; }	signal 0: checks a pid is alive, ends nothing
+scripts/lib/fake-browser.mjs	case "Browser.close":	the stand-in browser answering Browser.close by ending itself
+scripts/lib/fake-browser.mjs	end("Browser.close");	the stand-in browser answering Browser.close by ending itself
+scripts/lib/fake-systemctl.mjs	for (const pid of [main, ...others]) if (pid && alive(pid)) try { process.kill(pid, "SIGKILL"); } catch {}	the systemctl stand-in stopping the test's own daemon unit (pids it started)
+scripts/lib/fake-systemctl.mjs	for (const pid of others) try { process.kill(pid, "SIGTERM"); } catch {}	the systemctl stand-in stopping the test's own daemon unit (pids it started)
+scripts/lib/fake-systemctl.mjs	if (main && alive(main)) process.kill(main, "SIGTERM");	the systemctl stand-in stopping the test's own daemon unit (pids it started)
+scripts/lib/own-namespaces.mjs	const init = `ip link set lo up || exit 1; ${drop} "$@" & c=$!; for s in INT TERM HUP; do trap "kill -$s $c 2>/dev/null" $s; done; while :; do wait $c; s=$?; kill -0 $c 2>/dev/null || exit $s; done`;	the namespace's init forwarding a signal to its one child
+scripts/lib/unit-test.mjs	child.kill(signal);	the unit-test run's own node --test child, forwarding a signal
+scripts/lib/win-job.mjs	TerminateProcess(h, 1); WaitForSingleObject(h, 5000);	a member of the test's own Job Object, by a handle the holder opened
+scripts/lib/win-job.mjs	[DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr h, uint code);	a declaration
+scripts/lib/win-job.mjs	const uint SET_QUOTA_TERMINATE = 0x0101, END_ACCESS = 0x00101001; // TERMINATE | QUERY_LIMITED_INFORMATION | SYNCHRONIZE	the Windows access rights the job holder asks for, ends nothing
+scripts/lib/with-xvfb.sh	for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done	signal 0: checks a pid is alive, ends nothing
+scripts/lib/with-xvfb.sh	for pid in "$@"; do kill "$pid" 2>/dev/null || true; done	the script's own Xvfb, window manager and xterm
+scripts/lib/with-xvfb.sh	kill -0 "$xvfb" 2>/dev/null || break	signal 0: checks a pid is alive, ends nothing
+scripts/lib/with-xvfb.sh	kill -9 "$pid" 2>/dev/null || true	the script's own Xvfb, window manager and xterm, after 5 s
+scripts/mcp-latency.mjs	child.kill();	the benchmark's own MCP child
+scripts/windows-ci-smoke.mjs	child.kill();	the smoke test's own daemon, Chromium and child processes on a throwaway CI runner
+scripts/windows-ci-smoke.mjs	chromeProc.kill();	the smoke test's own daemon, Chromium and child processes on a throwaway CI runner
+scripts/windows-ci-smoke.mjs	daemonProc.kill();	the smoke test's own daemon, Chromium and child processes on a throwaway CI runner
+scripts/windows-tray-e2e.ps1	$killed | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }	the test's own processes it named under its test folder
+scripts/windows-tray-e2e.ps1	Check 'b6-5' 'stop ends the tray by itself (no kill) and the daemon' ($stop -match "tray $trayPid exited" -and (Wait-Until { @(Get-TestTrays).Count -eq 0 -and @(Get-TestDaemons).Count -eq 0 } 20)) $stop	check text, ends nothing
+scripts/windows-tray-e2e.ps1	Get-Procs 'chrome.exe' $TestDir | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }	Chromium processes whose command line names the test folder
+scripts/windows-tray-e2e.ps1	Get-Procs 'powershell.exe' $wrapper | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }	PowerShell processes running the test's own wrapper script
+scripts/windows-tray-e2e.ps1	Get-TestDaemons | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }	daemons whose command line names the test folder
+scripts/windows-tray-e2e.ps1	Get-TestDaemons | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }	daemons whose command line names the test folder
+scripts/windows-tray-e2e.ps1	if ($proxy) { Stop-Process -Id $proxy.Id -Force -ErrorAction SilentlyContinue }	the test's own proxy process
 scripts/windows-tray.ps1	elseif ($t.Proven) { $q.Kill(); [void]$q.WaitForExit(5000); Write-Output "tray $($q.Id) did not exit in 15 s; ended it" }	windows-tray.ps1 -Command stop: the tray whose name, program file and start time match tray.pid
