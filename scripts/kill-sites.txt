@@ -4,10 +4,6 @@
 # None of them may end the managed browser: that is closeManagedBrowser in packages/daemon/src/browser-pool.ts, through Browser.close.
 # Test scripts end only their own children, or processes that name the run's own temporary home (ownGroup, endProcessesOf);
 # on omega every test also runs in its own user, network, PID and mount namespaces (scripts/lib/own-namespaces.mjs).
-docs/audits/e1-boot-order.mjs	const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };	signal 0: checks a pid is alive, ends nothing
-docs/audits/e1-boot-order.mjs	if (proc) { proc.kill(); await new Promise((r) => (proc.exitCode !== null || proc.signalCode !== null ? r() : proc.once("exit", r))); }	the E1 experiment's own daemon child
-docs/audits/e1-boot-order.mjs	try { process.kill(-pid, "SIGKILL"); } catch { /* gone */ }	the E1 experiment's own Chromium group it launched
-docs/audits/e1-boot-order.mjs	try { process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid, "SIGTERM"); } catch { /* gone */ } }	the E1 experiment's own Chromium group it launched
 packages/cli/src/index.ts	process.kill(process.pid, signal);	the CLI itself, re-raising a signal after cleanup
 packages/daemon/src/browser-pool.ts	await this.main.browserCommand("Browser.close").catch(() => {});	closeManagedBrowser: the one close path of the managed browser, after its tab snapshot is checked
 packages/daemon/src/cdp-connection.ts	const abort = () => { ws.terminate(); reject(signal.reason); };	the daemon's own CDP WebSocket, not a process

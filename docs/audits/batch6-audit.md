@@ -102,7 +102,7 @@ The browser is a wrapper that does what Chromium does without a display (prints 
 
 Metrics per run: success (the daemon's `/status` reports `cdpConnected` within 60 s of "boot", or of the start in S2) and the time to that. Decision rule, as the contract words it: run each variant 5 times in the early-boot simulation (S1); among the variants with 5/5, take the one with the fewest changes; if U, C and B all have 5/5, take U. N is the control and must fail; if it does not, the simulation is wrong and E1 is rerun.
 
-Script: `docs/audits/e1-boot-order.mjs`, run on omega against a frozen copy of the branch build (Chromium 150, `--headless=new`, one browser at a time).
+Script: `docs/audits/e1-boot-order.mjs`, run on omega against a frozen copy of the branch build (Chromium 150, `--headless=new`, one browser at a time). Batch 8 deleted it, because it ran outside the test namespaces and could reach the orange port (B8r8 F-2). It is kept in git: `git show 8d4d86f:docs/audits/e1-boot-order.mjs`.
 
 ### E1 results
 
